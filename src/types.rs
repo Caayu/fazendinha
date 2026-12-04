@@ -401,6 +401,9 @@ pub const ITEM_JUICE: u16 = 73;
 
 pub const ITEM_BOUQUET: u16 = 80;
 pub const ITEM_BLUE_FEATHER: u16 = 81;
+pub const ITEM_SCARECROW: u16 = 110;
+pub const ITEM_SPRINKLER: u16 = 111;
+pub const ITEM_SPRINKLER_PLUS: u16 = 112;
 
 pub const FISH_COUNT: usize = 8;
 pub const ITEM_FISH_BASE: u16 = 90;
@@ -526,6 +529,9 @@ pub fn item_name(id: u16) -> &'static str {
         ITEM_JUICE => "Suco da Vinha",
         ITEM_BOUQUET => "Buquê de Flores",
         ITEM_BLUE_FEATHER => "Pena Azul",
+        ITEM_SCARECROW => "Espantalho",
+        ITEM_SPRINKLER => "Irrigador",
+        ITEM_SPRINKLER_PLUS => "Irrigador Avançado",
         _ => "Vazio",
     }
 }
@@ -566,6 +572,9 @@ pub fn item_desc(id: u16) -> &'static str {
         ITEM_JUICE => "Suco artesanal refrescante da vinha (+55 Energia).",
         ITEM_BOUQUET => "Entregue a um pretendente com 6+ corações para namorar!",
         ITEM_BLUE_FEATHER => "Tradição da Vila Mineral: peça em casamento com 8+ corações!",
+        ITEM_SCARECROW => "Coloque na grama da fazenda. Colheitas a até 3 espaços rendem +1 unidade.",
+        ITEM_SPRINKLER => "Coloque na grama. Rega os 8 espaços ao redor a cada manhã.",
+        ITEM_SPRINKLER_PLUS => "Coloque na grama. Rega uma área de 5×5 a cada manhã.",
         _ => "",
     }
 }

@@ -1,4 +1,5 @@
 use crate::npcs::*;
+use crate::progression::{PlacedStructure, SKILL_COUNT};
 use crate::render::*;
 use crate::types::*;
 
@@ -58,6 +59,10 @@ pub struct Game {
     pub tool_levels: [u8; 5], // 1=Normal, 2=Cobre, 3=Prata, 4=Ouro, 5=Mithril
     pub fishing: FishingState,
     pub fish_caught: [u16; FISH_COUNT],
+    pub skill_xp: [u32; SKILL_COUNT],
+    pub skill_points: u16,
+    pub skill_unlocks: u16,
+    pub structures: Vec<PlacedStructure>,
 
     // Inventory
     pub inv: [InvSlot; INV_SIZE],
@@ -223,6 +228,28 @@ mod collision_tests {
     }
 }
 
+#[cfg(test)]
+mod progression_tests {
+    use super::*;
+
+    #[test]
+    fn harvesting_near_scarecrow_gives_extra_crop_and_xp() {
+        let mut game = Game::new();
+        let (tx, ty) = (10, 10);
+        let idx = ty as usize * FARM_W + tx as usize;
+        game.farm_plots[idx] = FarmPlot {
+            tilled: true, watered: true, has_crop: true,
+            crop: CropKind::Turnip as u8, days_grown: 4,
+            harvest_ready: true, obstacle: 0,
+        };
+        game.structures.push(PlacedStructure { x: 11, y: 10, kind: 0 });
+        let before = game.item_count(ITEM_CROP_BASE);
+        assert!(game.try_harvest_or_pickup(tx, ty));
+        assert_eq!(game.item_count(ITEM_CROP_BASE), before + 2);
+        assert_eq!(game.skill_xp[0], 22);
+    }
+}
+
 impl Game {
     pub fn new() -> Self {
         let mut g = Self {
@@ -250,6 +277,10 @@ impl Game {
             tool_levels: [1, 1, 1, 1, 1],
             fishing: FishingState::default(),
             fish_caught: [0; FISH_COUNT],
+            skill_xp: [0; SKILL_COUNT],
+            skill_points: 0,
+            skill_unlocks: 0,
+            structures: Vec::new(),
             inv: [InvSlot::default(); INV_SIZE],
             selected_slot: 0,
             input_mask: 0,
@@ -452,7 +483,7 @@ impl Game {
             (18, 5, 15), (22, 7, 15), (4, 19, 15), (16, 25, 15),
             (20, 5, 19), (23, 9, 19), (18, 11, 19), (21, 21, 19),
             (35, 18, 19), (38, 20, 19), (17, 8, 28), (20, 12, 28),
-            (27, 7, 21), (37, 8, 21), (13, 7, 27), (15, 10, 31),
+            (27, 7, 21), (37, 8, 21), (13, 7, 27),
         ] {
             let idx = y * FARM_W + x;
             if self.farm_tiles[idx] == 0 { self.farm_tiles[idx] = tile; }
@@ -894,7 +925,7 @@ impl Game {
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30 | 31) {
+        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33) {
             return true;
         }
         if map == MapId::Farm {
@@ -1714,6 +1745,10 @@ impl Game {
 
         // Check tile interactions (Shipping Bin, Bed, Shop Counter, Trough)
         let tile = self.get_tile(self.map, tx, ty);
+        if matches!(held, ITEM_SCARECROW | ITEM_SPRINKLER | ITEM_SPRINKLER_PLUS) {
+            self.place_structure(tx, ty);
+            return;
+        }
         if tile == 8 {
             self.interact();
             return;
@@ -1917,13 +1952,13 @@ impl Game {
                 fish_idx,
                 bar_pos: 0.12,
                 bar_vel: 0.0,
-                bar_size: 0.30,
+                bar_size: if self.has_node(4) { 0.39 } else { 0.30 },
                 fish_pos: 0.22,
                 fish_vel: 0.0,
                 fish_target: 0.55,
                 fish_ai_timer: 0.6,
                 progress: 0.36,
-                has_treasure: (self.rand_u32() % 100) < 35,
+                has_treasure: (self.rand_u32() % 100) < if self.has_node(5) { 60 } else { 35 },
                 treasure_pos: 0.20 + ((self.rand_u32() % 60) as f32) * 0.01,
                 treasure_prog: 0.0,
                 treasure_claimed: false,
@@ -2042,17 +2077,24 @@ impl Game {
                     self.fishing.mode = 0;
                     self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
                     self.add_item(item_id, 1);
+                    let bonus_fish = self.has_node(6) && self.rand_u32() % 100 < 20 && self.add_item(item_id, 1);
+                    if bonus_fish {
+                        self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
+                    }
+                    let xp = 20 + (FISHES[fidx].difficulty * 30.0) as u32;
                     let cm = 18 + (self.rand_u32() % 42) + (fidx as u32) * 5;
+                    let bonus = if bonus_fish { " + peixe extra!" } else { "" };
                     if got_chest {
                         self.gold += 95;
                         self.add_item(ITEM_ORE, 2);
                         self.show_toast(&format!(
-                            "🐟 Pescou {} ({}cm) + 🎁 Baú (+95g e 2 Minérios)!",
-                            FISHES[fidx].name, cm
+                            "🐟 Pescou {} ({}cm){} + 🎁 Baú (+95g e 2 Minérios) · +{} XP",
+                            FISHES[fidx].name, cm, bonus, xp
                         ));
                     } else {
-                        self.show_toast(&format!("🐟 Pescou {} ({}cm)! Bela fisgada!", FISHES[fidx].name, cm));
+                        self.show_toast(&format!("🐟 Pescou {} ({}cm){} · +{} XP", FISHES[fidx].name, cm, bonus, xp));
                     }
+                    self.gain_skill_xp(1, xp);
                     self.push_sfx(SFX_UPGRADE);
                     self.spawn_particles(bx, by, 14, hex(0xFFE059), 4);
                     self.spawn_particles(self.px, self.py - 12.0, 10, hex(0x7CE8FF), 4);
@@ -2157,6 +2199,7 @@ impl Game {
             }
             ITEM_PICKAXE => {
                 self.push_sfx(SFX_PICK);
+                if self.retrieve_structure(tx, ty) { return true; }
                 let obs = self.farm_plots[idx].obstacle;
                 if obs == 2 {
                     self.farm_plots[idx].obstacle = 0;
@@ -2243,7 +2286,8 @@ impl Game {
             if let Some(kind) = CropKind::from_u8(self.farm_plots[idx].crop) {
                 let def = kind.def();
                 let span = (def.harvest_max - def.harvest_min + 1) as u32;
-                let qty = def.harvest_min as u16 + (self.rand_u32() % span) as u16;
+                let qty = def.harvest_min as u16 + (self.rand_u32() % span) as u16
+                    + self.has_node(2) as u16 + self.scarecrow_near(tx, ty) as u16;
                 let item_id = ITEM_CROP_BASE + kind as u16;
                 if !self.add_item(item_id, qty) {
                     self.show_toast("Mochila cheia! Venda itens na Caixa de Envio!");
@@ -2260,8 +2304,10 @@ impl Game {
                     self.farm_plots[idx].days_grown = 0;
                 }
                 self.push_sfx(SFX_HARVEST);
+                let xp = 14 + qty as u32 * 4;
                 self.spawn_particles(wx, wy, 10, hex(0xFFE566), 4);
-                self.show_toast(&format!("Colheu {}x {}! 🌾", qty, def.name));
+                self.show_toast(&format!("Colheu {}x {}! 🌾 +{} XP", qty, def.name, xp));
+                self.gain_skill_xp(0, xp);
                 return true;
             }
         }
@@ -2580,6 +2626,7 @@ impl Game {
             }
             p.watered = self.weather == Weather::Rainy && p.tilled;
         }
+        self.water_with_sprinklers();
 
         // Spawn occasional new forage / tall grass
         for _ in 0..5 {

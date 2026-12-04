@@ -68,6 +68,7 @@ for (let i = 0; i < 1600 && game.fishing_mode() === 3; i++) {
 assert.equal(game.fishing_mode(), 0, "o minijogo deve terminar");
 state = ui();
 assert.equal(state.fishCaught.reduce((a, b) => a + b, 0), 1, "captura deve entrar no diário");
+assert.ok(state.skills[1].xp > 0, "pescar deve conceder XP de pesca");
 assert.ok(state.inv.some((slot) => slot.id >= 90 && slot.id <= 97 && slot.count > 0), "peixe deve entrar na mochila");
 const caught = state.fishCaught;
 load(save());

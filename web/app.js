@@ -41,7 +41,7 @@
 
   let wasm = null;
   let state = null;
-  let customModal = null; // null | 'bag' | 'romance' | 'map'
+  let customModal = null; // null | 'bag' | 'skills' | 'romance' | 'map'
   let bagTab = "inv";     // 'inv' | 'crops' | 'animals' | 'fish'
   let shopTab = "buy";    // 'buy' | 'sell'
   let swapSource = null;
@@ -243,6 +243,9 @@
     if (!state) return;
 
     document.getElementById("hud-map-name").textContent = state.map;
+    if (state.skills) {
+      document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;
+    }
     const seasonIcons = ["🌸", "☀️", "🍂", "❄️"];
     const weatherIcons = ["☀️", "🌸", "🌧️"];
     document.getElementById("hud-season-icon").textContent = seasonIcons[state.seasonIdx] || "🌸";
@@ -383,6 +386,7 @@
       inv: state.inv.map((s) => `${s.id}:${s.count}`),
       animals: mode === "bag" && bagTab === "animals" ? state.animals : undefined,
       npcs: mode === "romance" ? state.npcs.map((n) => `${n.pts}:${n.status}:${n.location}`) : undefined,
+      skills: mode === "skills" ? [state.skillPoints, state.skills, state.skillNodes.map((n) => n.unlocked), state.recipes.map((r) => r.costs.map((c) => c.have))] : undefined,
     });
 
     if (sig === lastModalSignature) return;
@@ -478,6 +482,11 @@
 
     if (mode === "bag") {
       renderBagModal(box);
+      return;
+    }
+
+    if (mode === "skills") {
+      renderSkillsModal(box);
       return;
     }
 
@@ -1005,6 +1014,73 @@
     });
   }
 
+  function renderSkillsModal(box) {
+    const icons = ["🌱", "🎣", "🍳"];
+    box.innerHTML = `
+      <div class="modal-header">
+        <h2>✨ Habilidades & Oficina da Fazenda</h2>
+        <button class="close-btn" id="m-close">Fechar (Esc)</button>
+      </div>
+      <div class="modal-body">
+        <div class="skill-points-banner">✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"} ${state.skillPoints === 1 ? "disponível" : "disponíveis"} · Cada nível ganho dá 1 ponto</div>
+        <div class="skill-tracks">
+          ${state.skills.map((skill, i) => {
+            const start = skill.level <= 1 ? 0 : 25 * (skill.level - 1) * skill.level;
+            const percent = skill.level >= 10 ? 100 : Math.min(100, Math.max(0, (skill.xp - start) / (skill.nextXp - start) * 100));
+            return `<div class="skill-track">
+              <div><b>${icons[i]} ${skill.name} · Nível ${skill.level}</b></div>
+              <div class="skill-xp-track"><div style="width:${percent}%"></div></div>
+              <small>${i === 2 ? "XP disponível quando a cozinha for implementada" : skill.level >= 10 ? "Nível máximo" : `${skill.xp} / ${skill.nextXp} XP`}</small>
+            </div>`;
+          }).join("")}
+        </div>
+        <div class="skill-note">Ganhe XP colhendo plantações e pescando. Os pontos podem ser gastos em qualquer trilha habilitada.</div>
+        <div class="skill-node-grid">
+          ${state.skillNodes.map((node) => {
+            const skill = state.skills[node.skill];
+            const prereq = node.prerequisite < 0 || state.skillNodes[node.prerequisite].unlocked;
+            const eligible = !node.unlocked && state.skillPoints > 0 && skill.level >= node.level && prereq;
+            const reason = node.unlocked ? "Desbloqueada" : skill.level < node.level ? `Requer ${skill.name} nível ${node.level}` : !prereq ? `Requer ${state.skillNodes[node.prerequisite].name}` : state.skillPoints === 0 ? "Falta 1 ponto" : "Custa 1 ponto";
+            return `<div class="skill-node ${node.unlocked ? "unlocked" : ""}">
+              <div class="skill-node-title">${icons[node.skill]} ${node.name}</div>
+              <div class="shop-meta">${node.description}</div>
+              <button class="buy-btn skill-unlock" data-id="${node.id}" ${eligible ? "" : "disabled"}>${reason}</button>
+            </div>`;
+          }).join("")}
+        </div>
+        <h3 class="skill-section-title">🔨 Criação</h3>
+        <div class="skill-note">Fabrique, equipe o item na mochila e clique em grama livre da fazenda. Irrigadores regam após a virada do dia; a picareta recolhe estruturas.</div>
+        <div class="skill-node-grid">
+          ${state.recipes.map((recipe) => {
+            const unlocked = state.skillNodes[recipe.node].unlocked;
+            const affordable = recipe.costs.every((cost) => cost.have >= cost.qty);
+            return `<div class="skill-node ${unlocked ? "unlocked" : ""}">
+              <div class="skill-node-title"><img class="skill-item-icon" src="${getItemIconUrl(recipe.item)}" alt="" /> ${recipe.name}</div>
+              <div class="shop-meta">${recipe.costs.map((cost) => `${cost.name}: ${cost.have}/${cost.qty}`).join(" · ")}</div>
+              <button class="buy-btn skill-craft" data-id="${recipe.id}" ${unlocked && affordable ? "" : "disabled"}>${unlocked ? affordable ? "Fabricar" : "Materiais insuficientes" : "Requer habilidade"}</button>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>`;
+    box.querySelector("#m-close").onclick = closeAllModals;
+    box.querySelectorAll(".skill-unlock").forEach((button) => {
+      button.onclick = () => {
+        wasm.unlock_skill(Number(button.dataset.id));
+        readStateFromWasm();
+        saveToBrowser();
+        syncHud();
+      };
+    });
+    box.querySelectorAll(".skill-craft").forEach((button) => {
+      button.onclick = () => {
+        wasm.craft_item(Number(button.dataset.id));
+        readStateFromWasm();
+        saveToBrowser();
+        syncHud();
+      };
+    });
+  }
+
   function renderMapModal(box) {
     box.innerHTML = `
       <div class="modal-header">
@@ -1039,7 +1115,8 @@
             • <b>WASD / Setas:</b> Caminhar &nbsp;|&nbsp; <b>1–9, 0 ou Roda do Mouse:</b> Escolher ferramenta/semente<br/>
             • <b>Clique Esquerdo ou Espaço:</b> Usar ferramenta / Plantar / Ordenhar / Tosquiar / Comer / Entregar Presente<br/>
             • <b>Clique Direito ou Tecla E:</b> Conversar / Abrir Loja / Colher Planta ou Ovo / Carinho nos Animais / Dormir<br/>
-            • <b>I:</b> Mochila & 12 Plantações &nbsp;|&nbsp; <b>R:</b> Romances & Corações &nbsp;|&nbsp; <b>M:</b> Mapa
+            • <b>I:</b> Mochila & 12 Plantações &nbsp;|&nbsp; <b>H:</b> Habilidades & Criação &nbsp;|&nbsp; <b>R:</b> Romances & Corações &nbsp;|&nbsp; <b>M:</b> Mapa<br/>
+            • <b>Estruturas:</b> Fabrique no menu H, equipe na mochila e clique na grama. Use a Picareta para recolher.
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1085,6 +1162,14 @@
     if (e.code === "KeyI") {
       if (e.repeat) return;
       customModal = customModal === "bag" ? null : "bag";
+      wasm.close_modals();
+      readStateFromWasm();
+      syncHud();
+      return;
+    }
+    if (e.code === "KeyH") {
+      if (e.repeat) return;
+      customModal = customModal === "skills" ? null : "skills";
       wasm.close_modals();
       readStateFromWasm();
       syncHud();
@@ -1283,6 +1368,13 @@
   document.getElementById("btn-bag").onclick = () => {
     audio.ensure();
     customModal = customModal === "bag" ? null : "bag";
+    wasm.close_modals();
+    readStateFromWasm();
+    syncHud();
+  };
+  document.getElementById("btn-skills").onclick = () => {
+    audio.ensure();
+    customModal = customModal === "skills" ? null : "skills";
     wasm.close_modals();
     readStateFromWasm();
     syncHud();

@@ -1,5 +1,5 @@
 use crate::types::*;
-use crate::world::{Game, FARM_H, FARM_W, SFX_ERROR, SFX_UPGRADE};
+use crate::world::{Game, FARM_H, FARM_W, INDOOR_H, INDOOR_W, SFX_ERROR, SFX_UPGRADE};
 
 pub const SKILL_COUNT: usize = 4;
 pub const SKILL_NAMES: [&str; SKILL_COUNT] = ["Cultivo", "Pesca", "Culinária", "Mineração"];
@@ -46,6 +46,26 @@ pub struct PlacedStructure {
     pub kind: u8, // 0 scarecrow, 1 sprinkler, 2 advanced sprinkler
 }
 
+#[derive(Clone, Copy)]
+pub struct PlacedDecoration {
+    pub map: MapId,
+    pub x: u8,
+    pub y: u8,
+    pub kind: u8, // 0 path, 1 fence, 2 rug, 3 table, 4 flowerpot, 5 lamp
+}
+
+pub fn decor_offer(item: u16) -> Option<(u32, u16)> {
+    match item {
+        ITEM_STONE_PATH => Some((35, 5)),
+        ITEM_GARDEN_FENCE => Some((45, 3)),
+        ITEM_RUG => Some((120, 1)),
+        ITEM_TABLE => Some((180, 1)),
+        ITEM_POTTED_FLOWER => Some((95, 1)),
+        ITEM_LAMP => Some((150, 1)),
+        _ => None,
+    }
+}
+
 pub fn xp_for_level(level: u8) -> u32 {
     let n = level.saturating_sub(1) as u32;
     25 * n * (n + 1)
@@ -60,6 +80,101 @@ pub fn level_for_xp(xp: u32) -> u8 {
 }
 
 impl Game {
+    pub fn buy_decoration(&mut self, item: u16) -> bool {
+        let Some((price, count)) = decor_offer(item) else { return false; };
+        if self.gold < price {
+            self.show_toast("Ouro insuficiente para essa decoração.");
+            self.push_sfx(SFX_ERROR);
+            return false;
+        }
+        if !self.add_item(item, count) {
+            self.show_toast("Mochila cheia para receber a decoração.");
+            self.push_sfx(SFX_ERROR);
+            return false;
+        }
+        self.gold -= price;
+        self.push_sfx(SFX_UPGRADE);
+        self.show_toast(&format!("{} comprado! Equipe pela mochila e coloque no lugar desejado.", item_name(item)));
+        true
+    }
+
+    pub fn upgrade_house(&mut self) -> bool {
+        let price = match self.house_level { 0 => 300, 1 => 800, _ => return false };
+        if self.gold < price {
+            self.show_toast("Ouro insuficiente para reformar a casa.");
+            self.push_sfx(SFX_ERROR);
+            return false;
+        }
+        self.gold -= price;
+        self.house_level += 1;
+        self.push_sfx(SFX_UPGRADE);
+        self.show_toast("Casa reformada! A fachada ganhou novos detalhes.");
+        true
+    }
+
+    pub fn set_house_style(&mut self, style: u8) -> bool {
+        if style > 2 { return false; }
+        self.house_style = style;
+        self.push_sfx(SFX_UPGRADE);
+        self.show_toast("Nova cor aplicada ao telhado da casa!");
+        true
+    }
+
+    pub fn place_decoration(&mut self, tx: i32, ty: i32) -> bool {
+        let item = self.inv[self.selected_slot].item;
+        if !(ITEM_STONE_PATH..=ITEM_LAMP).contains(&item) { return false; }
+        let kind = (item - ITEM_STONE_PATH) as u8;
+        let valid_map = if kind <= 1 { self.map == MapId::Farm } else { self.map == MapId::Farmhouse };
+        let (w, h) = if kind <= 1 { (FARM_W as i32, FARM_H as i32) } else { (INDOOR_W as i32, INDOOR_H as i32) };
+        let ptx = (self.px as i32) >> 4;
+        let pty = (self.py as i32) >> 4;
+        if !valid_map || tx < 1 || ty < 1 || tx >= w - 1 || ty >= h - 2
+            || (tx - ptx).abs() > 2 || (ty - pty).abs() > 2
+            || (tx == ptx && ty == pty) || self.decorations.len() >= 160 {
+            self.show_toast(if kind <= 1 { "Coloque na grama livre, perto de você." } else { "Coloque no chão livre da casa, perto de você." });
+            self.push_sfx(SFX_ERROR);
+            return false;
+        }
+        let (cx, cy) = (tx as f32 * 16.0 + 8.0, ty as f32 * 16.0 + 8.0);
+        if self.npcs.iter().any(|n| n.map == self.map && (n.x - cx).abs() < 13.0 && (n.y - cy).abs() < 13.0)
+            || self.animals.iter().any(|a| a.map == self.map && (a.x + 8.0 - cx).abs() < 15.0 && (a.y + 8.0 - cy).abs() < 15.0) {
+            self.show_toast("Há um personagem ou animal nesse espaço.");
+            self.push_sfx(SFX_ERROR);
+            return false;
+        }
+        let base = self.get_tile(self.map, tx, ty);
+        let free = if kind <= 1 {
+            let plot = self.farm_plots[ty as usize * FARM_W + tx as usize];
+            base == 0 && !plot.tilled && !plot.has_crop && plot.obstacle == 0
+        } else { base == 5 };
+        if !free {
+            self.show_toast("Espaço ocupado. Escolha um chão livre.");
+            self.push_sfx(SFX_ERROR);
+            return false;
+        }
+        self.consume_slot(self.selected_slot, 1);
+        self.decorations.push(PlacedDecoration { map: self.map, x: tx as u8, y: ty as u8, kind });
+        if kind <= 1 { self.farm_tiles[ty as usize * FARM_W + tx as usize] = 34 + kind; }
+        else { self.indoor_tiles[0][ty as usize * INDOOR_W + tx as usize] = 34 + kind; }
+        self.push_sfx(SFX_UPGRADE);
+        self.show_toast("Decoração colocada! Use a picareta para recolher.");
+        true
+    }
+
+    pub fn retrieve_decoration(&mut self, tx: i32, ty: i32) -> bool {
+        let Some(pos) = self.decorations.iter().position(|d| d.map == self.map && d.x as i32 == tx && d.y as i32 == ty) else { return false; };
+        let decor = self.decorations[pos];
+        if !self.add_item(ITEM_STONE_PATH + decor.kind as u16, 1) {
+            self.show_toast("Mochila cheia para recolher a decoração.");
+            return true;
+        }
+        self.decorations.remove(pos);
+        if decor.map == MapId::Farm { self.farm_tiles[ty as usize * FARM_W + tx as usize] = 0; }
+        else { self.indoor_tiles[0][ty as usize * INDOOR_W + tx as usize] = 5; }
+        self.show_toast("Decoração recolhida com a picareta.");
+        true
+    }
+
     pub fn skill_level(&self, skill: usize) -> u8 {
         self.skill_xp.get(skill).copied().map(level_for_xp).unwrap_or(1)
     }
@@ -259,5 +374,45 @@ mod tests {
         assert_eq!(game.farm_tiles[idx], 0);
         assert_eq!(game.item_count(ITEM_SPRINKLER), 1);
         assert!(game.structures.is_empty());
+    }
+
+    #[test]
+    fn decorations_and_house_renovations_change_tiles_without_losing_items() {
+        let mut game = Game::new();
+        game.inv.fill(InvSlot::default());
+        game.gold = 2_000;
+        game.px = 11.0 * 16.0;
+        game.py = 10.0 * 16.0;
+        assert!(game.buy_decoration(ITEM_STONE_PATH));
+        assert_eq!(game.item_count(ITEM_STONE_PATH), 5);
+        game.farm_tiles[10 * FARM_W + 12] = 0;
+        game.farm_plots[10 * FARM_W + 12] = FarmPlot::default();
+        assert!(game.place_decoration(12, 10));
+        assert_eq!(game.get_tile(MapId::Farm, 12, 10), 34);
+        assert!(!game.is_solid(MapId::Farm, 12, 10));
+        assert!(game.retrieve_decoration(12, 10));
+        assert_eq!(game.item_count(ITEM_STONE_PATH), 5);
+
+        assert!(game.buy_decoration(ITEM_GARDEN_FENCE));
+        game.selected_slot = game.inv.iter().position(|s| s.item == ITEM_GARDEN_FENCE).unwrap();
+        assert!(game.place_decoration(12, 10));
+        assert!(game.is_solid(MapId::Farm, 12, 10));
+        assert!(game.retrieve_decoration(12, 10));
+
+        game.map = MapId::Farmhouse;
+        game.px = 8.0 * 16.0;
+        game.py = 9.0 * 16.0;
+        assert!(game.buy_decoration(ITEM_TABLE));
+        game.selected_slot = game.inv.iter().position(|s| s.item == ITEM_TABLE).unwrap();
+        assert!(game.place_decoration(6, 8));
+        assert_eq!(game.get_tile(MapId::Farmhouse, 6, 8), 37);
+        assert!(game.is_solid(MapId::Farmhouse, 6, 8));
+        assert!(game.retrieve_decoration(6, 8));
+        assert_eq!(game.get_tile(MapId::Farmhouse, 6, 8), 5);
+        assert!(game.upgrade_house());
+        assert!(game.upgrade_house());
+        assert!(!game.upgrade_house());
+        assert!(game.set_house_style(2));
+        assert_eq!((game.house_level, game.house_style), (2, 2));
     }
 }

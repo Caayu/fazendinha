@@ -1,6 +1,6 @@
 use crate::npcs::*;
 use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
-use crate::progression::{PlacedStructure, SKILL_COUNT};
+use crate::progression::{PlacedDecoration, PlacedStructure, SKILL_COUNT};
 use crate::render::*;
 use crate::types::*;
 
@@ -66,6 +66,9 @@ pub struct Game {
     pub skill_points: u16,
     pub skill_unlocks: u16,
     pub structures: Vec<PlacedStructure>,
+    pub decorations: Vec<PlacedDecoration>,
+    pub house_level: u8,
+    pub house_style: u8,
 
     // Inventory
     pub inv: [InvSlot; INV_SIZE],
@@ -323,6 +326,9 @@ impl Game {
             skill_points: 0,
             skill_unlocks: 0,
             structures: Vec::new(),
+            decorations: Vec::new(),
+            house_level: 0,
+            house_style: 0,
             inv: [InvSlot::default(); INV_SIZE],
             selected_slot: 0,
             input_mask: 0,
@@ -1039,7 +1045,7 @@ impl Game {
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 42..=46 | 49 | 52 | 53) {
+        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 35 | 37..=39 | 42..=46 | 49 | 52 | 53) {
             return true;
         }
         if map == MapId::Farm {
@@ -1929,6 +1935,10 @@ impl Game {
             self.place_structure(tx, ty);
             return;
         }
+        if (ITEM_STONE_PATH..=ITEM_LAMP).contains(&held) {
+            self.place_decoration(tx, ty);
+            return;
+        }
         if tile == 8 {
             self.interact();
             return;
@@ -2317,6 +2327,7 @@ impl Game {
     }
 
     fn apply_tool_on_tile(&mut self, item: u16, _tier: u8, tx: i32, ty: i32) -> bool {
+        if item == ITEM_PICKAXE && self.retrieve_decoration(tx, ty) { return true; }
         if self.map != MapId::Farm || tx < 1 || ty < 1 || tx >= (FARM_W as i32 - 1) || ty >= (FARM_H as i32 - 1) {
             return false;
         }
@@ -3027,12 +3038,35 @@ impl Game {
                     3 * 16 - cam_y,
                     6,
                     4,
-                    hex(0xC94C42),
-                    hex(0xF5E6CB),
+                    match self.house_style { 1 => hex(0x4D789F), 2 => hex(0xB66483), _ => hex(0xC94C42) },
+                    if self.house_level >= 2 { hex(0xFFF0D6) } else { hex(0xF5E6CB) },
                     3,
                     0,
                     is_night,
                 );
+                let (hx, hy) = (5 * 16 - cam_x, 3 * 16 - cam_y);
+                if self.house_level >= 1 {
+                    // A timber porch and flower boxes make the first renovation visible.
+                    cv.rect(hx + 31, hy + 49, 48, 4, hex(0x704629));
+                    cv.rect(hx + 34, hy + 53, 3, 11, hex(0x9B6B43));
+                    cv.rect(hx + 73, hy + 53, 3, 11, hex(0x9B6B43));
+                    for px in [hx + 10, hx + 75] {
+                        cv.rect(px, hy + 54, 12, 3, hex(0x855131));
+                        cv.pset(px + 3, hy + 53, hex(0xF284A2));
+                        cv.pset(px + 8, hy + 52, hex(0xFFD879));
+                    }
+                }
+                if self.house_level >= 2 {
+                    // Second renovation: dormer windows, gilded trim and a broad doorstep.
+                    for px in [hx + 14, hx + 67] {
+                        cv.rect(px, hy + 14, 14, 15, hex(0x68422F));
+                        cv.rect(px + 2, hy + 16, 10, 10, if is_night { hex(0xFFE4A0) } else { hex(0x8DCCDD) });
+                        cv.rect(px + 6, hy + 16, 2, 10, hex(0x68422F));
+                        cv.rect(px - 2, hy + 12, 18, 3, hex(0xE9C66C));
+                    }
+                    cv.rect(hx + 47, hy + 60, 32, 3, hex(0xD7C39A));
+                    cv.rect(hx + 51, hy + 63, 24, 2, hex(0xB9A477));
+                }
                 // Celeiro / Barn (bx=27, by=2, w=6, h=4, door_offset=3 -> 30,5)
                 draw_building(
                     &mut cv,

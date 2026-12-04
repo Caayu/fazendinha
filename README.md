@@ -10,7 +10,11 @@ Jogo de fazenda em pixel art, feito em Rust e WebAssembly. Plante, colha, pesque
 - **1–9, 0 ou roda do mouse:** escolher item da barra rápida.
 - **Clique esquerdo ou espaço:** usar o item selecionado.
 - **Clique direito ou E:** interagir, colher e conversar.
-- **I:** mochila; **H:** habilidades e criação; **G:** mina e elevador; **R:** moradores; **M:** atlas ilustrado do vale com sua posição; **Esc:** menu do jogo.
+- **I:** mochila; **H:** habilidades e criação; **B:** ateliê de decoração; **G:** mina e elevador; **R:** moradores; **M:** atlas ilustrado do vale com sua posição; **Esc:** menu do jogo.
+
+## Personalização
+
+Abra o ateliê com **B** ou **🎨 Decorar**. Compre caminhos e cercas para a fazenda, ou tapete, mesa, vaso e luminária para o interior da casa. Equipe o item pela mochila e clique em um espaço livre próximo; use a picareta para recolhê-lo. O ateliê também oferece duas reformas da fachada e três cores de telhado. Decorações e reformas são salvas com a fazenda.
 
 ## Menu e saves
 

@@ -36,7 +36,7 @@
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];
-  const WASM_URL = "fazendinha.wasm?v=mapa-20261204";
+  const WASM_URL = "fazendinha.wasm?v=decor-20261204";
 
   let wasm = null;
   let saveStore = null;
@@ -51,7 +51,7 @@
   const menuScreen = document.getElementById("menu-screen");
   const menuContent = document.getElementById("menu-content");
   let stopMenuArt = FazendinhaTitleArt.start(document.getElementById("menu-art"), document.getElementById("menu-logo-art"));
-  let customModal = null; // null | 'bag' | 'skills' | 'romance' | 'map' | 'mine' | 'profiles'
+  let customModal = null; // null | 'bag' | 'skills' | 'decor' | 'romance' | 'map' | 'mine' | 'profiles'
   let bagTab = "inv";     // 'inv' | 'crops' | 'animals' | 'fish'
   let skillTab = 0;        // Cultivo | Pesca | Culinária | Mineração
   const skillTreeScroll = [0, 0, 0, 0];
@@ -610,6 +610,7 @@
       skills: mode === "skills" ? [state.skillPoints, state.skills, state.skillNodes.map((n) => n.unlocked), state.recipes.map((r) => r.costs.map((c) => c.have))] : undefined,
       skillTab: mode === "skills" ? skillTab : undefined,
       mine: mode === "mine" ? [state.mapIdx, state.mineFloor, state.mineDeepest, state.mineBroken] : undefined,
+      decor: mode === "decor" ? [state.gold, state.houseLevel, state.houseStyle, state.inv.map((s) => `${s.id}:${s.count}`)] : undefined,
       profiles: mode === "profiles" && saveStore ? [saveStore.active().id, saveStore.list().map((p) => p.id), saveError] : undefined,
     });
 
@@ -619,6 +620,7 @@
     box.classList.toggle("skill-modal", mode === "skills");
     box.classList.toggle("mine-modal", mode === "mine");
     box.classList.toggle("atlas-modal", mode === "map");
+    box.classList.toggle("decor-modal", mode === "decor");
 
     if (mode === "morning") {
       saveToBrowser(); // Auto-save every morning!
@@ -714,6 +716,11 @@
 
     if (mode === "skills") {
       renderSkillsModal(box);
+      return;
+    }
+
+    if (mode === "decor") {
+      renderDecorModal(box);
       return;
     }
 
@@ -1377,6 +1384,45 @@
     });
   }
 
+  function renderDecorModal(box) {
+    const offers = [
+      { id: 120, name: "Caminho de Pedra", area: "Fazenda", price: 35, count: 5 },
+      { id: 121, name: "Cerca de Jardim", area: "Fazenda", price: 45, count: 3 },
+      { id: 122, name: "Tapete Floral", area: "Casa", price: 120, count: 1 },
+      { id: 123, name: "Mesa Rústica", area: "Casa", price: 180, count: 1 },
+      { id: 124, name: "Vaso de Flores", area: "Casa", price: 95, count: 1 },
+      { id: 125, name: "Luminária Aconchegante", area: "Casa", price: 150, count: 1 },
+    ];
+    const upgradePrice = [300, 800][state.houseLevel];
+    box.innerHTML = `
+      <div class="modal-header"><h2>🎨 Ateliê de Decoração</h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
+      <div class="modal-body decor-body">
+        <div class="decor-intro"><b>🏡 Dê seu estilo ao Vale Verde</b><span>Compre peças, equipe pela Mochila (I) e clique em um espaço livre perto de você. Recolha com a picareta.</span><strong>🪙 ${state.gold}g</strong></div>
+        <div class="decor-section-heading">🌿 Jardim e caminhos <small>Coloque na grama da fazenda</small></div>
+        <div class="decor-grid">${offers.filter((offer) => offer.area === "Fazenda").map((offer) => `
+          <div class="decor-card"><img src="${getItemIconUrl(offer.id)}" alt="" /><div><b>${offer.name}</b><small>${offer.count} peça${offer.count > 1 ? "s" : ""} · ${offer.price}g</small></div><button class="buy-btn decor-buy" data-item="${offer.id}" ${state.gold < offer.price ? "disabled" : ""}>Comprar</button></div>`).join("")}</div>
+        <div class="decor-section-heading">🪴 Interior da casa <small>Coloque no piso livre</small></div>
+        <div class="decor-grid">${offers.filter((offer) => offer.area === "Casa").map((offer) => `
+          <div class="decor-card"><img src="${getItemIconUrl(offer.id)}" alt="" /><div><b>${offer.name}</b><small>${offer.price}g</small></div><button class="buy-btn decor-buy" data-item="${offer.id}" ${state.gold < offer.price ? "disabled" : ""}>Comprar</button></div>`).join("")}</div>
+        <div class="decor-section-heading">🏠 Reforma da casa <small>Melhore a fachada e escolha a cor do telhado</small></div>
+        <div class="decor-house"><div><b>Nível ${state.houseLevel + 1} de 3</b><span>${["Casa clássica", "Varanda e floreiras", "Janelas de sótão e acabamento especial"][state.houseLevel]}</span></div><button class="buy-btn decor-upgrade" ${upgradePrice === undefined || state.gold < upgradePrice ? "disabled" : ""}>${upgradePrice === undefined ? "Reforma completa" : `Reformar · ${upgradePrice}g`}</button></div>
+        <div class="decor-styles" aria-label="Cor do telhado">${["Terracota", "Azul", "Rosa"].map((name, i) => `<button class="decor-style ${state.houseStyle === i ? "active" : ""}" data-style="${i}" aria-pressed="${state.houseStyle === i}"><span class="decor-swatch style-${i}"></span>${name}</button>`).join("")}</div>
+      </div>`;
+    box.querySelector("#m-close").onclick = closeAllModals;
+    box.querySelectorAll(".decor-buy").forEach((button) => button.onclick = () => {
+      wasm.buy_decoration(Number(button.dataset.item));
+      readStateFromWasm(); saveToBrowser(); syncHud();
+    });
+    box.querySelector(".decor-upgrade").onclick = () => {
+      wasm.upgrade_house();
+      readStateFromWasm(); saveToBrowser(); syncHud();
+    };
+    box.querySelectorAll(".decor-style").forEach((button) => button.onclick = () => {
+      wasm.set_house_style(Number(button.dataset.style));
+      readStateFromWasm(); saveToBrowser(); syncHud();
+    });
+  }
+
   function renderMineModal(box) {
     const canTravel = state.mapIdx === 10 || state.mapIdx === 9;
     const checkpoints = [1];
@@ -1483,7 +1529,7 @@
         <div class="atlas-footer"><span>✨ O personagem mostra sua posição atual. Em interiores, aparece sobre o prédio correspondente.</span><button class="buy-btn secondary" id="btn-sleep-shortcut">🌙 Dormir agora</button></div>
       </div>
     `;
-    FazendinhaMapArt.draw(box.querySelector("#atlas-canvas"));
+    FazendinhaMapArt.draw(box.querySelector("#atlas-canvas"), state.houseStyle);
     FazendinhaMapArt.drawPlayer(box.querySelector("#atlas-player canvas"));
     updateMapMarker(box);
     const atlasScroll = box.querySelector(".atlas-scroll");
@@ -1561,6 +1607,14 @@
     if (e.code === "KeyH") {
       if (e.repeat) return;
       customModal = customModal === "skills" ? null : "skills";
+      wasm.close_modals();
+      readStateFromWasm();
+      syncHud();
+      return;
+    }
+    if (e.code === "KeyB") {
+      if (e.repeat) return;
+      customModal = customModal === "decor" ? null : "decor";
       wasm.close_modals();
       readStateFromWasm();
       syncHud();
@@ -1774,6 +1828,13 @@
   document.getElementById("btn-skills").onclick = () => {
     audio.ensure();
     customModal = customModal === "skills" ? null : "skills";
+    wasm.close_modals();
+    readStateFromWasm();
+    syncHud();
+  };
+  document.getElementById("btn-decor").onclick = () => {
+    audio.ensure();
+    customModal = customModal === "decor" ? null : "decor";
     wasm.close_modals();
     readStateFromWasm();
     syncHud();

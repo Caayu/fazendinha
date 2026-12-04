@@ -650,6 +650,37 @@ html, body {
 }
 
 .mine-modal { width: min(860px, 95vw); }
+.decor-modal { width: min(820px, 96vw); max-height: 91vh; }
+.decor-body { background: #f1e4c9; gap: 12px; }
+.decor-intro { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 12px; border: 3px solid #775239; background: #e5d4af; }
+.decor-intro b { font: 900 16px "Courier New", monospace; }
+.decor-intro span { grid-column: 1; color: #76573d; font-size: 12px; line-height: 1.4; }
+.decor-intro strong { grid-column: 2; grid-row: 1 / 3; color: #6a4b23; font-size: 17px; white-space: nowrap; }
+.decor-section-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding-bottom: 4px; border-bottom: 2px solid #b99c72; color: #543a2c; font: 900 14px "Courier New", monospace; }
+.decor-section-heading small { color: #8b6b4b; font: 700 11px "Trebuchet MS", sans-serif; }
+.decor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.decor-card { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 8px; border: 2px solid #a7845b; background: #fff6e5; }
+.decor-card img { width: 36px; height: 36px; image-rendering: pixelated; flex: none; }
+.decor-card div { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.decor-card b { color: #4c3526; font: 900 12px/1.2 "Courier New", monospace; }
+.decor-card small { color: #826445; font-size: 11px; }
+.decor-card .buy-btn { flex: none; font-size: 11px; padding: 6px; }
+.decor-house { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 3px solid #7f6142; background: #e4d6bb; }
+.decor-house div { display: grid; gap: 4px; }
+.decor-house b { font: 900 14px "Courier New", monospace; }
+.decor-house span { color: #70533a; font-size: 12px; }
+.decor-styles { display: flex; flex-wrap: wrap; gap: 8px; }
+.decor-style { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border: 2px solid #8b6d4e; background: #fff8e9; color: #4e3828; cursor: pointer; font: 900 12px "Courier New", monospace; }
+.decor-style.active { border-color: #4d7654; background: #e4f0d7; box-shadow: inset 0 0 0 2px #9bc28b; }
+.decor-swatch { width: 20px; height: 14px; border: 2px solid #5c4635; background: #c94c42; }
+.decor-swatch.style-1 { background: #4d789f; }
+.decor-swatch.style-2 { background: #b66483; }
+@media (max-width: 680px) {
+  .decor-grid { grid-template-columns: 1fr; }
+  .decor-intro { grid-template-columns: 1fr; }
+  .decor-intro strong { grid-column: 1; grid-row: 3; }
+  .decor-house { align-items: flex-start; flex-direction: column; }
+}
 .mine-modal-body { background: #282d38; color: #f0e4cb; }
 .mine-summary { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 2px solid #967d67; background: #3b3c48; }
 .mine-summary b { font-size: 16px; color: #f2d995; }

@@ -447,6 +447,17 @@ impl Game {
             self.farm_tiles[6 * FARM_W + tx] = 12;
         }
 
+        // Small landmarks break up the open field without closing the main paths.
+        for (x, y, tile) in [
+            (18, 5, 15), (22, 7, 15), (4, 19, 15), (16, 25, 15),
+            (20, 5, 19), (23, 9, 19), (18, 11, 19), (21, 21, 19),
+            (35, 18, 19), (38, 20, 19), (17, 8, 28), (20, 12, 28),
+            (27, 7, 21), (37, 8, 21), (13, 7, 27), (15, 10, 31),
+        ] {
+            let idx = y * FARM_W + x;
+            if self.farm_tiles[idx] == 0 { self.farm_tiles[idx] = tile; }
+        }
+
         // Scatter natural farm obstacles (weeds, stones, branches, ore rocks, tall grass, flowers)
         for y in 8..29 {
             for x in 3..39 {
@@ -579,6 +590,24 @@ impl Game {
             self.town_tiles[ty * TOWN_W + tx] = 15;
         }
 
+        // Shaded seating and little planted corners around the plaza and river.
+        for (x, y, tile) in [
+            (5, 12, 15), (6, 20, 15), (14, 11, 15), (14, 22, 15),
+            (35, 11, 15), (36, 21, 15), (43, 19, 15), (45, 27, 15),
+            (13, 18, 27), (35, 19, 27), (36, 25, 27),
+            (13, 13, 19), (34, 12, 19), (35, 23, 19), (42, 12, 19),
+            (5, 18, 19), (15, 28, 19),
+        ] {
+            let idx = y * TOWN_W + x;
+            if self.town_tiles[idx] == 0 { self.town_tiles[idx] = tile; }
+        }
+        for (x, y) in [(21, 14), (28, 14), (21, 19), (28, 19)] {
+            self.town_tiles[y * TOWN_W + x] = 29; // Rose Square stone inlays
+        }
+        for (x, y) in [(19, 13), (30, 13), (19, 20), (30, 20)] {
+            self.town_tiles[y * TOWN_W + x] = 30; // Raised plaza planters
+        }
+
         // 3. Build all 7 Interiors (16 x 12)
         for m in 0..7 {
             let tiles = &mut self.indoor_tiles[m];
@@ -622,6 +651,27 @@ impl Game {
                 }
                 for x in 9..=12 {
                     tiles[2 * INDOOR_W + x] = 12;
+                }
+            }
+
+            let furnishings: &[(usize, usize, u8)] = match m {
+                0 => &[(10, 4, 23), (12, 2, 24), (13, 7, 25), (4, 7, 22)],
+                1 => &[(2, 5, 24), (13, 5, 24), (3, 8, 22), (12, 8, 20)],
+                2 => &[(2, 5, 21), (13, 5, 20), (3, 8, 22), (12, 8, 21)],
+                3 => &[(2, 5, 20), (13, 5, 22), (3, 8, 22), (12, 8, 20)],
+                4 => &[(3, 6, 23), (12, 6, 23), (3, 8, 20), (12, 8, 20)],
+                5 => &[(2, 5, 21), (13, 5, 21), (3, 8, 21), (12, 8, 20)],
+                _ => &[(2, 5, 21), (13, 5, 21), (3, 8, 20), (12, 8, 22)],
+            };
+            for &(x, y, tile) in furnishings {
+                tiles[y * INDOOR_W + x] = tile;
+            }
+            // Woven rugs leave the central route from the door walkable.
+            if m <= 4 {
+                for y in 6..=7 {
+                    for x in 6..=9 {
+                        tiles[y * INDOOR_W + x] = 26;
+                    }
                 }
             }
         }
@@ -844,7 +894,7 @@ impl Game {
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18) {
+        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30 | 31) {
             return true;
         }
         if map == MapId::Farm {
@@ -2672,7 +2722,7 @@ impl Game {
                         w: SCREEN_W as i32,
                         h: SCREEN_H as i32,
                     };
-                    draw_tile(&mut cv, sx, sy, tx, ty, tile, nmask, season, tick);
+                    draw_tile(&mut cv, sx, sy, tx, ty, tile, nmask, map, season, tick);
                     if map == MapId::Farm {
                         let plot = &self.farm_plots[(ty as usize) * FARM_W + (tx as usize)];
                         draw_farm_plot(&mut cv, sx, sy, plot, smask, tick);

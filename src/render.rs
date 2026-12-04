@@ -147,6 +147,10 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
 // 16 = Fountain Center
 // 17 = Straw Barn/Coop Floor
 // 18 = Coop Nesting Box
+// 19 = Berry Bush; 20 = Barrel; 21 = Hay Bale; 22 = Crate
+// 23 = Table; 24 = Bookshelf; 25 = Potted Plant; 26 = Rug
+// 27 = Garden Bench; 28 = Log Pile; 29 = Rose Square Inlay
+// 30 = Raised Planter; 31 = Scarecrow
 
 pub fn draw_tile(
     cv: &mut Canvas,
@@ -156,6 +160,7 @@ pub fn draw_tile(
     ty: i32,
     tile: u8,
     neighbors: u8, // bit0=N, bit1=E, bit2=S, bit3=W same-type connectivity
+    map: MapId,
     season: Season,
     tick: u32,
 ) {
@@ -168,7 +173,7 @@ pub fn draw_tile(
     };
 
     match tile {
-        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 => {
+        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 | 19 | 27 | 28 | 31 => {
             cv.rect(sx, sy, 16, 16, grass_base);
             // Richer lush pixel grass tufts & clover details
             let gx = ((h & 11) + 2) as i32;
@@ -192,6 +197,32 @@ pub fn draw_tile(
                 cv.pset(sx + 6, sy + 10, hex(0xFFFFFF));
                 cv.pset(sx + 5, sy + 11, grass_lo);
             }
+            if tile == 0 {
+                if (h % 5) == 0 {
+                    let x = 2 + ((h >> 5) & 5) as i32;
+                    let y = 5 + ((h >> 12) & 5) as i32;
+                    cv.rect(sx + x, sy + y + 2, 7, 2, grass_lo);
+                    cv.rect(sx + x + 1, sy + y + 1, 5, 2, grass_base);
+                    cv.pset(sx + x + 3, sy + y, grass_hi);
+                }
+                if (h % 9) == 0 {
+                    let x = 5 + ((h >> 8) & 3) as i32;
+                    let y = 5 + ((h >> 13) & 3) as i32;
+                    cv.rect(sx + x, sy + y, 2, 2, grass_hi);
+                    cv.rect(sx + x + 2, sy + y + 1, 2, 2, grass_lo);
+                    cv.pset(sx + x + 1, sy + y + 2, grass_hi);
+                    if (h & 1) == 0 && season != Season::Inverno {
+                        cv.pset(sx + x + 1, sy + y, hex(0xFFE7A2));
+                    }
+                }
+                if (h % 17) == 0 && season != Season::Inverno {
+                    let x = 3 + ((h >> 7) & 7) as i32;
+                    let flower = if season == Season::Outono { hex(0xEBA45E) } else { hex(0xF4C7DB) };
+                    cv.pset(sx + x, sy + 9, flower);
+                    cv.pset(sx + x + 1, sy + 9, hex(0xFFF3C0));
+                    cv.pset(sx + x, sy + 10, grass_lo);
+                }
+            }
         }
         1 => {
             // Auto-tiled warm sandy dirt road with organic grassy borders!
@@ -201,6 +232,14 @@ pub fn draw_tile(
             cv.rect(sx, sy, 16, 16, base);
             cv.rect(sx + ((h & 7) as i32) + 2, sy + (((h >> 3) & 7) as i32) + 2, 2, 2, hi);
             cv.pset(sx + (((h >> 6) & 11) as i32) + 2, sy + (((h >> 9) & 11) as i32) + 2, lo);
+            if (h & 3) == 0 {
+                cv.rect(sx + 4, sy + 10, 4, 1, lo);
+                cv.rect(sx + 6, sy + 9, 3, 1, hi);
+            }
+            if (h & 15) == 1 {
+                cv.pset(sx + 10, sy + 5, hex(0xEEE0BD));
+                cv.pset(sx + 11, sy + 6, lo);
+            }
 
             // Soft organic grass borders on edges not connected to path/door
             if (neighbors & 1) == 0 {
@@ -226,11 +265,11 @@ pub fn draw_tile(
             if (neighbors & 12) == 0 { cv.rect(sx, sy + 12, 4, 4, grass_base); }
             if (neighbors & 6) == 0 { cv.rect(sx + 12, sy + 12, 4, 4, grass_base); }
         }
-        2 | 16 => {
+        2 | 16 | 29 | 30 => {
             // Mineral Town cobblestone with auto-tiled stone curb along grass!
             cv.rect(sx, sy, 16, 16, hex(0x828691));
-            let c1 = hex(0xAEB3BF);
-            let c2 = hex(0x9A9FA9);
+            let c1 = if (h & 1) == 0 { hex(0xAEB3BF) } else { hex(0xA4ABB8) };
+            let c2 = if (h & 2) == 0 { hex(0x9A9FA9) } else { hex(0x9299A7) };
             let hi = hex(0xC2C7D4);
             let dark = hex(0x636773);
             cv.rect(sx + 1, sy + 1, 6, 6, c1);
@@ -242,6 +281,14 @@ pub fn draw_tile(
             cv.pset(sx + 1, sy + 6, dark);
             cv.pset(sx + 8, sy + 6, dark);
             cv.pset(sx + 9, sy + 14, dark);
+            if (h % 7) == 0 {
+                cv.rect(sx + 4, sy + 4, 3, 1, dark);
+                cv.pset(sx + 12, sy + 10, hi);
+            }
+            if (h % 11) == 0 {
+                cv.rect(sx + 10, sy + 3, 2, 1, dark);
+                cv.pset(sx + 5, sy + 11, hi);
+            }
             if tile == 2 {
                 if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, dark); cv.rect(sx, sy, 16, 1, grass_lo); }
                 if (neighbors & 4) == 0 { cv.rect(sx, sy + 14, 16, 2, dark); cv.rect(sx, sy + 15, 16, 1, grass_lo); }
@@ -259,6 +306,11 @@ pub fn draw_tile(
             let shift = ((tick / 18) as i32 + tx * 3 + ty * 2) & 7;
             cv.rect(sx + shift + 2, sy + 5, 5, 1, w1);
             cv.rect(sx + ((shift + 4) & 7) + 3, sy + 11, 5, 1, w1);
+            if (h % 13) == 0 && neighbors == 15 {
+                cv.rect(sx + 6, sy + 7, 5, 2, hex(0x3E995F));
+                cv.pset(sx + 10, sy + 7, w0);
+                cv.pset(sx + 7, sy + 6, hex(0x77C973));
+            }
 
             if (neighbors & 1) == 0 {
                 cv.rect(sx, sy, 16, 2, grass_lo);
@@ -280,12 +332,27 @@ pub fn draw_tile(
                 cv.rect(sx + 13, sy, 1, 16, bank);
                 cv.rect(sx + 12, sy + 1, 1, 14, foam);
             }
+            if (neighbors & 1) == 0 && (h & 3) == 0 {
+                cv.rect(sx + 4, sy - 2, 1, 5, hex(0x3D8D55));
+                cv.rect(sx + 6, sy - 1, 1, 4, hex(0x68AE67));
+            }
         }
-        5 | 7 | 8 | 13 => {
+        5 | 7 | 8 | 13 | 20 | 22 | 23 | 24 | 25 | 26 => {
             // Warm wooden planks
-            let p0 = hex(0xB87D4B);
-            let p1 = hex(0xA36B3B);
-            let line = hex(0x7D4E27);
+            if map == MapId::Blacksmith && matches!(tile, 5 | 20 | 22) {
+                cv.rect(sx, sy, 16, 16, hex(0x77767A));
+                cv.rect(sx + 1, sy + 1, 7, 7, hex(0x969397));
+                cv.rect(sx + 9, sy + 1, 6, 7, hex(0x858388));
+                cv.rect(sx + 1, sy + 9, 7, 6, hex(0x888589));
+                cv.rect(sx + 9, sy + 9, 6, 6, hex(0xA19A99));
+                cv.pset(sx + 4, sy + 4, hex(0xB2AA9E));
+                cv.pset(sx + 11, sy + 12, hex(0x56565E));
+            } else {
+            let (p0, p1, line) = match map {
+                MapId::Tavern => (hex(0x9D6841), hex(0x88552F), hex(0x644027)),
+                MapId::RanchShop => (hex(0xC49355), hex(0xAA7842), hex(0x80552E)),
+                _ => (hex(0xB87D4B), hex(0xA36B3B), hex(0x7D4E27)),
+            };
             cv.rect(sx, sy, 16, 16, p0);
             cv.rect(sx, sy + 4, 16, 4, p1);
             cv.rect(sx, sy + 12, 16, 4, p1);
@@ -295,6 +362,14 @@ pub fn draw_tile(
             cv.rect(sx, sy + 15, 16, 1, line);
             cv.pset(sx + ((tx * 5) & 15), sy + 1, line);
             cv.pset(sx + ((tx * 5 + 8) & 15), sy + 9, line);
+            for y in [1, 9] {
+                let x = 3 + (((h >> (y + 2)) & 7) as i32);
+                cv.rect(sx + x, sy + y, 4, 1, hex(0xC48C57));
+                cv.pset(sx + x + 2, sy + y + 1, line);
+            }
+            cv.pset(sx + 2, sy + 5, hex(0x73502D));
+            cv.pset(sx + 13, sy + 13, hex(0x73502D));
+            }
         }
         6 => {
             // Cozy interior timber/plaster wall
@@ -302,13 +377,36 @@ pub fn draw_tile(
             cv.rect(sx, sy + 2, 16, 10, hex(0xE8D8BE));
             cv.rect(sx, sy + 12, 16, 4, hex(0x7A5438));
             cv.rect(sx + 7, sy + 2, 2, 10, hex(0x8C6243));
+            cv.rect(sx + 2, sy + 4, 3, 1, hex(0xF5E8D1));
+            cv.pset(sx + 11, sy + 9, hex(0xD2BE9F));
+            cv.pset(sx + 7, sy + 14, hex(0xC08A5C));
+            if map.is_indoor() && ty == 1 && (tx == 4 || tx == 11) {
+                let glass = if map == MapId::Blacksmith { hex(0xF7BF72) } else { hex(0x91C5DD) };
+                cv.rect(sx + 1, sy + 1, 14, 12, hex(0x5E3C26));
+                cv.rect(sx + 3, sy + 2, 10, 9, glass);
+                cv.rect(sx + 7, sy + 2, 2, 9, hex(0x704729));
+                cv.rect(sx + 3, sy + 6, 10, 1, hex(0x704729));
+                cv.pset(sx + 4, sy + 3, hex(0xD9F2F3));
+                cv.rect(sx + 1, sy + 12, 14, 2, hex(0xA36B40));
+            } else if map.is_indoor() && ty == 1 && tx == 7 {
+                cv.rect(sx + 4, sy + 2, 8, 8, hex(0x795039));
+                cv.rect(sx + 5, sy + 3, 6, 6, hex(0xE3C886));
+                cv.pset(sx + 8, sy + 5, hex(0xBA6153));
+            } else if map.is_indoor() && (tx == 0 || tx == 15) && (ty == 4 || ty == 7) {
+                cv.rect(sx + 5, sy + 4, 6, 8, hex(0x5C3C29));
+                cv.rect(sx + 7, sy + 4, 2, 5, hex(0xF4CB70));
+                cv.pset(sx + 8, sy + 3, hex(0xFFF1A3));
+            }
         }
-        17 | 18 => {
+        17 | 18 | 21 => {
             // Warm golden straw Barn / Coop floor!
             cv.rect(sx, sy, 16, 16, hex(0xC9984B));
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0xDEC068));
             cv.rect(sx + ((h & 7) as i32) + 2, sy + (((h >> 3) & 7) as i32) + 3, 5, 1, hex(0xF5DF8B));
             cv.rect(sx + (((h >> 5) & 7) as i32) + 3, sy + 11, 4, 1, hex(0xB8873D));
+            cv.rect(sx + 3, sy + 7, 4, 1, hex(0xEECF76));
+            cv.rect(sx + 9, sy + 4, 3, 1, hex(0xA87936));
+            cv.pset(sx + 12, sy + 10, hex(0xF5DF8B));
         }
         _ => {
             cv.rect(sx, sy, 16, 16, grass_base);
@@ -361,6 +459,34 @@ pub fn draw_tile(
             cv.rect(sx, sy + 2, 16, 12, hex(0x6E4223));
             cv.rect(sx, sy + 2, 16, 5, hex(0xCFA06B));
             cv.rect(sx, sy + 7, 16, 1, hex(0x4A2B15));
+            if tx % 3 == 0 {
+                match map {
+                    MapId::GeneralStore => {
+                        for x in [4, 9] {
+                            cv.rect(sx + x, sy, 3, 5, hex(0xD9B56E));
+                            cv.pset(sx + x + 1, sy + 2, hex(0x6EAF52));
+                        }
+                    }
+                    MapId::RanchShop => {
+                        cv.rect(sx + 4, sy, 4, 6, hex(0xF2EFE4));
+                        cv.rect(sx + 5, sy - 1, 2, 2, hex(0x83A9D8));
+                        cv.rect(sx + 10, sy + 1, 4, 4, hex(0xE8C765));
+                    }
+                    MapId::Blacksmith => {
+                        cv.rect(sx + 3, sy + 2, 6, 3, hex(0x88939D));
+                        cv.rect(sx + 5, sy + 1, 4, 1, hex(0xD8E0E3));
+                        cv.rect(sx + 11, sy, 2, 5, hex(0x8A6238));
+                        cv.rect(sx + 9, sy, 6, 2, hex(0x55565D));
+                    }
+                    MapId::Tavern => {
+                        cv.rect(sx + 4, sy, 4, 5, hex(0xF1D8AB));
+                        cv.rect(sx + 5, sy + 2, 2, 2, hex(0xA7653D));
+                        cv.rect(sx + 10, sy + 1, 5, 4, hex(0xE8B75A));
+                        cv.pset(sx + 12, sy + 1, hex(0xF6D58A));
+                    }
+                    _ => {}
+                }
+            }
         }
         9 => {
             // Lush flowerbed
@@ -419,6 +545,139 @@ pub fn draw_tile(
         16 => {
             // Fountain base tile (full fountain drawn in building/prop pass so neighbor tiles never clip it!)
         }
+        19 => {
+            // Rounded berry bush with two leaf tones and seasonal fruit.
+            cv.ellipse_shadow(sx + 8, sy + 13, 7, 2);
+            cv.rect(sx + 3, sy + 7, 11, 7, hex(0x245E2E));
+            cv.rect(sx + 2, sy + 5, 12, 7, hex(0x36863A));
+            cv.rect(sx + 4, sy + 3, 9, 7, hex(0x55AA48));
+            cv.rect(sx + 5, sy + 4, 3, 2, hex(0x80CA5A));
+            cv.rect(sx + 9, sy + 6, 3, 2, hex(0x80CA5A));
+            let berry = if season == Season::Outono { hex(0xEAA84B) } else { hex(0xD75067) };
+            cv.pset(sx + 4, sy + 8, berry);
+            cv.pset(sx + 11, sy + 5, berry);
+            cv.pset(sx + 8, sy + 10, berry);
+        }
+        20 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
+            cv.rect(sx + 3, sy + 3, 10, 11, hex(0x57371F));
+            cv.rect(sx + 4, sy + 4, 8, 9, hex(0x9C6335));
+            cv.rect(sx + 5, sy + 5, 2, 7, hex(0xBB824A));
+            for y in [5, 10] { cv.rect(sx + 3, sy + y, 10, 2, hex(0x656C72)); }
+            cv.rect(sx + 4, sy + 2, 8, 2, hex(0xC38B55));
+        }
+        21 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            cv.rect(sx + 2, sy + 4, 12, 10, hex(0x9D672C));
+            cv.rect(sx + 3, sy + 3, 10, 9, hex(0xE5B84F));
+            cv.rect(sx + 4, sy + 4, 8, 2, hex(0xF6D36D));
+            cv.rect(sx + 5, sy + 3, 2, 10, hex(0xA47A39));
+            cv.rect(sx + 10, sy + 3, 2, 10, hex(0xA47A39));
+            cv.pset(sx + 8, sy + 8, hex(0xFFF09B));
+        }
+        22 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            cv.rect(sx + 2, sy + 3, 12, 11, hex(0x5B351D));
+            cv.rect(sx + 3, sy + 4, 10, 8, hex(0xB77B43));
+            cv.rect(sx + 4, sy + 4, 2, 8, hex(0xDAA265));
+            cv.rect(sx + 10, sy + 4, 2, 8, hex(0xDAA265));
+            cv.rect(sx + 3, sy + 7, 10, 2, hex(0x86532C));
+            cv.pset(sx + 7, sy + 6, hex(0xE8BF79));
+        }
+        23 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            cv.rect(sx + 3, sy + 8, 2, 6, hex(0x60391F));
+            cv.rect(sx + 11, sy + 8, 2, 6, hex(0x60391F));
+            cv.rect(sx + 1, sy + 5, 14, 5, hex(0x59341D));
+            cv.rect(sx + 2, sy + 4, 12, 4, hex(0xB77D49));
+            cv.rect(sx + 3, sy + 4, 10, 1, hex(0xE5B47A));
+            cv.rect(sx + 6, sy + 3, 4, 3, hex(0xEEE2B9));
+        }
+        24 => {
+            cv.rect(sx + 1, sy, 14, 15, hex(0x5C371D));
+            cv.rect(sx + 2, sy + 1, 12, 12, hex(0x9A6237));
+            for y in [5, 10] { cv.rect(sx + 2, sy + y, 12, 2, hex(0x5C371D)); }
+            for (x, col) in [(3, 0xC75555), (5, 0x6D9CB9), (8, 0xE7C15F), (11, 0x71A561)] {
+                cv.rect(sx + x, sy + 2, 2, 3, hex(col));
+                cv.rect(sx + x, sy + 7, 2, 3, hex(col));
+            }
+        }
+        25 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
+            cv.rect(sx + 4, sy + 9, 8, 5, hex(0xA75B3A));
+            cv.rect(sx + 3, sy + 8, 10, 2, hex(0xD88658));
+            cv.rect(sx + 7, sy + 2, 2, 8, hex(0x397E3D));
+            cv.rect(sx + 3, sy + 3, 5, 3, hex(0x68AD50));
+            cv.rect(sx + 8, sy + 5, 5, 3, hex(0x4E9A47));
+            cv.pset(sx + 5, sy + 3, hex(0xEF7996));
+        }
+        26 => {
+            let red = hex(0xA84550);
+            cv.rect(sx, sy, 16, 16, red);
+            cv.rect(sx + 2, sy + 2, 12, 12, hex(0xCB7A5E));
+            cv.rect(sx + 4, sy + 4, 8, 8, hex(0x8E4C59));
+            cv.pset(sx + 7, sy + 7, hex(0xEBCB85));
+            cv.pset(sx + 9, sy + 9, hex(0xEBCB85));
+            if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, hex(0xE4BD79)); }
+            if (neighbors & 4) == 0 { cv.rect(sx, sy + 14, 16, 2, hex(0xE4BD79)); }
+            if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, hex(0xE4BD79)); }
+            if (neighbors & 2) == 0 { cv.rect(sx + 14, sy, 2, 16, hex(0xE4BD79)); }
+        }
+        27 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            cv.rect(sx + 2, sy + 3, 2, 11, hex(0x573A25));
+            cv.rect(sx + 12, sy + 3, 2, 11, hex(0x573A25));
+            cv.rect(sx + 3, sy + 4, 10, 2, hex(0xD39A62));
+            cv.rect(sx + 3, sy + 7, 10, 2, hex(0xA9683C));
+            cv.rect(sx + 2, sy + 10, 12, 3, hex(0x75462A));
+            cv.rect(sx + 3, sy + 10, 10, 1, hex(0xD39A62));
+        }
+        28 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            for y in [5, 9] {
+                cv.rect(sx + 2, sy + y, 12, 4, hex(0x6A3F25));
+                cv.rect(sx + 3, sy + y, 10, 2, hex(0xA87344));
+                cv.rect(sx + 4, sy + y + 1, 2, 1, hex(0xDBA670));
+                cv.rect(sx + 10, sy + y + 1, 2, 1, hex(0xDBA670));
+            }
+            cv.rect(sx + 3, sy + 4, 2, 10, hex(0x4B3225));
+        }
+        29 => {
+            let stone = hex(0xD6C598);
+            cv.rect(sx + 5, sy + 2, 6, 1, stone);
+            cv.rect(sx + 3, sy + 4, 2, 7, stone);
+            cv.rect(sx + 11, sy + 4, 2, 7, stone);
+            cv.rect(sx + 5, sy + 12, 6, 1, stone);
+            cv.rect(sx + 6, sy + 6, 4, 4, hex(0xC95D69));
+            cv.pset(sx + 7, sy + 5, hex(0xF49AA0));
+            cv.pset(sx + 5, sy + 9, hex(0x62A96D));
+            cv.pset(sx + 10, sy + 9, hex(0x62A96D));
+        }
+        30 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            cv.rect(sx + 1, sy + 7, 14, 7, hex(0x565D68));
+            cv.rect(sx + 2, sy + 6, 12, 6, hex(0xA6ADB7));
+            cv.rect(sx + 3, sy + 5, 10, 4, hex(0x493B30));
+            cv.rect(sx + 2, sy + 6, 12, 1, hex(0xD5D4CD));
+            for (x, y, color) in [(5, 2, 0xE67D88), (10, 3, 0xF6D36B), (8, 0, 0xF4A4B1)] {
+                cv.rect(sx + x, sy + y + 3, 1, 4, hex(0x3C7B48));
+                cv.rect(sx + x - 1, sy + y + 1, 3, 3, hex(color));
+                cv.pset(sx + x, sy + y + 2, hex(0xFFF0B9));
+            }
+        }
+        31 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
+            cv.rect(sx + 7, sy + 3, 2, 12, hex(0x684529));
+            cv.rect(sx + 1, sy + 5, 14, 2, hex(0x684529));
+            cv.rect(sx + 4, sy + 5, 8, 8, hex(0x526D8A));
+            cv.rect(sx + 5, sy + 6, 6, 5, hex(0x7291AA));
+            cv.rect(sx + 5, sy + 1, 6, 6, hex(0xD9B866));
+            cv.rect(sx + 3, sy + 2, 10, 2, hex(0xAF843C));
+            cv.rect(sx + 6, sy, 4, 2, hex(0xF1D886));
+            cv.pset(sx + 6, sy + 4, hex(0x4E3927));
+            cv.pset(sx + 10, sy + 4, hex(0x4E3927));
+            cv.rect(sx + 7, sy + 10, 3, 2, hex(0xE29C62));
+        }
         _ => {}
     }
 }
@@ -460,6 +719,14 @@ pub fn draw_tree(cv: &mut Canvas, sx: i32, sy: i32, season: Season, sway: i32) {
     cv.rect(ox - 2, sy - 16, 20, 16, c_mid);
     cv.rect(ox + 1, sy - 19, 14, 8, c_hi);
     cv.rect(ox - 1, sy - 13, 8, 6, c_hi);
+    cv.rect(ox - 6, sy - 9, 5, 6, c_dark);
+    cv.rect(ox + 17, sy - 11, 5, 7, c_dark);
+    cv.rect(ox + 3, sy - 21, 10, 3, c_mid);
+    cv.rect(ox + 2, sy - 15, 5, 3, c_hi);
+    cv.rect(ox + 11, sy - 17, 5, 3, c_hi);
+    cv.rect(ox + 15, sy - 8, 4, 2, c_mid);
+    cv.pset(ox + 4, sy - 8, c_dark);
+    cv.pset(ox + 13, sy - 5, c_dark);
     // Blossoms in spring!
     if season == Season::Primavera {
         cv.pset(ox + 2, sy - 14, hex(0xFF9EBB));
@@ -712,6 +979,14 @@ pub fn draw_building(
     let beam = hex(0x593A22);
     cv.rect(sx + 2, sy + roof_h - 4, 3, ph - roof_h + 4, beam);
     cv.rect(sx + pw - 5, sy + roof_h - 4, 3, ph - roof_h + 4, beam);
+    for wx in (sx + 19..sx + pw - 6).step_by(18) {
+        cv.rect(wx, sy + roof_h + 1, 2, ph - roof_h - 5, darken(wall_col, 82, 100));
+        cv.pset(wx + 4, sy + ph - 9, hex(0xE6D2B3));
+    }
+    cv.rect(sx + 3, sy + ph - 5, pw - 6, 3, hex(0x847D75));
+    for wx in (sx + 8..sx + pw - 5).step_by(13) {
+        cv.rect(wx, sy + ph - 5, 1, 2, hex(0x5E5A59));
+    }
 
     // Pitched shingled roof
     let roof_dark = darken(roof_col, 72, 100);
@@ -720,6 +995,11 @@ pub fn draw_building(
     cv.rect(sx, sy, pw, 6, roof_hi);
     for ry in (8..roof_h).step_by(6) {
         cv.rect(sx - 2, sy + ry, pw + 4, 2, roof_dark);
+        let offset = if (ry / 6) & 1 == 0 { 2 } else { 8 };
+        for rx in (offset..pw - 3).step_by(12) {
+            cv.rect(sx + rx, sy + ry + 2, 5, 1, roof_hi);
+            cv.pset(sx + rx + 7, sy + ry + 4, roof_dark);
+        }
     }
     cv.rect_outline(sx - 2, sy + 4, pw + 4, roof_h, darken(roof_col, 50, 100));
 
@@ -732,7 +1012,10 @@ pub fn draw_building(
     let dy = sy + ph - 20;
     cv.rect(dx + 1, dy, 14, 20, hex(0x4F2D18));
     cv.rect(dx + 3, dy + 2, 10, 18, hex(0x7D4A28));
+    cv.rect(dx + 4, dy + 3, 2, 15, hex(0x966039));
+    cv.rect(dx + 8, dy + 3, 1, 15, hex(0x5D361D));
     cv.rect(dx + 10, dy + 10, 2, 2, hex(0xFFD24D)); // Golden doorknob
+    cv.rect(dx - 2, dy + 19, 20, 2, hex(0xB2A695));
 
     // Cozy windows (glow warm amber at dusk/night!)
     let win_col = if is_night { hex(0xFFE17D) } else { hex(0x8ED2FF) };
@@ -741,6 +1024,9 @@ pub fn draw_building(
             cv.rect(wx, sy + roof_h + 4, 12, 11, hex(0x4F2D18));
             cv.rect(wx + 2, sy + roof_h + 6, 8, 7, win_col);
             cv.rect(wx + 5, sy + roof_h + 6, 2, 7, hex(0x4F2D18));
+            cv.rect(wx - 2, sy + roof_h + 5, 2, 9, hex(0x8D603B));
+            cv.rect(wx + 12, sy + roof_h + 5, 2, 9, hex(0x8D603B));
+            cv.pset(wx + 3, sy + roof_h + 7, hex(0xE9F4FF));
             // Flowerbox under window!
             cv.rect(wx - 1, sy + roof_h + 15, 14, 3, hex(0x7D4A28));
             cv.pset(wx + 2, sy + roof_h + 14, hex(0xFF6B8B));

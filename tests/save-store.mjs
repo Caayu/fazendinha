@@ -5,6 +5,7 @@ class MemoryStorage {
   data = new Map();
   getItem(key) { return this.data.has(key) ? this.data.get(key) : null; }
   setItem(key, value) { this.data.set(key, String(value)); }
+  removeItem(key) { this.data.delete(key); }
 }
 
 const storage = new MemoryStorage();
@@ -29,7 +30,8 @@ assert.equal(store.list().length, 2);
 assert.throws(() => store.create("Fazenda da Ana"), /já está em uso/);
 assert.throws(() => store.save("lixo"), /inválido/);
 
-const fresh = saves.createStore(new MemoryStorage());
+const freshStorage = new MemoryStorage();
+const fresh = saves.createStore(freshStorage);
 fresh.init();
 assert.equal(fresh.active(), null, "menu novo deve iniciar sem save automático");
 assert.equal(fresh.list().length, 0);
@@ -41,4 +43,23 @@ fresh.create("Terceira");
 assert.equal(fresh.list().length, 3);
 assert.throws(() => fresh.create("Quarta"), /três espaços/);
 
-console.log("Saves locais: migração, três espaços, perfis independentes e reload OK");
+const erasedId = fresh.list()[1].id;
+fresh.select(erasedId);
+fresh.save("FAZ1|segundo");
+fresh.remove(erasedId);
+assert.equal(freshStorage.getItem(saves.SAVE_PREFIX + erasedId), null);
+assert.equal(fresh.list().length, 2);
+assert.equal(fresh.list()[1].slot, 2, "apagar não deve mover os outros espaços");
+assert.notEqual(fresh.active()?.id, erasedId);
+assert.throws(() => fresh.select(erasedId), /não encontrada/);
+const replacement = fresh.create("Nova Segunda", 1);
+assert.equal(replacement.slot, 1, "espaço apagado deve poder ser reutilizado");
+assert.equal(fresh.load(), null, "novo jogo não deve carregar o save apagado");
+assert.throws(() => fresh.create("Outra", 2), /três espaços/);
+fresh.remove(replacement.id);
+fresh.remove(fresh.list()[0].id);
+fresh.remove(fresh.list()[0].id);
+assert.equal(fresh.active(), null);
+assert.equal(fresh.list().length, 0);
+
+console.log("Saves locais: migração, três espaços, exclusão e reutilização OK");

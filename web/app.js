@@ -46,6 +46,7 @@
   let menuMode = "title"; // title | pause | slots-new | slots-load | null (playing)
   let menuOrigin = "title";
   let menuCreateSlot = -1;
+  let menuDeleteId = null;
   let menuMessage = "";
   const menuScreen = document.getElementById("menu-screen");
   const menuContent = document.getElementById("menu-content");
@@ -273,6 +274,7 @@
     menuMode = mode;
     menuOrigin = origin;
     menuCreateSlot = -1;
+    menuDeleteId = null;
     menuMessage = "";
     keys.clear();
     if (wasm) {
@@ -290,7 +292,10 @@
     document.getElementById("hud-top-left").inert = true;
     menuScreen.hidden = false;
     menuScreen.setAttribute("aria-label", mode === "pause" ? "Menu do jogo" : "Menu principal");
-    if (!stopMenuArt) stopMenuArt = FazendinhaTitleArt.start(document.getElementById("menu-art"), document.getElementById("menu-logo-art"));
+    const showGameBehind = gameStarted && (mode === "pause" || origin === "pause");
+    menuScreen.classList.toggle("is-game-backdrop", showGameBehind);
+    if (showGameBehind && stopMenuArt) { stopMenuArt(); stopMenuArt = null; }
+    if (!showGameBehind && !stopMenuArt) stopMenuArt = FazendinhaTitleArt.start(document.getElementById("menu-art"), document.getElementById("menu-logo-art"));
     renderGameMenu();
     menuContent.querySelector(".menu-button:not(:disabled)")?.focus();
   }
@@ -322,11 +327,11 @@
     } catch (error) { showMenuError(error.message); }
   }
 
-  function createProfile(name) {
+  function createProfile(name, slot) {
     if (!saveStore) return showMenuError(saveError || "Saves indisponíveis neste navegador.");
     try {
       if (gameStarted && !saveToBrowser()) throw new Error(saveError);
-      saveStore.create(name);
+      saveStore.create(name, slot);
       wasm.init_game();
       gameStarted = true;
       if (!saveToBrowser()) throw new Error(saveError);
@@ -338,6 +343,22 @@
     if (gameStarted && !saveToBrowser()) return showMenuError(saveError);
     gameStarted = false;
     showMenu("title");
+  }
+
+  function deleteProfile(id) {
+    if (!saveStore) return showMenuError(saveError || "Saves indisponíveis neste navegador.");
+    try {
+      const deletingCurrentGame = gameStarted && saveStore.active()?.id === id;
+      saveStore.remove(id);
+      menuDeleteId = null;
+      menuMessage = "Fazenda apagada. O espaço está livre para um novo jogo.";
+      if (deletingCurrentGame) {
+        gameStarted = false;
+        showMenu("title");
+        menuMessage = "Fazenda apagada. O espaço está livre para um novo jogo.";
+      }
+      renderGameMenu();
+    } catch (error) { showMenuError(`Não foi possível apagar o save: ${error.message}`); }
   }
 
   function menuBack() {
@@ -375,20 +396,22 @@
       return;
     }
     const isNew = menuMode === "slots-new";
-    const total = Math.max(FazendinhaSaves.SLOT_LIMIT, profiles.length);
+    const total = Math.max(FazendinhaSaves.SLOT_LIMIT, ...profiles.map((p) => p.slot + 1));
     const slots = Array.from({ length: total }, (_, index) => {
-      const profile = profiles[index];
+      const profile = profiles.find((p) => p.slot === index);
       if (profile) {
         const date = profile.hasSave && profile.updatedAt ? new Date(profile.updatedAt).toLocaleString("pt-BR") : "Novo jogo";
         return `<div class="menu-slot ${profile.id === active?.id ? "is-active" : ""}">
           <span class="menu-slot-number">${index + 1}</span>
           <span class="menu-slot-info"><b>${escapeHtml(profile.name)}</b><small>${profile.hasSave ? `Salvo em ${escapeHtml(date)}` : "Fazenda ainda não iniciada"}</small></span>
-          <button class="menu-button" data-menu-action="play" data-id="${escapeHtml(profile.id)}" ${!isNew && !profile.hasSave ? "disabled" : ""}>${isNew && !profile.hasSave ? "Começar" : "Jogar"}</button>
+          <span class="menu-slot-actions"><button class="menu-button" data-menu-action="play" data-id="${escapeHtml(profile.id)}" ${!isNew && !profile.hasSave ? "disabled" : ""}>${isNew && !profile.hasSave ? "Começar" : "Jogar"}</button>
+          <button class="menu-button danger" data-menu-action="delete" data-id="${escapeHtml(profile.id)}">Apagar save</button></span>
+          ${menuDeleteId === profile.id ? `<div class="menu-delete-confirm"><strong>Apagar “${escapeHtml(profile.name)}” e todo o progresso?</strong><span>Esta ação não pode ser desfeita.</span><div><button class="menu-button danger" data-menu-action="confirm-delete" data-id="${escapeHtml(profile.id)}">Sim, apagar</button><button class="menu-button dark" data-menu-action="cancel-delete">Cancelar</button></div></div>` : ""}
         </div>`;
       }
       if (!isNew) return `<div class="menu-slot is-empty"><span class="menu-slot-number">${index + 1}</span><span class="menu-slot-info"><b>Espaço vazio</b><small>Crie uma fazenda em Iniciar jogo</small></span></div>`;
       return `<div class="menu-slot is-empty"><span class="menu-slot-number">${index + 1}</span><span class="menu-slot-info"><b>Espaço vazio</b><small>Uma nova história espera por você</small></span>
-        ${menuCreateSlot === index ? `<form id="menu-create-form" class="menu-slot-form"><input name="name" maxlength="24" placeholder="Nome da fazenda" aria-label="Nome da fazenda" required autofocus /><button class="menu-button" type="submit">Criar</button></form>` : `<button class="menu-button secondary" data-menu-action="pick-empty" data-index="${index}">Criar</button>`}
+        ${menuCreateSlot === index ? `<form id="menu-create-form" class="menu-slot-form" data-slot="${index}"><input name="name" maxlength="24" placeholder="Nome da fazenda" aria-label="Nome da fazenda" required autofocus /><button class="menu-button" type="submit">Criar</button></form>` : `<button class="menu-button secondary" data-menu-action="pick-empty" data-index="${index}">Criar</button>`}
       </div>`;
     }).join("");
     menuContent.innerHTML = `<h2>${isNew ? "Iniciar jogo" : "Carregar fazenda"}</h2>
@@ -407,6 +430,9 @@
     if (action === "continue" || action === "play") playProfile(button.dataset.id);
     else if (action === "new" || action === "load") showMenu(action === "new" ? "slots-new" : "slots-load", menuMode === "pause" ? "pause" : "title");
     else if (action === "pick-empty") { menuCreateSlot = Number(button.dataset.index); renderGameMenu(); }
+    else if (action === "delete") { menuDeleteId = button.dataset.id; menuMessage = ""; renderGameMenu(); menuContent.querySelector('[data-menu-action="cancel-delete"]')?.focus(); }
+    else if (action === "cancel-delete") { menuDeleteId = null; renderGameMenu(); }
+    else if (action === "confirm-delete" && menuDeleteId === button.dataset.id) deleteProfile(button.dataset.id);
     else if (action === "back") menuBack();
     else if (action === "resume") resumeGame();
     else if (action === "save") showMenuError(saveToBrowser() ? "Fazenda salva neste navegador." : saveError);
@@ -415,7 +441,7 @@
   menuContent.addEventListener("submit", (event) => {
     if (event.target.id !== "menu-create-form") return;
     event.preventDefault();
-    createProfile(new FormData(event.target).get("name"));
+    createProfile(new FormData(event.target).get("name"), Number(event.target.dataset.slot));
   });
 
   function formatHearts(hearts) {
@@ -431,6 +457,7 @@
   function syncHud() {
     if (!state) return;
 
+    document.getElementById("hud-farm-name").textContent = saveStore?.active()?.name || "Minha Fazenda";
     document.getElementById("hud-map-name").textContent = state.mapIdx === 9 ? `${state.map} · Andar ${state.mineFloor}/100` : state.map;
     if (state.skills) {
       document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · ⛏️ Mineração ${state.skills[3].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;

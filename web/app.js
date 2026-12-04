@@ -36,7 +36,7 @@
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];
-  const WASM_URL = "fazendinha.wasm?v=montanha-20261204";
+  const WASM_URL = "fazendinha.wasm?v=mapa-20261204";
 
   let wasm = null;
   let saveStore = null;
@@ -561,6 +561,7 @@
     }
 
     syncModals();
+    if (customModal === "map") updateMapMarker(document.getElementById("modal-box"));
   }
 
   // --- Rich Modals (Morning Summary, Dialogue + Gifting, 4 Shops, Backpack, Romance Journal, Map) ---
@@ -617,6 +618,7 @@
     backdrop.hidden = false;
     box.classList.toggle("skill-modal", mode === "skills");
     box.classList.toggle("mine-modal", mode === "mine");
+    box.classList.toggle("atlas-modal", mode === "map");
 
     if (mode === "morning") {
       saveToBrowser(); // Auto-save every morning!
@@ -1461,53 +1463,32 @@
   function renderMapModal(box) {
     box.innerHTML = `
       <div class="modal-header">
-        <h2>🗺️ Mapa do Vale & Guia de Controles</h2>
+        <h2>🗺️ Atlas do Vale Verde</h2>
         <button class="close-btn" id="m-close">Fechar (Esc)</button>
       </div>
-      <div class="modal-body">
-        <div class="shop-grid" style="grid-template-columns: 1fr 1fr;">
-          <div class="shop-card">
-            <div class="shop-title">🏡 Fazenda Vale Verde (Oeste)</div>
-            <div class="shop-meta">
-              • <b>Casa da Fazenda (Noroeste):</b> Entre pela porta para dormir na Cama e avançar o dia.<br/>
-              • <b>Caixa de Envio & Poço:</b> Ao lado da casa! Envie colheitas e recarregue o Regador.<br/>
-              • <b>Pasto Cercado (Nordeste):</b> Suas <b>Vacas, Galinhas e Ovelhas</b> pastam ao ar livre no sol e entram no <b>Celeiro</b> e <b>Galinheiro</b> visitáveis à noite ou na chuva!<br/>
-              • <b>Estrada Leste (Direita ➡️):</b> Caminhe para a direita para entrar na <b>Vila Mineral</b>!
-            </div>
-          </div>
-          <div class="shop-card">
-            <div class="shop-title">⛲ Vila Mineral (Leste • Estilo Harvest Moon)</div>
-            <div class="shop-meta">
-              • <b>Noroeste — Armazém do Jeff:</b> 12 Sementes, Buquê e Pena Azul.<br/>
-              • <b>Sudoeste — Rancho Yodel (Barley):</b> Compra de Vacas, Galinhas, Ovelhas e Feno.<br/>
-              • <b>Nordeste — Ferraria Saibara:</b> Melhora suas 5 Ferramentas.<br/>
-              • <b>Sudeste — Pousada & Taverna (Doug):</b> Comidas e ponto de encontro à noite!<br/>
-              • <b>Centro & Leste:</b> Praça da Rosa com Fonte e Ponte do Rio.<br/>
-              • <b>Extremo leste, após a ponte:</b> Saída para a Montanha da Mina.
-            </div>
-          </div>
-          <div class="shop-card" style="grid-column: 1 / -1;">
-            <div class="shop-title">⛰️ Montanha da Mina (além da vila)</div>
-            <div class="shop-meta">Siga a trilha de terra para nordeste até a grande caverna na encosta. Entre pela abertura escura para alcançar o andar 1 da mina. O elevador fica disponível neste mapa.</div>
+      <div class="modal-body atlas-body">
+        <div class="atlas-topline"><span>✦ UM VALE INTEIRO PARA EXPLORAR ✦</span><span>OESTE → LESTE</span></div>
+        <div class="atlas-scroll" aria-label="Mapa ilustrado da fazenda, vila e montanha; deslize para os lados em telas pequenas">
+          <div class="atlas-stage" role="img" aria-label="Fazenda a oeste, Vila Mineral no centro e Montanha da Mina a leste, ligadas por estrada">
+            <canvas id="atlas-canvas" width="528" height="204" aria-hidden="true"></canvas>
+            <div id="atlas-player" class="atlas-player" aria-hidden="true"><canvas width="12" height="16"></canvas><span>VOCÊ</span></div>
           </div>
         </div>
-        <div class="shop-card">
-          <div class="shop-title">🎮 Controles Rápidos</div>
-          <div class="shop-meta" style="line-height:1.6;">
-            • <b>WASD / Setas:</b> Caminhar &nbsp;|&nbsp; <b>1–9, 0 ou Roda do Mouse:</b> Escolher ferramenta/semente<br/>
-            • <b>Clique Esquerdo ou Espaço:</b> Usar ferramenta / Plantar / Ordenhar / Tosquiar / Comer / Entregar Presente<br/>
-            • <b>Clique Direito ou Tecla E:</b> Conversar / Abrir Loja / Colher Planta ou Ovo / Carinho nos Animais / Dormir<br/>
-            • <b>I:</b> Mochila &nbsp;|&nbsp; <b>H:</b> Habilidades &nbsp;|&nbsp; <b>G:</b> Mina & Elevador &nbsp;|&nbsp; <b>R:</b> Romances &nbsp;|&nbsp; <b>M:</b> Mapa<br/>
-            • <b>Mineração:</b> Atravesse a vila, siga a trilha da montanha e entre na caverna. Equipe a picareta e descubra a escada no sudeste.<br/>
-            • <b>Estruturas:</b> Fabrique no menu H, equipe na mochila e clique na grama. Use a Picareta para recolher.
-          </div>
+        <div class="atlas-current"><span class="atlas-current-pin">◆</span><div><small>VOCÊ ESTÁ AQUI</small><strong id="atlas-location"></strong></div><span id="atlas-floor" class="atlas-floor" hidden></span></div>
+        <div class="atlas-places">
+          <div class="atlas-place" data-region="farm"><b>🏡 Fazenda Vale Verde</b><span>Casa, plantações, pasto, poço e lago.</span><small>Saída para a vila →</small></div>
+          <div class="atlas-place" data-region="town"><b>⛲ Vila Mineral</b><span>Armazém, rancho, ferraria, pousada e praça.</span><small>← Fazenda · Montanha →</small></div>
+          <div class="atlas-place" data-region="mountain"><b>⛰️ Montanha da Mina</b><span>Trilha, nascente e entrada da caverna.</span><small>← Vila · Mina no fim da trilha</small></div>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="shop-meta">📍 Você está agora em: <b>${state.map}</b></span>
-          <button class="buy-btn secondary" id="btn-sleep-shortcut">🌙 Dormir Agora (Ir para Amanhã)</button>
-        </div>
+        <div class="atlas-footer"><span>✨ O personagem mostra sua posição atual. Em interiores, aparece sobre o prédio correspondente.</span><button class="buy-btn secondary" id="btn-sleep-shortcut">🌙 Dormir agora</button></div>
       </div>
     `;
+    FazendinhaMapArt.draw(box.querySelector("#atlas-canvas"));
+    FazendinhaMapArt.drawPlayer(box.querySelector("#atlas-player canvas"));
+    updateMapMarker(box);
+    const atlasScroll = box.querySelector(".atlas-scroll");
+    const spot = FazendinhaMapArt.locate(state);
+    atlasScroll.scrollLeft = spot.x / FazendinhaMapArt.WIDTH * atlasScroll.scrollWidth - atlasScroll.clientWidth / 2;
     box.querySelector("#m-close").onclick = closeAllModals;
     box.querySelector("#btn-sleep-shortcut").onclick = () => {
       customModal = null;
@@ -1515,6 +1496,19 @@
       readStateFromWasm();
       syncHud();
     };
+  }
+
+  function updateMapMarker(box) {
+    const marker = box.querySelector("#atlas-player");
+    if (!marker || !state) return;
+    const spot = FazendinhaMapArt.locate(state);
+    marker.style.left = `${spot.x / FazendinhaMapArt.WIDTH * 100}%`;
+    marker.style.top = `${spot.y / FazendinhaMapArt.HEIGHT * 100}%`;
+    box.querySelector("#atlas-location").textContent = state.map;
+    box.querySelectorAll(".atlas-place").forEach((place) => place.classList.toggle("current", place.dataset.region === spot.region));
+    const floor = box.querySelector("#atlas-floor");
+    floor.hidden = state.mapIdx !== 9;
+    if (!floor.hidden) floor.textContent = `ANDAR ${state.mineFloor} / 100`;
   }
 
   // --- Input Handling ---

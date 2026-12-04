@@ -41,7 +41,7 @@ Medição realizada em navegador Chromium real sobre `http://127.0.0.1:8090/?per
 
 | Item de Validação | Classificação | Evidência Verificada |
 | :--- | :---: | :--- |
-| **Isolamento em branch/worktree (`experiment/cozy-hd2d`) sem tocar na `main`** | **PASS** | `git status` vazio na raiz `main` (`1e7dbc9`); desenvolvimento isolado em `.worktrees/cozy-hd2d`. |
+| **Isolamento na branch `experiment/cozy-hd2d` sem tocar na `main`** | **PASS** | Branch `main` permanece intocada em `1e7dbc9`; todo o experimento reside exclusivamente em `experiment/cozy-hd2d`. |
 | **Preservação integral da versão 2D e testes legados** | **PASS** | `cargo test` (`14 passed; 0 failed`) e `npm test` (todas as 7 suítes Node.js WASM: pesca, progressão, mina, saves, mapa, decoração e cozinha aprovadas). |
 | **Preservação dos saves reais do jogador** | **PASS** | O experimento HD-2D opera em memória isolada no ECS (`SimResource`) sem sobrescrever `localStorage` do jogo 2D. |
 | **Reaproveitamento real de `Game` sem `UnsafeCell` concorrente** | **PASS** | `fazendinha_wasm` exposto como `rlib`; `SimResource` detém instância própria de `Game` controlada pelo scheduler da Bevy (`1 passed` em `crates/cozy_hd2d`). |

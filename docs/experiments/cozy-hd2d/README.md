@@ -30,7 +30,7 @@ Demonstração experimental transformando a fazenda de **Fazendinha Vale Verde**
 
 ## 2. Como Compilar e Executar
 
-Todos os comandos abaixo partem da worktree da branch `experiment/cozy-hd2d`:
+Todos os comandos abaixo partem da raiz do repositório na branch `experiment/cozy-hd2d`:
 
 ### A. Versão Nativa Windows (Recomendada para máxima nitidez e 120+ FPS)
 

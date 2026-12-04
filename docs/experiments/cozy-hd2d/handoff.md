@@ -2,8 +2,8 @@
 
 ## 1. Estado Atual da Branch `experiment/cozy-hd2d`
 
-- **Worktree isolada:** `.worktrees/cozy-hd2d` na branch `experiment/cozy-hd2d`.
-- **Branch `main`:** completamente intocada (`git status` limpo, nenhum `merge` realizado, nenhuma publicação no GitHub Pages disparada).
+- **Branch ativa:** `experiment/cozy-hd2d` (sincronizada com `origin/experiment/cozy-hd2d`, sem worktrees auxiliares pendentes).
+- **Branch `main`:** completamente intocada em `1e7dbc9` (nenhum `merge` realizado e nenhuma publicação disparada no GitHub Pages).
 - **Entregáveis prontos e validados:**
   1. Núcleo [`fazendinha_wasm`](../../../../Cargo.toml) exposto como biblioteca `rlib` sem regressões na versão 2D (`web/` permanece 100% funcional).
   2. Extrator de sprites RGBA transparentes em [`src/hd2d_sprites.rs`](../../../../src/hd2d_sprites.rs).

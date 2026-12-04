@@ -150,7 +150,7 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
 // 19 = Berry Bush; 20 = Barrel; 21 = Hay Bale; 22 = Crate
 // 23 = Table; 24 = Bookshelf; 25 = Potted Plant; 26 = Rug
 // 27 = Garden Bench; 28 = Log Pile; 29 = Rose Square Inlay
-// 30 = Raised Planter; 31 = Scarecrow; 32 = Sprinkler; 33 = Advanced Sprinkler
+// 30 = Raised Planter; 31..33 = farm structures; 34..39 = player decorations
 
 pub fn draw_tile(
     cv: &mut Canvas,
@@ -173,7 +173,7 @@ pub fn draw_tile(
     };
 
     match tile {
-        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 | 19 | 27 | 28 | 31 | 32 | 33 => {
+        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 | 19 | 27 | 28 | 31 | 32 | 33 | 35 => {
             cv.rect(sx, sy, 16, 16, grass_base);
             // Richer lush pixel grass tufts & clover details
             let gx = ((h & 11) + 2) as i32;
@@ -223,6 +223,15 @@ pub fn draw_tile(
                     cv.pset(sx + x, sy + 10, grass_lo);
                 }
             }
+        }
+        34 => {
+            cv.rect(sx, sy, 16, 16, grass_base);
+            cv.rect(sx + 1, sy + 1, 14, 14, hex(0x9A9D91));
+            cv.rect(sx + 2, sy + 2, 6, 5, hex(0xC9C8B5));
+            cv.rect(sx + 9, sy + 2, 5, 5, hex(0xB6B9AD));
+            cv.rect(sx + 2, sy + 8, 5, 6, hex(0xADB1A6));
+            cv.rect(sx + 8, sy + 8, 6, 6, hex(0xD1CEB9));
+            cv.pset(sx + 4, sy + 3, hex(0xE5DDC6));
         }
         1 => {
             // Auto-tiled warm sandy dirt road with organic grassy borders!
@@ -337,7 +346,7 @@ pub fn draw_tile(
                 cv.rect(sx + 6, sy - 1, 1, 4, hex(0x68AE67));
             }
         }
-        5 | 7 | 8 | 13 | 20 | 22 | 23 | 24 | 25 | 26 => {
+        5 | 7 | 8 | 13 | 20 | 22 | 23 | 24 | 25 | 26 | 36..=39 => {
             // Warm wooden planks
             if map == MapId::Blacksmith && matches!(tile, 5 | 20 | 22) {
                 cv.rect(sx, sy, 16, 16, hex(0x77767A));
@@ -710,6 +719,46 @@ pub fn draw_tile(
             cv.pset(sx + 6, sy + 4, hex(0x4E3927));
             cv.pset(sx + 10, sy + 4, hex(0x4E3927));
             cv.rect(sx + 7, sy + 10, 3, 2, hex(0xE29C62));
+        }
+        35 => {
+            let rail = hex(0xAB7744);
+            let shade = hex(0x6B4429);
+            if neighbors & 8 != 0 { cv.rect(sx, sy + 5, 8, 2, rail); cv.rect(sx, sy + 10, 8, 2, shade); }
+            if neighbors & 2 != 0 { cv.rect(sx + 8, sy + 5, 8, 2, rail); cv.rect(sx + 8, sy + 10, 8, 2, shade); }
+            cv.rect(sx + 5, sy + 2, 5, 13, shade);
+            cv.rect(sx + 6, sy + 2, 3, 11, hex(0xD5A36A));
+            cv.rect(sx + 5, sy + 1, 5, 2, hex(0xE6C18B));
+        }
+        36 => {
+            cv.rect(sx + 1, sy + 1, 14, 14, hex(0x6D4250));
+            cv.rect(sx + 2, sy + 2, 12, 12, hex(0xC76775));
+            cv.rect(sx + 4, sy + 4, 8, 8, hex(0xEAA4A7));
+            cv.rect(sx + 7, sy + 4, 2, 8, hex(0xF2D09A));
+            cv.rect(sx + 4, sy + 7, 8, 2, hex(0xF2D09A));
+        }
+        37 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
+            cv.rect(sx + 3, sy + 9, 2, 5, hex(0x684127));
+            cv.rect(sx + 11, sy + 9, 2, 5, hex(0x684127));
+            cv.rect(sx + 1, sy + 5, 14, 5, hex(0x70472C));
+            cv.rect(sx + 2, sy + 4, 12, 4, hex(0xC18A54));
+            cv.rect(sx + 4, sy + 5, 8, 1, hex(0xE7B77F));
+        }
+        38 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
+            cv.rect(sx + 4, sy + 9, 8, 5, hex(0xA96946));
+            cv.rect(sx + 5, sy + 7, 6, 3, hex(0x7C4B31));
+            cv.rect(sx + 7, sy + 3, 2, 6, hex(0x3E8B4F));
+            cv.rect(sx + 4, sy + 4, 3, 3, hex(0xE884A3));
+            cv.rect(sx + 9, sy + 2, 3, 3, hex(0xF5D179));
+            cv.pset(sx + 5, sy + 5, hex(0xFFF0B0));
+        }
+        39 => {
+            cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
+            cv.rect(sx + 7, sy + 5, 2, 9, hex(0x6A4A36));
+            cv.rect(sx + 4, sy + 3, 8, 5, hex(0xE2B86C));
+            cv.rect(sx + 5, sy + 4, 6, 3, hex(0xFFE5A0));
+            cv.rect(sx + 5, sy + 13, 6, 2, hex(0x6A4A36));
         }
         32 | 33 => {
             let advanced = tile == 33;
@@ -1961,6 +2010,42 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.rect(7, 2, 2, 3, hex(0x65C5E8));
             cv.pset(2, 4, hex(0x9AE7FF));
             cv.pset(13, 4, hex(0x9AE7FF));
+        }
+        ITEM_STONE_PATH => {
+            cv.rect(2, 4, 12, 10, hex(0x8C938E));
+            cv.rect(3, 5, 5, 4, hex(0xC8C9BC));
+            cv.rect(9, 5, 4, 4, hex(0xB3BBB5));
+            cv.rect(3, 10, 4, 3, hex(0xB3BBB5));
+            cv.rect(8, 10, 5, 3, hex(0xD2D0BF));
+        }
+        ITEM_GARDEN_FENCE => {
+            cv.rect(2, 5, 12, 2, hex(0xBF8A53));
+            cv.rect(2, 10, 12, 2, hex(0x86532F));
+            for x in [3, 11] { cv.rect(x, 2, 3, 12, hex(0xD5A46A)); }
+        }
+        ITEM_RUG => {
+            cv.rect(2, 3, 12, 10, hex(0x69445B));
+            cv.rect(3, 4, 10, 8, hex(0xD17B88));
+            cv.rect(7, 4, 2, 8, hex(0xF4D4A2));
+            cv.rect(3, 7, 10, 2, hex(0xF4D4A2));
+        }
+        ITEM_TABLE => {
+            cv.rect(3, 8, 2, 6, hex(0x704329));
+            cv.rect(11, 8, 2, 6, hex(0x704329));
+            cv.rect(2, 5, 12, 5, hex(0xBE8750));
+            cv.rect(3, 5, 10, 1, hex(0xE0AA70));
+        }
+        ITEM_POTTED_FLOWER => {
+            cv.rect(4, 9, 8, 5, hex(0xAE7048));
+            cv.rect(7, 4, 2, 6, hex(0x4A9855));
+            cv.rect(4, 4, 3, 3, hex(0xE884A3));
+            cv.rect(9, 3, 3, 3, hex(0xF5D179));
+        }
+        ITEM_LAMP => {
+            cv.rect(7, 6, 2, 8, hex(0x795237));
+            cv.rect(4, 4, 8, 5, hex(0xD6A762));
+            cv.rect(5, 5, 6, 3, hex(0xFFEAAC));
+            cv.rect(5, 13, 6, 2, hex(0x604634));
         }
         _ => {}
     }

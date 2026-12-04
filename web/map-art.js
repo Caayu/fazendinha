@@ -31,7 +31,7 @@
     return { x, y, region: regionName, indoors: !!fixed };
   }
 
-  function draw(canvas) {
+  function draw(canvas, houseStyle = 0) {
     const c = canvas.getContext("2d");
     c.imageSmoothingEnabled = false;
     const r = (x, y, w, h, color) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
@@ -94,7 +94,7 @@
     for (let y = 19; y <= 28; y++) for (let x = 13; x <= 24; x++) if ((x + y) % 3 !== 0) tile(farm, x, y, (x + y) % 2 ? "#896944" : "#a58152");
     for (let x = 26; x <= 40; x++) { tile(farm, x, 3, "#bd9464"); if (x < 27 || x > 29) tile(farm, x, 13, "#bd9464"); }
     for (let y = 3; y <= 13; y++) { tile(farm, 26, y, "#bd9464"); tile(farm, 40, y, "#bd9464"); }
-    house(farm, 5, 3, 6, 4, "#b65f4d");
+    house(farm, 5, 3, 6, 4, ["#b65f4d", "#4d789f", "#b66483"][houseStyle] || "#b65f4d");
     house(farm, 27, 2, 6, 4, "#9b604d");
     house(farm, 34, 2, 5, 4, "#b87750");
     r(farm.x + 15 * SCALE, farm.y + 6 * SCALE, 4, 6, "#79adbc");

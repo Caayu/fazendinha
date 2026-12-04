@@ -95,6 +95,21 @@ pub extern "C" fn craft_item(recipe: u32) -> u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn buy_decoration(item: u32) -> u8 {
+    game().buy_decoration(item as u16) as u8
+}
+
+#[no_mangle]
+pub extern "C" fn upgrade_house() -> u8 {
+    game().upgrade_house() as u8
+}
+
+#[no_mangle]
+pub extern "C" fn set_house_style(style: u32) -> u8 {
+    game().set_house_style(style as u8) as u8
+}
+
+#[no_mangle]
 pub extern "C" fn mine_travel(floor: u32) -> u8 {
     game().travel_mine(floor as u16) as u8
 }
@@ -512,7 +527,7 @@ pub extern "C" fn build_ui_json() -> *const u8 {
 
     let _ = write!(
         s,
-        "{{\"day\":{},\"season\":\"{}\",\"seasonIdx\":{},\"year\":{},\"weather\":\"{}\",\"weatherIdx\":{},\"hour\":{},\"min\":{},\"map\":\"{}\",\"mapIdx\":{},\"px\":{},\"py\":{},\"gold\":{},\"pendingGold\":{},\"energy\":{},\"maxEnergy\":{},\"water\":{},\"maxWater\":{},\"selected\":{},\"trough\":{},\"activeShop\":{},\"dialogueNpc\":{},",
+        "{{\"day\":{},\"season\":\"{}\",\"seasonIdx\":{},\"year\":{},\"weather\":\"{}\",\"weatherIdx\":{},\"hour\":{},\"min\":{},\"map\":\"{}\",\"mapIdx\":{},\"px\":{},\"py\":{},\"houseLevel\":{},\"houseStyle\":{},\"gold\":{},\"pendingGold\":{},\"energy\":{},\"maxEnergy\":{},\"water\":{},\"maxWater\":{},\"selected\":{},\"trough\":{},\"activeShop\":{},\"dialogueNpc\":{},",
         g.day,
         g.season.name(),
         g.season as u8,
@@ -525,6 +540,8 @@ pub extern "C" fn build_ui_json() -> *const u8 {
         g.map as u8,
         g.px as i32,
         g.py as i32,
+        g.house_level,
+        g.house_style,
         g.gold,
         g.pending_shipping_gold,
         g.energy,
@@ -778,6 +795,12 @@ pub extern "C" fn export_save() -> *const u8 {
         let _ = write!(out, "|{},{},{}", structure.x, structure.y, structure.kind);
     }
     out.push('\n');
+    let _ = writeln!(out, "HOUSE|{}|{}", g.house_level, g.house_style);
+    out.push_str("DECOR");
+    for decor in &g.decorations {
+        let _ = write!(out, "|{},{},{},{}", decor.map as u8, decor.x, decor.y, decor.kind);
+    }
+    out.push('\n');
 
     g.save_json = out;
     g.save_json.as_ptr()
@@ -815,6 +838,13 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
         g.farm_tiles[structure.y as usize * FARM_W + structure.x as usize] = 0;
     }
     g.structures.clear();
+    for decor in &g.decorations {
+        if decor.map == MapId::Farm { g.farm_tiles[decor.y as usize * FARM_W + decor.x as usize] = 0; }
+        else { g.indoor_tiles[0][decor.y as usize * INDOOR_W + decor.x as usize] = 5; }
+    }
+    g.decorations.clear();
+    g.house_level = 0;
+    g.house_style = 0;
     g.skill_xp = [0; SKILL_COUNT];
     g.skill_points = 0;
     g.skill_unlocks = 0;
@@ -900,6 +930,30 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
                         g.farm_tiles[idx] = 31 + vals[2];
                         g.structures.push(PlacedStructure { x: vals[0], y: vals[1], kind: vals[2] });
                     }
+                }
+            }
+            "HOUSE" if parts.len() >= 3 => {
+                g.house_level = parts[1].parse::<u8>().unwrap_or(0).min(2);
+                g.house_style = parts[2].parse::<u8>().unwrap_or(0).min(2);
+            }
+            "DECOR" => {
+                for raw in parts.iter().skip(1).take(160) {
+                    let vals: Vec<u8> = raw.split(',').filter_map(|v| v.parse().ok()).collect();
+                    if vals.len() != 4 || vals[3] > 5 { continue; }
+                    let (map, w, h, base) = match vals[0] {
+                        0 if vals[3] <= 1 => (MapId::Farm, FARM_W, FARM_H, 0),
+                        2 if vals[3] >= 2 => (MapId::Farmhouse, INDOOR_W, INDOOR_H, 5),
+                        _ => continue,
+                    };
+                    let (x, y) = (vals[1] as usize, vals[2] as usize);
+                    if x < 1 || y < 1 || x >= w - 1 || y >= h - 2 { continue; }
+                    if g.get_tile(map, x as i32, y as i32) != base { continue; }
+                    if map == MapId::Farm {
+                        let plot = g.farm_plots[y * FARM_W + x];
+                        if plot.tilled || plot.has_crop || plot.obstacle != 0 { continue; }
+                        g.farm_tiles[y * FARM_W + x] = 34 + vals[3];
+                    } else { g.indoor_tiles[0][y * INDOOR_W + x] = 34 + vals[3]; }
+                    g.decorations.push(PlacedDecoration { map, x: vals[1], y: vals[2], kind: vals[3] });
                 }
             }
             "FISH" => {

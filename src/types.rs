@@ -415,6 +415,12 @@ pub const ITEM_IRON: u16 = 113;
 pub const ITEM_GEM: u16 = 114;
 pub const ITEM_CRYSTAL: u16 = 115;
 pub const ITEM_CAVE_MUSHROOM: u16 = 116;
+pub const ITEM_STONE_PATH: u16 = 120;
+pub const ITEM_GARDEN_FENCE: u16 = 121;
+pub const ITEM_RUG: u16 = 122;
+pub const ITEM_TABLE: u16 = 123;
+pub const ITEM_POTTED_FLOWER: u16 = 124;
+pub const ITEM_LAMP: u16 = 125;
 
 pub const FISH_COUNT: usize = 8;
 pub const ITEM_FISH_BASE: u16 = 90;
@@ -547,6 +553,12 @@ pub fn item_name(id: u16) -> &'static str {
         ITEM_GEM => "Gema Prismática",
         ITEM_CRYSTAL => "Cristal do Abismo",
         ITEM_CAVE_MUSHROOM => "Cogumelo Luminoso",
+        ITEM_STONE_PATH => "Caminho de Pedra",
+        ITEM_GARDEN_FENCE => "Cerca de Jardim",
+        ITEM_RUG => "Tapete Floral",
+        ITEM_TABLE => "Mesa Rústica",
+        ITEM_POTTED_FLOWER => "Vaso de Flores",
+        ITEM_LAMP => "Luminária Aconchegante",
         _ => "Vazio",
     }
 }
@@ -594,6 +606,12 @@ pub fn item_desc(id: u16) -> &'static str {
         ITEM_GEM => "Pedra rara que brilha nas paredes da mina.",
         ITEM_CRYSTAL => "Cristal precioso das galerias mais profundas.",
         ITEM_CAVE_MUSHROOM => "Cogumelo da mina. Recupera 35 de energia.",
+        ITEM_STONE_PATH => "Coloque na grama para criar caminhos. A compra entrega 5 peças.",
+        ITEM_GARDEN_FENCE => "Delimite jardins e quintais. A compra entrega 3 peças.",
+        ITEM_RUG => "Decore o chão da casa da fazenda.",
+        ITEM_TABLE => "Uma mesa de madeira para a casa da fazenda.",
+        ITEM_POTTED_FLOWER => "Flores para alegrar a casa da fazenda.",
+        ITEM_LAMP => "Ilumina a casa com um brilho quente.",
         _ => "",
     }
 }

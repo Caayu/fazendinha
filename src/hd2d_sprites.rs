@@ -98,7 +98,8 @@ pub fn render_crop_atlas() -> (Vec<u8>, u32, u32) {
                     };
                     // Tall crops (Corn, Sunflower, Tomato) extend up to sy - 6;
                     // placing sy = 13 puts their base cleanly at y = 26..27!
-                    draw_crop_sprite(&mut cv, 4, 13, kind, stage as u8, 1);
+                    // Pass tick = 15 so the 2D HUD sparkle dot isn't statically baked into the 3D sprite.
+                    draw_crop_sprite(&mut cv, 4, 13, kind, stage as u8, 15);
                 }
                 let ox = col * CROP_CELL_W;
                 let oy = stage * CROP_CELL_H;

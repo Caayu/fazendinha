@@ -29,4 +29,16 @@ assert.equal(store.list().length, 2);
 assert.throws(() => store.create("Fazenda da Ana"), /já está em uso/);
 assert.throws(() => store.save("lixo"), /inválido/);
 
-console.log("Saves locais: migração, perfis independentes e reload OK");
+const fresh = saves.createStore(new MemoryStorage());
+fresh.init();
+assert.equal(fresh.active(), null, "menu novo deve iniciar sem save automático");
+assert.equal(fresh.list().length, 0);
+assert.equal(fresh.load(), null);
+assert.throws(() => fresh.save("FAZ1|sem-espaco"), /Escolha um espaço/);
+fresh.create("Primeira");
+fresh.create("Segunda");
+fresh.create("Terceira");
+assert.equal(fresh.list().length, 3);
+assert.throws(() => fresh.create("Quarta"), /três espaços/);
+
+console.log("Saves locais: migração, três espaços, perfis independentes e reload OK");

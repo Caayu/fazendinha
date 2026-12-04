@@ -10,7 +10,11 @@ Jogo de fazenda em pixel art, feito em Rust e WebAssembly. Plante, colha, pesque
 - **1–9, 0 ou roda do mouse:** escolher item da barra rápida.
 - **Clique esquerdo ou espaço:** usar o item selecionado.
 - **Clique direito ou E:** interagir, colher e conversar.
-- **I:** mochila; **H:** habilidades e criação; **G:** mina e elevador; **R:** moradores; **M:** mapa.
+- **I:** mochila; **H:** habilidades e criação; **G:** mina e elevador; **R:** moradores; **M:** mapa; **Esc:** menu do jogo.
+
+## Menu e saves
+
+O jogo abre no menu principal: **Continuar** retoma o último save, **Iniciar jogo** mostra três espaços para criar ou escolher fazendas e **Carregar** lista os saves existentes. Durante o jogo, **Esc** ou o botão **Menu** pausa a partida; ali é possível continuar, salvar, carregar outra fazenda ou sair para o menu principal. Os saves ficam neste navegador e dispositivo. Saves criados antes da limitação de três espaços são preservados.
 
 ## Mina do Vale
 
@@ -18,7 +22,7 @@ Atravesse a Vila Mineral pela ponte e continue a leste para chegar ao terceiro m
 
 ## Saves locais
 
-O botão **👤 Saves** permite criar e alternar fazendas independentes no mesmo navegador. O save antigo é migrado automaticamente para a primeira fazenda. O jogo salva a cada 20 segundos, ao sair da aba, ao iniciar um novo dia e pelo botão **Salvar**. Os dados ficam apenas no armazenamento local do navegador; perfis diferentes do navegador e dispositivos diferentes não compartilham o progresso.
+O botão **👤 Saves** abre a tela de carregamento; novas fazendas são criadas em **Iniciar jogo**. O save antigo é migrado automaticamente para o primeiro espaço. O jogo salva a cada 20 segundos, ao sair da aba, ao iniciar um novo dia e pelo botão **Salvar**. Perfis diferentes do navegador e dispositivos diferentes não compartilham o progresso.
 
 ## Rodar localmente
 

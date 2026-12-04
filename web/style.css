@@ -87,6 +87,12 @@ html, body {
   border: 1px solid #1a3461;
 }
 
+.skill-hud {
+  color: #5d4329;
+  font-size: 11px;
+  font-weight: 800;
+}
+
 .quick-btns {
   display: flex;
   flex-wrap: wrap;
@@ -508,6 +514,49 @@ html, body {
   flex-direction: column;
   gap: 12px;
 }
+
+.skill-points-banner {
+  background: #70502c;
+  color: #fff1c9;
+  border-radius: 6px;
+  padding: 9px 12px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.skill-tracks, .skill-node-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 9px;
+}
+
+.skill-track, .skill-node {
+  background: #eddbbd;
+  border: 2px solid #b99163;
+  border-radius: 7px;
+  padding: 9px;
+}
+
+.skill-track small { color: #664631; }
+.skill-xp-track {
+  height: 11px;
+  margin: 7px 0 3px;
+  border-radius: 8px;
+  border: 1px solid #725131;
+  background: #9e8665;
+  overflow: hidden;
+}
+.skill-xp-track > div {
+  height: 100%;
+  background: #73b94d;
+}
+.skill-note { font-size: 12px; color: #664631; }
+.skill-node { display: flex; flex-direction: column; gap: 7px; }
+.skill-node.unlocked { border-color: #65a64e; background: #e6efd0; }
+.skill-node-title { font-size: 14px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
+.skill-node .buy-btn { margin-top: auto; }
+.skill-item-icon { width: 28px; height: 28px; image-rendering: pixelated; }
+.skill-section-title { margin: 4px 0 0; font-size: 17px; }
 
 .vendor-banner, .dialogue-layout {
   display: flex;

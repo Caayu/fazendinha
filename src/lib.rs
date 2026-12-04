@@ -1,9 +1,11 @@
 pub mod npcs;
+pub mod progression;
 pub mod render;
 pub mod types;
 pub mod world;
 
 use npcs::*;
+use progression::*;
 use render::*;
 use std::cell::UnsafeCell;
 use std::fmt::Write;
@@ -78,6 +80,16 @@ pub extern "C" fn init_game() {
     unsafe {
         *GAME.0.get() = Some(Game::new());
     }
+}
+
+#[no_mangle]
+pub extern "C" fn unlock_skill(node: u32) -> u8 {
+    game().unlock_node(node as usize) as u8
+}
+
+#[no_mangle]
+pub extern "C" fn craft_item(recipe: u32) -> u8 {
+    game().craft_recipe(recipe as usize) as u8
 }
 
 #[no_mangle]
@@ -549,6 +561,39 @@ pub extern "C" fn build_ui_json() -> *const u8 {
         g.fish_caught[7]
     );
 
+    let _ = write!(s, "\"skillPoints\":{},\"skills\":[", g.skill_points);
+    for i in 0..SKILL_COUNT {
+        if i > 0 { s.push(','); }
+        let level = g.skill_level(i);
+        let next = if level < 10 { xp_for_level(level + 1) } else { xp_for_level(10) };
+        let _ = write!(s, "{{\"name\":\"{}\",\"level\":{},\"xp\":{},\"nextXp\":{}}}",
+            SKILL_NAMES[i], level, g.skill_xp[i], next);
+    }
+    s.push_str("],\"skillNodes\":[");
+    for (i, node) in NODES.iter().enumerate() {
+        if i > 0 { s.push(','); }
+        let _ = write!(s, "{{\"id\":{},\"skill\":{},\"level\":{},\"prerequisite\":{},\"unlocked\":{},\"name\":\"",
+            i, node.skill, node.level, node.prerequisite.map(|n| n as i32).unwrap_or(-1), g.has_node(i));
+        json_escape(&mut s, node.name);
+        s.push_str("\",\"description\":\"");
+        json_escape(&mut s, node.description);
+        s.push_str("\"}");
+    }
+    s.push_str("],\"recipes\":[");
+    for (i, recipe) in RECIPES.iter().enumerate() {
+        if i > 0 { s.push(','); }
+        let _ = write!(s, "{{\"id\":{},\"item\":{},\"node\":{},\"name\":\"{}\",\"costs\":[", i, recipe.item, recipe.node, recipe.name);
+        let mut first = true;
+        for &(item, qty) in &recipe.costs {
+            if item == 0 { continue; }
+            if !first { s.push(','); }
+            first = false;
+            let _ = write!(s, "{{\"item\":{},\"name\":\"{}\",\"qty\":{},\"have\":{}}}", item, item_name(item), qty, g.item_count(item));
+        }
+        s.push_str("]}");
+    }
+    s.push_str("],");
+
     // Inventory slots
     s.push_str("\"inv\":[");
     for i in 0..INV_SIZE {
@@ -710,6 +755,13 @@ pub extern "C" fn export_save() -> *const u8 {
     }
     out.push('\n');
 
+    let _ = writeln!(out, "SKILLS|{}|{}|{}|{}|{}", g.skill_xp[0], g.skill_xp[1], g.skill_xp[2], g.skill_points, g.skill_unlocks);
+    out.push_str("STRUCTS");
+    for structure in &g.structures {
+        let _ = write!(out, "|{},{},{}", structure.x, structure.y, structure.kind);
+    }
+    out.push('\n');
+
     g.save_json = out;
     g.save_json.as_ptr()
 }
@@ -742,6 +794,13 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
         }
     };
     let g = game();
+    for structure in &g.structures {
+        g.farm_tiles[structure.y as usize * FARM_W + structure.x as usize] = 0;
+    }
+    g.structures.clear();
+    g.skill_xp = [0; SKILL_COUNT];
+    g.skill_points = 0;
+    g.skill_unlocks = 0;
     for line in data.lines() {
         let parts: Vec<&str> = line.split('|').collect();
         if parts.is_empty() {
@@ -774,6 +833,27 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
             "TOOLS" if parts.len() >= 6 => {
                 for i in 0..5 {
                     g.tool_levels[i] = parts[i + 1].parse().unwrap_or(1);
+                }
+            }
+            "SKILLS" if parts.len() >= 6 => {
+                for i in 0..SKILL_COUNT {
+                    g.skill_xp[i] = parts[i + 1].parse::<u32>().unwrap_or(0).min(xp_for_level(10));
+                }
+                g.skill_points = parts[4].parse::<u16>().unwrap_or(0).min(27);
+                g.skill_unlocks = parts[5].parse::<u16>().unwrap_or(0) & ((1 << NODES.len()) - 1);
+            }
+            "STRUCTS" => {
+                g.structures.clear();
+                for raw in parts.iter().skip(1).take(64) {
+                    let vals: Vec<u8> = raw.split(',').filter_map(|v| v.parse().ok()).collect();
+                    if vals.len() != 3 || vals[2] > 2 || vals[0] == 0 || vals[1] == 0
+                        || vals[0] as usize >= FARM_W - 1 || vals[1] as usize >= FARM_H - 1 { continue; }
+                    let idx = vals[1] as usize * FARM_W + vals[0] as usize;
+                    let plot = g.farm_plots[idx];
+                    if g.farm_tiles[idx] == 0 && !plot.tilled && !plot.has_crop && plot.obstacle == 0 {
+                        g.farm_tiles[idx] = 31 + vals[2];
+                        g.structures.push(PlacedStructure { x: vals[0], y: vals[1], kind: vals[2] });
+                    }
                 }
             }
             "FISH" => {

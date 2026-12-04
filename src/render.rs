@@ -150,7 +150,7 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
 // 19 = Berry Bush; 20 = Barrel; 21 = Hay Bale; 22 = Crate
 // 23 = Table; 24 = Bookshelf; 25 = Potted Plant; 26 = Rug
 // 27 = Garden Bench; 28 = Log Pile; 29 = Rose Square Inlay
-// 30 = Raised Planter; 31 = Scarecrow
+// 30 = Raised Planter; 31 = Scarecrow; 32 = Sprinkler; 33 = Advanced Sprinkler
 
 pub fn draw_tile(
     cv: &mut Canvas,
@@ -173,7 +173,7 @@ pub fn draw_tile(
     };
 
     match tile {
-        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 | 19 | 27 | 28 | 31 => {
+        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 | 19 | 27 | 28 | 31 | 32 | 33 => {
             cv.rect(sx, sy, 16, 16, grass_base);
             // Richer lush pixel grass tufts & clover details
             let gx = ((h & 11) + 2) as i32;
@@ -677,6 +677,24 @@ pub fn draw_tile(
             cv.pset(sx + 6, sy + 4, hex(0x4E3927));
             cv.pset(sx + 10, sy + 4, hex(0x4E3927));
             cv.rect(sx + 7, sy + 10, 3, 2, hex(0xE29C62));
+        }
+        32 | 33 => {
+            let advanced = tile == 33;
+            let metal = if advanced { hex(0xD0B15D) } else { hex(0x9AAEB8) };
+            cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
+            cv.rect(sx + 5, sy + 7, 6, 7, hex(0x45556B));
+            cv.rect(sx + 6, sy + 8, 4, 5, metal);
+            cv.rect(sx + 3, sy + 5, 10, 3, hex(0x40536C));
+            cv.rect(sx + 4, sy + 4, 8, 3, metal);
+            cv.rect(sx + 7, sy + 2, 2, 3, hex(0x65C5E8));
+            if advanced {
+                cv.pset(sx + 3, sy + 3, hex(0xFFD965));
+                cv.pset(sx + 12, sy + 3, hex(0xFFD965));
+            }
+            if ((tick / 18) & 1) == 0 {
+                cv.pset(sx + 1, sy + 4, hex(0x9AE7FF));
+                cv.pset(sx + 14, sy + 5, hex(0x9AE7FF));
+            }
         }
         _ => {}
     }
@@ -1759,6 +1777,22 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
                 cv.rect(3 + i, 12 - i, 3, 3, hex(0x33A8FF));
                 cv.pset(4 + i, 11 - i, hex(0xB8F0FF));
             }
+        }
+        ITEM_SCARECROW => {
+            cv.rect(7, 4, 2, 11, wood);
+            cv.rect(2, 6, 12, 2, wood);
+            cv.rect(5, 5, 6, 8, hex(0x6386A4));
+            cv.rect(5, 2, 6, 4, hex(0xE9C879));
+            cv.rect(3, 3, 10, 2, hex(0xAA753F));
+            cv.pset(6, 5, hex(0x35251B));
+        }
+        ITEM_SPRINKLER | ITEM_SPRINKLER_PLUS => {
+            let metal = if item == ITEM_SPRINKLER_PLUS { hex(0xD0B15D) } else { hex(0x9AAEB8) };
+            cv.rect(6, 7, 4, 7, hex(0x45556B));
+            cv.rect(3, 5, 10, 3, metal);
+            cv.rect(7, 2, 2, 3, hex(0x65C5E8));
+            cv.pset(2, 4, hex(0x9AE7FF));
+            cv.pset(13, 4, hex(0x9AE7FF));
         }
         _ => {}
     }

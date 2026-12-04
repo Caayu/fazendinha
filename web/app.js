@@ -36,7 +36,7 @@
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];
-  const WASM_URL = "fazendinha.wasm?v=decor-20261204";
+  const WASM_URL = "fazendinha.wasm?v=cooking-20261204";
 
   let wasm = null;
   let saveStore = null;
@@ -460,8 +460,12 @@
     document.getElementById("hud-farm-name").textContent = saveStore?.active()?.name || "Minha Fazenda";
     document.getElementById("hud-map-name").textContent = state.mapIdx === 9 ? `${state.map} · Andar ${state.mineFloor}/100` : state.map;
     if (state.skills) {
-      document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · ⛏️ Mineração ${state.skills[3].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;
+      document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · 🍳 Culinária ${state.skills[2].level} · ⛏️ Mineração ${state.skills[3].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;
     }
+    const foodBuff = document.getElementById("hud-food-buff");
+    const buffNames = ["", "💪 Vigor", "🌾 Colheita", "🎣 Reflexos", "👟 Passo leve", "⛏️ Garimpo"];
+    foodBuff.hidden = !state.buffKind || !state.buffMinutes;
+    if (!foodBuff.hidden) foodBuff.textContent = `${buffNames[state.buffKind] || "Bônus"} · ${state.buffMinutes} min`;
     const mineHud = document.getElementById("mine-hud");
     mineHud.hidden = state.mapIdx !== 9;
     if (!mineHud.hidden) mineHud.textContent = `⛏️ ${state.mineBiome} · Rochas ${Math.min(state.mineBroken, state.mineNeeded)}/${state.mineNeeded} · Profundidade máxima ${state.mineDeepest}`;
@@ -583,6 +587,7 @@
     if (state.morning) mode = "morning";
     else if (state.dialogueNpc >= 0) mode = "dialogue";
     else if (state.activeShop > 0) mode = `shop_${state.activeShop}`;
+    else if (state.kitchenOpen) mode = "kitchen";
     else if (customModal) mode = customModal;
 
     if (!mode) {
@@ -611,6 +616,7 @@
       skillTab: mode === "skills" ? skillTab : undefined,
       mine: mode === "mine" ? [state.mapIdx, state.mineFloor, state.mineDeepest, state.mineBroken] : undefined,
       decor: mode === "decor" ? [state.gold, state.houseLevel, state.houseStyle, state.inv.map((s) => `${s.id}:${s.count}`)] : undefined,
+      kitchen: mode === "kitchen" ? [state.mapIdx, state.recipeUnlocks, state.skills[2], state.cookingRecipes.map((r) => r.ingredients.map((c) => c.have))] : undefined,
       profiles: mode === "profiles" && saveStore ? [saveStore.active().id, saveStore.list().map((p) => p.id), saveError] : undefined,
     });
 
@@ -621,6 +627,7 @@
     box.classList.toggle("mine-modal", mode === "mine");
     box.classList.toggle("atlas-modal", mode === "map");
     box.classList.toggle("decor-modal", mode === "decor");
+    box.classList.toggle("kitchen-modal", mode === "kitchen");
 
     if (mode === "morning") {
       saveToBrowser(); // Auto-save every morning!
@@ -639,6 +646,37 @@
       `;
       box.querySelector("#m-close").onclick = closeAllModals;
       box.querySelector("#m-ok").onclick = closeAllModals;
+      return;
+    }
+
+    if (mode === "kitchen") {
+      const atHome = state.mapIdx === 2;
+      const learned = state.cookingRecipes.filter((r) => r.learned).length;
+      const cards = state.cookingRecipes.map((r) => {
+        const ready = r.learned && atHome && r.ingredients.every((c) => c.have >= c.qty);
+        return `<article class="kitchen-card ${r.learned ? "learned" : "locked"}">
+          <div class="kitchen-card-heading"><div class="kitchen-dish-icon">${r.learned ? `<img src="${getItemIconUrl(r.item)}" alt="" />` : "?"}</div>
+            <div><small>${r.learned ? "RECEITA APRENDIDA" : "RECEITA DESCONHECIDA"}</small><h3>${r.learned ? escapeHtml(r.name) : "Receita por descobrir"}</h3></div></div>
+          <p class="kitchen-teacher">${r.learned ? `Ensinada por ${escapeHtml(r.teacher)}` : `Converse com ${escapeHtml(r.teacher)}${r.hearts ? ` quando tiver ${r.hearts} ${r.hearts === 1 ? "coração" : "corações"}` : ""}`}</p>
+          ${r.learned ? `<div class="kitchen-ingredients">${r.ingredients.map((c) => `<span class="${c.have >= c.qty ? "enough" : "missing"}"><img src="${getItemIconUrl(c.item)}" alt="" />${escapeHtml(c.name)} <b>${c.have}/${c.qty}</b></span>`).join("")}</div>
+          <p class="kitchen-effect">⚡ +${r.energy} energia · ${escapeHtml(r.note)}${r.minutes ? ` (${r.minutes + (state.skillNodes[7]?.unlocked ? 60 : 0)} min)` : ""}</p>
+          <button class="buy-btn kitchen-cook" data-recipe="${r.id}" ${ready ? "" : "disabled"}>🍳 Preparar prato</button>` : ""}
+        </article>`;
+      }).join("");
+      box.innerHTML = `<div class="modal-header"><h2>🍳 Caderno de Receitas <span class="kitchen-count">${learned}/${state.cookingRecipes.length} descobertas</span></h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
+        <div class="modal-body kitchen-body"><div class="kitchen-intro"><div class="kitchen-stove">♨</div><div><b>Cozinha da Fazenda</b><p>Moradores compartilham segredos conforme a amizade cresce. Colha, cuide dos animais e cozinhe pratos que ajudam nas suas aventuras.</p><small>${atHome ? "Você está em casa. Ingredientes são retirados da mochila." : "Visite sua casa para preparar os pratos."}</small></div></div>
+        <div class="kitchen-grid">${cards}</div><p class="kitchen-footnote">Use o prato na barra de itens para comer. Um bônus substitui o anterior e termina ao dormir.</p></div>`;
+      box.querySelector("#m-close").onclick = closeAllModals;
+      box.querySelectorAll(".kitchen-cook").forEach((button) => {
+        button.onclick = () => {
+          if (wasm.cook_recipe(Number(button.dataset.recipe))) {
+            readStateFromWasm();
+            saveToBrowser();
+          } else readStateFromWasm();
+          lastModalSignature = "";
+          syncHud();
+        };
+      });
       return;
     }
 
@@ -1314,7 +1352,7 @@
             <div class="skill-stage" style="left:45px">I · Fundamentos</div><div class="skill-stage" style="left:450px">II · Especialização</div><div class="skill-stage" style="left:855px">III · Mestria</div>
             <svg class="skill-tree-links" viewBox="0 0 1200 520" aria-hidden="true">${connections}</svg>
             ${nodes}
-            ${skillTab === 2 ? `<div class="skill-future-note">Novas receitas e caminhos serão revelados quando a cozinha chegar.</div>` : ""}
+            ${skillTab === 2 ? `<div class="skill-future-note">Converse com moradores para aprender receitas. Veja o caderno de receitas com C.</div>` : ""}
           </div>
         </div>
         ${skillTab === 0 ? `<section class="skill-workshop"><h3>🔨 Oficina da Fazenda</h3><p>Fabrique, equipe na mochila e coloque na grama. Use a picareta para recolher.</p><div class="skill-recipe-grid">${recipes}</div></section>` : ""}
@@ -1592,7 +1630,7 @@
     if (!wasm || !gameStarted) return;
     audio.ensure();
     if (e.code === "Escape") {
-      if (customModal || state?.morning || state?.dialogueNpc >= 0 || state?.activeShop > 0) closeAllModals();
+      if (customModal || state?.morning || state?.dialogueNpc >= 0 || state?.activeShop > 0 || state?.kitchenOpen) closeAllModals();
       else showMenu("pause", "pause");
       return;
     }
@@ -1615,6 +1653,14 @@
     if (e.code === "KeyB") {
       if (e.repeat) return;
       customModal = customModal === "decor" ? null : "decor";
+      wasm.close_modals();
+      readStateFromWasm();
+      syncHud();
+      return;
+    }
+    if (e.code === "KeyC") {
+      if (e.repeat) return;
+      customModal = customModal === "kitchen" ? null : "kitchen";
       wasm.close_modals();
       readStateFromWasm();
       syncHud();
@@ -1835,6 +1881,13 @@
   document.getElementById("btn-decor").onclick = () => {
     audio.ensure();
     customModal = customModal === "decor" ? null : "decor";
+    wasm.close_modals();
+    readStateFromWasm();
+    syncHud();
+  };
+  document.getElementById("btn-kitchen").onclick = () => {
+    audio.ensure();
+    customModal = customModal === "kitchen" ? null : "kitchen";
     wasm.close_modals();
     readStateFromWasm();
     syncHud();

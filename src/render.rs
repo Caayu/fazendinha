@@ -346,7 +346,7 @@ pub fn draw_tile(
                 cv.rect(sx + 6, sy - 1, 1, 4, hex(0x68AE67));
             }
         }
-        5 | 7 | 8 | 13 | 20 | 22 | 23 | 24 | 25 | 26 | 36..=39 => {
+        5 | 7 | 8 | 13 | 20 | 22 | 23 | 24 | 25 | 26 | 36..=39 | 54 => {
             // Warm wooden planks
             if map == MapId::Blacksmith && matches!(tile, 5 | 20 | 22) {
                 cv.rect(sx, sy, 16, 16, hex(0x77767A));
@@ -424,6 +424,22 @@ pub fn draw_tile(
 
     // Tile overlay props
     match tile {
+        54 => {
+            // Two-tile iron stove with brass knobs and an animated ember.
+            cv.rect(sx, sy + 3, 16, 11, hex(0x3D4247));
+            cv.rect(sx, sy + 2, 16, 3, hex(0x6E7476));
+            cv.rect(sx + 1, sy + 4, 14, 1, hex(0xA1A19A));
+            cv.rect(sx + 2, sy + 6, 12, 6, hex(0x252C30));
+            cv.rect(sx + 3, sy + 7, 10, 4, hex(0x555D5D));
+            if tx == 12 {
+                cv.rect(sx + 5, sy + 7, 6, 3, hex(0xA65B34));
+                cv.rect(sx + 6, sy + 8, 4, 2, if tick % 40 < 20 { hex(0xF4AE49) } else { hex(0xE47637) });
+            } else {
+                for x in [4, 10] { cv.rect(sx + x, sy + 7, 2, 2, hex(0xD8B878)); }
+            }
+            cv.rect(sx + 2, sy + 13, 3, 2, hex(0x26292A));
+            cv.rect(sx + 11, sy + 13, 3, 2, hex(0x26292A));
+        }
         52 => {
             // Weathered rock face around the mine mouth.
             cv.rect(sx, sy, 16, 16, hex(0x444B52));
@@ -1981,6 +1997,18 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.rect(5, 2, 6, 3, hex(0xC79352));
             cv.rect(4, 5, 8, 9, hex(0x8E3CC9));
             cv.pset(6, 7, hex(0xD49EFF));
+        }
+        ITEM_SOUP => {
+            cv.rect(2, 7, 12, 6, hex(0x5B6E75));
+            cv.rect(3, 5, 10, 5, hex(0xD9B267));
+            cv.rect(5, 6, 3, 2, hex(0x83A55B));
+            cv.rect(10, 7, 2, 2, hex(0xE6864B));
+        }
+        ITEM_MINER_STEW => {
+            cv.rect(2, 7, 12, 6, hex(0x4A555B));
+            cv.rect(3, 5, 10, 5, hex(0x915A3C));
+            cv.rect(5, 6, 3, 2, hex(0xE0C68A));
+            cv.rect(10, 6, 2, 2, hex(0xA6CB75));
         }
         ITEM_BOUQUET => {
             cv.rect(6, 9, 4, 5, hex(0xE8D4AE));

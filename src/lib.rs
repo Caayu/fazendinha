@@ -1,4 +1,5 @@
 pub mod npcs;
+pub mod cooking;
 pub mod mine;
 pub mod progression;
 pub mod render;
@@ -6,6 +7,7 @@ pub mod types;
 pub mod world;
 
 use npcs::*;
+use cooking::*;
 use mine::*;
 use progression::*;
 use render::*;
@@ -95,6 +97,11 @@ pub extern "C" fn craft_item(recipe: u32) -> u8 {
 }
 
 #[no_mangle]
+pub extern "C" fn cook_recipe(recipe: u32) -> u8 {
+    game().cook_recipe(recipe as usize) as u8
+}
+
+#[no_mangle]
 pub extern "C" fn buy_decoration(item: u32) -> u8 {
     game().buy_decoration(item as u16) as u8
 }
@@ -162,7 +169,7 @@ pub extern "C" fn set_hover_pixel(sx: i32, sy: i32) {
 #[no_mangle]
 pub extern "C" fn click_canvas(sx: i32, sy: i32, right_click: u8) {
     let g = game();
-    if g.active_shop != 0 || g.active_dialogue_npc >= 0 || !g.morning_summary.is_empty() {
+    if g.active_shop != 0 || g.active_dialogue_npc >= 0 || g.kitchen_open || !g.morning_summary.is_empty() {
         return;
     }
     let (cx, cy) = g.camera_pos();
@@ -233,13 +240,17 @@ pub extern "C" fn press_interact() {
         g.active_shop = 0;
         return;
     }
+    if g.kitchen_open {
+        g.kitchen_open = false;
+        return;
+    }
     g.interact();
 }
 
 #[no_mangle]
 pub extern "C" fn press_action() {
     let g = game();
-    if g.active_shop != 0 || g.active_dialogue_npc >= 0 || !g.morning_summary.is_empty() {
+    if g.active_shop != 0 || g.active_dialogue_npc >= 0 || g.kitchen_open || !g.morning_summary.is_empty() {
         return;
     }
     let (ftx, fty) = g.front_tile();
@@ -298,6 +309,7 @@ pub extern "C" fn fishing_treasure_state() -> f32 {
 pub extern "C" fn close_modals() {
     let g = game();
     g.active_shop = 0;
+    g.kitchen_open = false;
     g.active_dialogue_npc = -1;
     g.morning_summary.clear();
     if g.fishing.mode > 0 {
@@ -620,6 +632,25 @@ pub extern "C" fn build_ui_json() -> *const u8 {
     }
     s.push_str("],");
 
+    let _ = write!(s, "\"kitchenOpen\":{},\"recipeUnlocks\":{},\"buffKind\":{},\"buffMinutes\":{},\"cookingRecipes\":[",
+        g.kitchen_open, g.recipe_unlocks, g.buff_kind, g.buff_minutes.ceil() as u32);
+    for (i, recipe) in COOKING_RECIPES.iter().enumerate() {
+        if i > 0 { s.push(','); }
+        let _ = write!(s, "{{\"id\":{},\"item\":{},\"name\":\"{}\",\"teacher\":\"{}\",\"hearts\":{},\"learned\":{},\"energy\":{},\"buff\":{},\"minutes\":{},\"note\":\"{}\",\"ingredients\":[",
+            i, recipe.item, item_name(recipe.item), NPCS[recipe.teacher].name, recipe.hearts,
+            g.recipe_unlocks & (1 << i) != 0, item_edible_energy(recipe.item), recipe.buff, recipe.minutes, recipe.note);
+        let mut first = true;
+        for &(item, qty) in &recipe.ingredients {
+            if item == 0 { continue; }
+            if !first { s.push(','); }
+            first = false;
+            let _ = write!(s, "{{\"item\":{},\"name\":\"{}\",\"qty\":{},\"have\":{}}}",
+                item, item_name(item), qty, g.item_count(item));
+        }
+        s.push_str("]}");
+    }
+    s.push_str("],");
+
     let _ = write!(s, "\"mineFloor\":{},\"mineDeepest\":{},\"mineBroken\":{},\"mineNeeded\":{},\"mineBiome\":\"{}\",",
         g.mine_floor, g.mine_deepest, g.mine_broken, g.mine_stairs_needed(), mine_biome(g.mine_floor));
 
@@ -796,6 +827,7 @@ pub extern "C" fn export_save() -> *const u8 {
     }
     out.push('\n');
     let _ = writeln!(out, "HOUSE|{}|{}", g.house_level, g.house_style);
+    let _ = writeln!(out, "COOK|{}|{}|{}", g.recipe_unlocks, g.buff_kind, g.buff_minutes.ceil() as u32);
     out.push_str("DECOR");
     for decor in &g.decorations {
         let _ = write!(out, "|{},{},{},{}", decor.map as u8, decor.x, decor.y, decor.kind);
@@ -840,11 +872,18 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
     g.structures.clear();
     for decor in &g.decorations {
         if decor.map == MapId::Farm { g.farm_tiles[decor.y as usize * FARM_W + decor.x as usize] = 0; }
-        else { g.indoor_tiles[0][decor.y as usize * INDOOR_W + decor.x as usize] = 5; }
+        else {
+            g.indoor_tiles[0][decor.y as usize * INDOOR_W + decor.x as usize] =
+                if decor.y == 4 && (decor.x == 12 || decor.x == 13) { 54 } else { 5 };
+        }
     }
     g.decorations.clear();
     g.house_level = 0;
     g.house_style = 0;
+    g.recipe_unlocks = 0;
+    g.kitchen_open = false;
+    g.buff_kind = BUFF_NONE;
+    g.buff_minutes = 0.0;
     g.skill_xp = [0; SKILL_COUNT];
     g.skill_points = 0;
     g.skill_unlocks = 0;
@@ -936,6 +975,12 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
                 g.house_level = parts[1].parse::<u8>().unwrap_or(0).min(2);
                 g.house_style = parts[2].parse::<u8>().unwrap_or(0).min(2);
             }
+            "COOK" if parts.len() >= 4 => {
+                g.recipe_unlocks = parts[1].parse::<u16>().unwrap_or(0) & ((1 << COOKING_RECIPES.len()) - 1);
+                g.buff_kind = parts[2].parse::<u8>().unwrap_or(0).min(BUFF_MINING);
+                g.buff_minutes = parts[3].parse::<u32>().unwrap_or(0).min(360) as f32;
+                if g.buff_minutes == 0.0 { g.buff_kind = BUFF_NONE; }
+            }
             "DECOR" => {
                 for raw in parts.iter().skip(1).take(160) {
                     let vals: Vec<u8> = raw.split(',').filter_map(|v| v.parse().ok()).collect();
@@ -945,15 +990,25 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
                         2 if vals[3] >= 2 => (MapId::Farmhouse, INDOOR_W, INDOOR_H, 5),
                         _ => continue,
                     };
-                    let (x, y) = (vals[1] as usize, vals[2] as usize);
+                    let (mut x, mut y) = (vals[1] as usize, vals[2] as usize);
                     if x < 1 || y < 1 || x >= w - 1 || y >= h - 2 { continue; }
+                    if map == MapId::Farmhouse && g.get_tile(map, x as i32, y as i32) != base {
+                        if let Some((nx, ny)) = (3..=9).flat_map(|row| (3..=13).map(move |col| (col, row)))
+                            .find(|&(col, row)| g.get_tile(map, col, row) == base) {
+                            x = nx as usize;
+                            y = ny as usize;
+                        } else {
+                            g.add_item(ITEM_STONE_PATH + vals[3] as u16, 1);
+                            continue;
+                        }
+                    }
                     if g.get_tile(map, x as i32, y as i32) != base { continue; }
                     if map == MapId::Farm {
                         let plot = g.farm_plots[y * FARM_W + x];
                         if plot.tilled || plot.has_crop || plot.obstacle != 0 { continue; }
                         g.farm_tiles[y * FARM_W + x] = 34 + vals[3];
                     } else { g.indoor_tiles[0][y * INDOOR_W + x] = 34 + vals[3]; }
-                    g.decorations.push(PlacedDecoration { map, x: vals[1], y: vals[2], kind: vals[3] });
+                    g.decorations.push(PlacedDecoration { map, x: x as u8, y: y as u8, kind: vals[3] });
                 }
             }
             "FISH" => {

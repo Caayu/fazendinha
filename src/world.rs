@@ -1,4 +1,5 @@
 use crate::npcs::*;
+use crate::cooking::*;
 use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
 use crate::progression::{PlacedDecoration, PlacedStructure, SKILL_COUNT};
 use crate::render::*;
@@ -69,6 +70,10 @@ pub struct Game {
     pub decorations: Vec<PlacedDecoration>,
     pub house_level: u8,
     pub house_style: u8,
+    pub recipe_unlocks: u16,
+    pub kitchen_open: bool,
+    pub buff_kind: u8,
+    pub buff_minutes: f32,
 
     // Inventory
     pub inv: [InvSlot; INV_SIZE],
@@ -373,6 +378,10 @@ impl Game {
             particles: [Particle::default(); 160],
             critters: [Critter::default(); 14],
             active_shop: 0,
+            recipe_unlocks: 0,
+            kitchen_open: false,
+            buff_kind: BUFF_NONE,
+            buff_minutes: 0.0,
             active_dialogue_npc: -1,
             dialogue_text: String::new(),
             dialogue_sub: String::new(),
@@ -775,6 +784,8 @@ impl Game {
                 // Farmhouse: Bed at (2, 3) & (2, 4)
                 tiles[3 * INDOOR_W + 2] = 13;
                 tiles[4 * INDOOR_W + 2] = 13;
+                tiles[4 * INDOOR_W + 12] = 54; // Fogão da cozinha
+                tiles[4 * INDOOR_W + 13] = 54;
                 tiles[2 * INDOOR_W + 13] = 9; // Potted plant
             } else if m <= 4 {
                 // Shop Counter across x in 4..=11, y = 4
@@ -1045,7 +1056,7 @@ impl Game {
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 35 | 37..=39 | 42..=46 | 49 | 52 | 53) {
+        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 35 | 37..=39 | 42..=46 | 49 | 52 | 53 | 54) {
             return true;
         }
         if map == MapId::Farm {
@@ -1155,12 +1166,14 @@ impl Game {
             self.swing_timer = (self.swing_timer - dt).max(0.0);
         }
 
-        let paused_modal = self.active_shop != 0 || self.active_dialogue_npc >= 0 || !self.morning_summary.is_empty();
+        let paused_modal = self.active_shop != 0 || self.active_dialogue_npc >= 0 || self.kitchen_open || !self.morning_summary.is_empty();
 
         if !paused_modal {
             // Advance game clock: 1 real second = 7 in-game minutes (~2.8 min per full day, super fun pace!)
             let prev_hour = (self.minutes as u32) / 60;
             self.minutes += dt * 7.0;
+            self.buff_minutes = (self.buff_minutes - dt * 7.0).max(0.0);
+            if self.buff_minutes == 0.0 { self.buff_kind = BUFF_NONE; }
             let new_hour = (self.minutes as u32) / 60;
             if new_hour != prev_hour {
                 self.update_npc_schedules();
@@ -1203,7 +1216,7 @@ impl Game {
 
                 if dx != 0.0 || dy != 0.0 {
                     let len = (dx * dx + dy * dy).sqrt();
-                    let speed = 96.0;
+                    let speed = if self.buff_active(BUFF_SPEED) { 110.4 } else { 96.0 };
                     let vx = (dx / len) * speed * dt;
                     let vy = (dy / len) * speed * dt;
                     self.walk_anim += dt * 9.0;
@@ -1694,6 +1707,10 @@ impl Game {
             self.context_hint.push_str("Entrada da Mina · caminhe pela abertura da caverna");
             return;
         }
+        if self.map == MapId::Farmhouse && self.get_tile(self.map, fx, fy) == 54 {
+            self.context_hint.push_str("[E / Clique] Cozinhar no fogão · [C] livro de receitas");
+            return;
+        }
         // Check nearby NPC
         if let Some(nid) = self.find_nearby_npc(28.0) {
             let name = NPCS[nid].name;
@@ -1740,6 +1757,7 @@ impl Game {
             return;
         }
         match t {
+            54 => self.context_hint.push_str("[E / Clique] Cozinhar no fogão"),
             8 => self.context_hint.push_str("[E / Clique] Atender no Balcão da Loja"),
             10 => self.context_hint.push_str("[Espaço / E] Vender item selecionado na Caixa de Envio"),
             11 | 3 | 16 => self.context_hint.push_str("[Espaço] Recarregar Regador na Água"),
@@ -1809,6 +1827,11 @@ impl Game {
             if self.inv[self.selected_slot].item == ITEM_PICKAXE {
                 self.mine_hit(ftx, fty);
             }
+            return;
+        }
+        if self.map == MapId::Farmhouse && t == 54 {
+            self.kitchen_open = true;
+            self.push_sfx(SFX_DOOR);
             return;
         }
 
@@ -1939,6 +1962,11 @@ impl Game {
             self.place_decoration(tx, ty);
             return;
         }
+        if tile == 54 && self.map == MapId::Farmhouse {
+            self.kitchen_open = true;
+            self.push_sfx(SFX_DOOR);
+            return;
+        }
         if tile == 8 {
             self.interact();
             return;
@@ -1988,14 +2016,20 @@ impl Game {
 
         // Check eating edible food if holding food!
         let restore = item_edible_energy(held);
-        if restore > 0 && self.energy < self.max_energy && item_is_seed(held).is_none() {
+        let (food_buff_kind, food_buff_minutes) = food_buff(held);
+        if restore > 0 && (self.energy < self.max_energy || food_buff_kind != BUFF_NONE) && item_is_seed(held).is_none() {
             // Only eat if not clicking shipping bin or NPC
             if tile != 10 {
                 self.energy = (self.energy + restore).min(self.max_energy);
+                if food_buff_kind != BUFF_NONE {
+                    self.buff_kind = food_buff_kind;
+                    self.buff_minutes = food_buff_minutes + if self.has_node(7) { 60.0 } else { 0.0 };
+                }
                 self.consume_slot(self.selected_slot, 1);
                 self.push_sfx(SFX_EAT);
                 self.spawn_particles(self.px, self.py - 10.0, 8, hex(0x7CE868), 4);
-                self.show_toast(&format!("Delícia! +{} Energia recuperada!", restore));
+                self.show_toast(&format!("Delícia! +{} Energia{}", restore,
+                    if food_buff_kind != BUFF_NONE { " e bônus temporário!" } else { " recuperada!" }));
                 return;
             }
         }
@@ -2034,7 +2068,7 @@ impl Game {
                 return;
             }
 
-            let cost = if held == ITEM_SCYTHE { 1 } else { 2 };
+            let cost = if self.buff_active(BUFF_VIGOR) || held == ITEM_SCYTHE { 1 } else { 2 };
             if self.energy < cost {
                 self.show_toast("Sem energia! Coma algo na Pousada ou durma na Cama!");
                 self.push_sfx(SFX_ERROR);
@@ -2086,12 +2120,13 @@ impl Game {
 
     fn try_cast_fishing_rod(&mut self, target_tx: i32, target_ty: i32) {
         if let Some((wtx, wty, wtile)) = self.find_cast_water_tile(target_tx, target_ty) {
-            if self.energy < 4 {
+            let cost = if self.buff_active(BUFF_VIGOR) { 3 } else { 4 };
+            if self.energy < cost {
                 self.show_toast("Sem energia para pescar! Coma algo ou descanse!");
                 self.push_sfx(SFX_ERROR);
                 return;
             }
-            self.energy -= 4;
+            self.energy -= cost;
             let ptx = (self.px as i32) >> 4;
             let pty = (self.py as i32) >> 4;
             if (wtx - ptx).abs() > (wty - pty).abs() {
@@ -2142,7 +2177,8 @@ impl Game {
                 fish_idx,
                 bar_pos: 0.12,
                 bar_vel: 0.0,
-                bar_size: if self.has_node(4) { 0.39 } else { 0.30 },
+                bar_size: if self.has_node(4) { 0.39 } else { 0.30 }
+                    + if self.buff_active(BUFF_FISHING) { 0.10 } else { 0.0 },
                 fish_pos: 0.22,
                 fish_vel: 0.0,
                 fish_target: 0.55,
@@ -2478,7 +2514,8 @@ impl Game {
                 let def = kind.def();
                 let span = (def.harvest_max - def.harvest_min + 1) as u32;
                 let qty = def.harvest_min as u16 + (self.rand_u32() % span) as u16
-                    + self.has_node(2) as u16 + self.scarecrow_near(tx, ty) as u16;
+                    + self.has_node(2) as u16 + self.scarecrow_near(tx, ty) as u16
+                    + self.buff_active(BUFF_HARVEST) as u16;
                 let item_id = ITEM_CROP_BASE + kind as u16;
                 if !self.add_item(item_id, qty) {
                     self.show_toast("Mochila cheia! Venda itens na Caixa de Envio!");
@@ -2670,6 +2707,11 @@ impl Game {
         if let Some(sub) = ev_sub {
             self.dialogue_sub.push_str(sub);
         }
+        if let Some(recipe) = self.teach_recipe_from_npc(nid) {
+            if !self.dialogue_sub.is_empty() { self.dialogue_sub.push_str(" · "); }
+            self.dialogue_sub.push_str(&format!("📖 Aprendeu: {}! Veja no livro de receitas (C).", item_name(COOKING_RECIPES[recipe].item)));
+            self.push_sfx(SFX_UPGRADE);
+        }
     }
 
     pub fn gift_to_npc(&mut self, nid: usize, slot: usize) {
@@ -2767,6 +2809,9 @@ impl Game {
     }
 
     pub fn advance_day(&mut self, passed_out: bool) {
+        self.buff_kind = BUFF_NONE;
+        self.buff_minutes = 0.0;
+        self.kitchen_open = false;
         // Settle Shipping Bin earnings!
         let shipped = self.pending_shipping_gold;
         self.last_shipped_gold = shipped;

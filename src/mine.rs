@@ -1,4 +1,5 @@
 use crate::types::*;
+use crate::cooking::BUFF_MINING;
 use crate::render::hex;
 use crate::world::{Game, SFX_COIN, SFX_DOOR, SFX_ERROR, SFX_PICK, SFX_UPGRADE};
 
@@ -141,7 +142,8 @@ impl Game {
             self.push_sfx(SFX_ERROR);
             return true;
         }
-        if self.energy < 2 {
+        let cost = if self.buff_active(crate::cooking::BUFF_VIGOR) { 1 } else { 2 };
+        if self.energy < cost {
             self.show_toast("Sem energia para minerar! Coma algo ou descanse.");
             self.push_sfx(SFX_ERROR);
             return true;
@@ -149,7 +151,7 @@ impl Game {
         let strength = 1 + u8::from(self.tool_levels[3] >= 3) + u8::from(self.tool_levels[3] >= 5);
         let toughness = match tile { 43 => 1, 44 => 2, _ => 3 };
         self.mine_damage[idx] = self.mine_damage[idx].saturating_add(strength);
-        self.energy -= 2;
+        self.energy -= cost;
         self.swing_timer = 0.32;
         self.push_sfx(SFX_PICK);
         let wx = (tx * 16 + 8) as f32;
@@ -164,7 +166,8 @@ impl Game {
         self.mine_broken = self.mine_broken.saturating_add(1);
         let extra = if (tile == 44 && self.has_node(8) && self.rand_u32() % 4 == 0)
             || (tile >= 45 && self.has_node(10) && self.rand_u32() % 3 == 0) { 1 } else { 0 };
-        self.add_item(item, 1 + extra);
+        let amount = 1 + extra + u16::from(tile == 44 && self.buff_active(BUFF_MINING));
+        self.add_item(item, amount);
         self.gain_skill_xp(3, if tile == 43 { 6 } else { 12 });
         if tile >= 45 { self.push_sfx(SFX_COIN); }
         if self.mine_floor < MINE_FLOORS && self.mine_broken >= self.mine_stairs_needed()
@@ -173,7 +176,7 @@ impl Game {
             self.push_sfx(SFX_UPGRADE);
             self.show_toast(&format!("Escada revelada! Vá até o sudeste do andar {}.", self.mine_floor));
         } else {
-            self.show_toast(&format!("+{} {} · {}/{} rochas para a escada", 1 + extra, item_name(item), self.mine_broken.min(self.mine_stairs_needed()), self.mine_stairs_needed()));
+            self.show_toast(&format!("+{} {} · {}/{} rochas para a escada", amount, item_name(item), self.mine_broken.min(self.mine_stairs_needed()), self.mine_stairs_needed()));
         }
         true
     }

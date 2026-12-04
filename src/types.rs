@@ -405,6 +405,8 @@ pub const ITEM_BREAD: u16 = 70;
 pub const ITEM_OMELET: u16 = 71;
 pub const ITEM_CAKE: u16 = 72;
 pub const ITEM_JUICE: u16 = 73;
+pub const ITEM_SOUP: u16 = 74;
+pub const ITEM_MINER_STEW: u16 = 75;
 
 pub const ITEM_BOUQUET: u16 = 80;
 pub const ITEM_BLUE_FEATHER: u16 = 81;
@@ -544,6 +546,8 @@ pub fn item_name(id: u16) -> &'static str {
         ITEM_OMELET => "Omelete Dourado",
         ITEM_CAKE => "Bolo de Morango",
         ITEM_JUICE => "Suco da Vinha",
+        ITEM_SOUP => "Sopa da Horta",
+        ITEM_MINER_STEW => "Ensopado do Garimpeiro",
         ITEM_BOUQUET => "Buquê de Flores",
         ITEM_BLUE_FEATHER => "Pena Azul",
         ITEM_SCARECROW => "Espantalho",
@@ -597,6 +601,8 @@ pub fn item_desc(id: u16) -> &'static str {
         ITEM_OMELET => "Omelete nutritivo feito com ovos frescos (+65 Energia).",
         ITEM_CAKE => "Sobremesa favorita de vários moradores (+90 Energia).",
         ITEM_JUICE => "Suco artesanal refrescante da vinha (+55 Energia).",
+        ITEM_SOUP => "Sopa de legumes da fazenda (+50 Energia).",
+        ITEM_MINER_STEW => "Ensopado com cogumelo da mina (+80 Energia; mais minério por rocha).",
         ITEM_BOUQUET => "Entregue a um pretendente com 6+ corações para namorar!",
         ITEM_BLUE_FEATHER => "Tradição da Vila Mineral: peça em casamento com 8+ corações!",
         ITEM_SCARECROW => "Coloque na grama da fazenda. Colheitas a até 3 espaços rendem +1 unidade.",
@@ -662,6 +668,8 @@ pub fn item_sell_price(id: u16, season: Season) -> u32 {
         ITEM_OMELET => 85,
         ITEM_CAKE => 130,
         ITEM_JUICE => 75,
+        ITEM_SOUP => 65,
+        ITEM_MINER_STEW => 145,
         _ => 0,
     }
 }
@@ -682,6 +690,8 @@ pub fn item_edible_energy(id: u16) -> i32 {
         ITEM_OMELET => 65,
         ITEM_CAKE => 90,
         ITEM_JUICE => 55,
+        ITEM_SOUP => 50,
+        ITEM_MINER_STEW => 80,
         ITEM_CAVE_MUSHROOM => 35,
         _ => 0,
     }

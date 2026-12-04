@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fazendinha Vale Verde • WebAssembly Pixel RPG</title>
-  <link rel="stylesheet" href="style.css?v=decor-20261204" />
+  <link rel="stylesheet" href="style.css?v=cooking-20261204" />
 </head>
 <body>
   <div id="viewport-wrap">
@@ -17,11 +17,13 @@
       </div>
       <div class="hud-location">📍 <span id="hud-map-name">Fazenda Vale Verde</span></div>
       <div id="hud-level" class="skill-hud">🌱 Cultivo 1 · 🎣 Pesca 1 · ✨ 0 pontos</div>
+      <div id="hud-food-buff" class="food-buff" hidden></div>
       <div id="mine-hud" class="mine-hud" hidden></div>
       <div class="quick-btns">
         <button id="btn-bag" class="hud-btn" title="Mochila, Animais e 12 Plantações (Tecla I)">🎒 Mochila <kbd>I</kbd></button>
         <button id="btn-skills" class="hud-btn" title="Habilidades e Criação (Tecla H)">✨ Habilidades <kbd>H</kbd></button>
         <button id="btn-decor" class="hud-btn" title="Ateliê de Decoração (Tecla B)">🎨 Decorar <kbd>B</kbd></button>
+        <button id="btn-kitchen" class="hud-btn" title="Livro de receitas (Tecla C)">🍳 Cozinha <kbd>C</kbd></button>
         <button id="btn-romance" class="hud-btn" title="Moradores e Romances (Tecla R)">❤️ Romances <kbd>R</kbd></button>
         <button id="btn-map" class="hud-btn" title="Mapa e Guia da Vila Mineral (Tecla M)">🗺️ Mapa <kbd>M</kbd></button>
         <button id="btn-mine" class="hud-btn" title="Mina e elevador (Tecla G)">⛏️ Mina <kbd>G</kbd></button>
@@ -117,6 +119,6 @@
   <script src="save-store.js?v=saves-20261204"></script>
   <script src="title-art.js?v=menu-20261204"></script>
   <script src="map-art.js?v=decor-20261204"></script>
-  <script src="app.js?v=decor-20261204"></script>
+  <script src="app.js?v=cooking-20261204"></script>
 </body>
 </html>

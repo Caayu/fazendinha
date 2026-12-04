@@ -20,7 +20,7 @@ pub const NODES: [SkillNode; 11] = [
     SkillNode { skill: 1, level: 2, prerequisite: None, name: "Mão Firme", description: "Aumenta a barra de captura no minijogo de pesca." },
     SkillNode { skill: 1, level: 3, prerequisite: Some(4), name: "Caçador de Tesouros", description: "Aumenta a chance de encontrar baús ao pescar." },
     SkillNode { skill: 1, level: 5, prerequisite: Some(5), name: "Pescador Generoso", description: "Uma captura pode render um segundo peixe." },
-    SkillNode { skill: 2, level: 2, prerequisite: None, name: "Cozinha de Fazenda", description: "Reserva um ponto para as primeiras receitas quando a cozinha chegar." },
+    SkillNode { skill: 2, level: 2, prerequisite: None, name: "Tempero de Mestre", description: "Bônus dos pratos duram mais 60 minutos." },
     SkillNode { skill: 3, level: 2, prerequisite: None, name: "Olho de Garimpeiro", description: "Veios de minério podem render uma peça extra." },
     SkillNode { skill: 3, level: 3, prerequisite: Some(8), name: "Eco da Montanha", description: "Encontre a escada após quebrar menos rochas." },
     SkillNode { skill: 3, level: 5, prerequisite: Some(9), name: "Lapidação", description: "Gemas e cristais podem render uma segunda peça." },
@@ -184,7 +184,7 @@ impl Game {
     }
 
     pub fn gain_skill_xp(&mut self, skill: usize, amount: u32) {
-        // The future cooking action can award XP with gain_skill_xp(2, amount).
+        // Cozinhar no fogão concede XP de Culinária.
         if skill >= SKILL_COUNT || amount == 0 { return; }
         let before = self.skill_level(skill);
         self.skill_xp[skill] = self.skill_xp[skill].saturating_add(amount);

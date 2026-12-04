@@ -10,7 +10,11 @@ Jogo de fazenda em pixel art, feito em Rust e WebAssembly. Plante, colha, pesque
 - **1–9, 0 ou roda do mouse:** escolher item da barra rápida.
 - **Clique esquerdo ou espaço:** usar o item selecionado.
 - **Clique direito ou E:** interagir, colher e conversar.
-- **I:** mochila; **H:** habilidades e criação; **B:** ateliê de decoração; **G:** mina e elevador; **R:** moradores; **M:** atlas ilustrado do vale com sua posição; **Esc:** menu do jogo.
+- **I:** mochila; **H:** habilidades e criação; **B:** ateliê de decoração; **C:** caderno de receitas; **G:** mina e elevador; **R:** moradores; **M:** atlas ilustrado do vale com sua posição; **Esc:** menu do jogo.
+
+## Cozinha
+
+Converse com Ann, Karen, Cliff, Popuri e Gray para aprender seis receitas; algumas exigem mais amizade. Abra o caderno com **C** para ver ingredientes e pratos descobertos. Dentro da casa, interaja com o fogão ou abra o caderno para cozinhar usando itens da mochila. Cada prato rende XP de Culinária. Coloque o prato na barra rápida e use para recuperar energia; alguns também concedem bônus temporários para ferramentas, colheita, pesca, caminhada ou mineração. O bônus ativo aparece na HUD, termina ao dormir e é salvo junto com a fazenda. A habilidade **Tempero de Mestre** prolonga os efeitos.
 
 ## Personalização
 

@@ -4,7 +4,7 @@
   "description": "Jogo de fazenda pixel-art estilo Stardew Valley & Harvest Moon: Back to Nature em Rust + WebAssembly",
   "scripts": {
     "build": "cargo build --target wasm32-unknown-unknown --release && node -e \"require('node:fs').copyFileSync('target/wasm32-unknown-unknown/release/fazendinha_wasm.wasm', 'web/fazendinha.wasm')\"",
-    "test": "node tests/smoke.mjs && node tests/progression.mjs && node tests/mine.mjs && node tests/save-store.mjs && node tests/map-art.mjs && node tests/decor.mjs",
+    "test": "node tests/smoke.mjs && node tests/progression.mjs && node tests/mine.mjs && node tests/save-store.mjs && node tests/map-art.mjs && node tests/decor.mjs && node tests/cooking.mjs",
     "start": "node server.js"
   }
 }

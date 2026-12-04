@@ -1,0 +1,15 @@
+{
+  "profile": "Desktop",
+  "physical_width": 3840,
+  "physical_height": 2160,
+  "logical_width": 3840.0,
+  "logical_height": 2160.0,
+  "sample_frames": 360,
+  "avg_fps": 102.65,
+  "mean_frame_ms": 9.742,
+  "p50_ms": 9.519,
+  "p95_ms": 11.888,
+  "p99_ms": 13.131,
+  "min_ms": 8.170,
+  "max_ms": 14.357
+}

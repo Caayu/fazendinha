@@ -1,0 +1,15 @@
+{
+  "profile": "Web",
+  "physical_width": 1920,
+  "physical_height": 1080,
+  "logical_width": 1920.0,
+  "logical_height": 1080.0,
+  "sample_frames": 360,
+  "avg_fps": 176.13,
+  "mean_frame_ms": 5.678,
+  "p50_ms": 5.585,
+  "p95_ms": 6.605,
+  "p99_ms": 8.567,
+  "min_ms": 4.410,
+  "max_ms": 11.100
+}

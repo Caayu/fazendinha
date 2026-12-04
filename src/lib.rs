@@ -867,6 +867,14 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
             _ => {}
         }
     }
+    // Preserve crops and gathered objects from older saves where new scenery now sits.
+    for idx in 0..g.farm_tiles.len() {
+        let plot = &g.farm_plots[idx];
+        if matches!(g.farm_tiles[idx], 15 | 19 | 21 | 27 | 28 | 31)
+            && (plot.tilled || plot.has_crop || plot.obstacle != 0) {
+            g.farm_tiles[idx] = 0;
+        }
+    }
     g.update_npc_schedules();
     // Retroactively grant Fishing Rod to older saves!
     if !g.inv.iter().any(|s| s.item == ITEM_FISHING_ROD) {

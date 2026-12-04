@@ -19,15 +19,21 @@
       let parsed;
       try { parsed = JSON.parse(storage.getItem(INDEX_KEY)); } catch (_) { parsed = null; }
       if (parsed && Array.isArray(parsed.profiles)) {
+        const usedSlots = new Set();
         const profiles = parsed.profiles.filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
-          .map((p) => ({ id: p.id, name: cleanName(p.name) || "Fazenda", updatedAt: Number(p.updatedAt) || 0 }));
+          .map((p) => {
+            let slot = Number.isInteger(p.slot) && p.slot >= 0 && !usedSlots.has(p.slot) ? p.slot : 0;
+            while (usedSlots.has(slot)) slot++;
+            usedSlots.add(slot);
+            return { id: p.id, name: cleanName(p.name) || "Fazenda", updatedAt: Number(p.updatedAt) || 0, slot };
+          });
         index = { active: profiles.some((p) => p.id === parsed.active) ? parsed.active : profiles[0]?.id || null, profiles };
         return;
       }
       index = { active: null, profiles: [] };
       const oldSave = storage.getItem(LEGACY_KEY);
       if (oldSave && oldSave.startsWith("FAZ1|")) {
-        const profile = { id: makeId(), name: "Minha Fazenda", updatedAt: Date.now() };
+        const profile = { id: makeId(), name: "Minha Fazenda", updatedAt: Date.now(), slot: 0 };
         index.profiles.push(profile);
         index.active = profile.id;
         storage.setItem(SAVE_PREFIX + profile.id, oldSave);
@@ -43,7 +49,8 @@
     }
     function list() {
       ensure();
-      return index.profiles.map((p) => ({ ...p, hasSave: storage.getItem(SAVE_PREFIX + p.id) !== null }));
+      return [...index.profiles].sort((a, b) => a.slot - b.slot)
+        .map((p) => ({ ...p, hasSave: storage.getItem(SAVE_PREFIX + p.id) !== null }));
     }
     function load() {
       ensure();
@@ -58,7 +65,7 @@
       profile.updatedAt = Date.now();
       persist();
     }
-    function create(name) {
+    function create(name, slot) {
       ensure();
       const value = cleanName(name);
       if (!value) throw new Error("Digite um nome para a fazenda.");
@@ -66,7 +73,11 @@
       if (index.profiles.some((p) => p.name.toLocaleLowerCase() === value.toLocaleLowerCase())) {
         throw new Error("Esse nome já está em uso neste navegador.");
       }
-      const profile = { id: makeId(), name: value, updatedAt: 0 };
+      const freeSlot = slot === undefined ? Array.from({ length: SLOT_LIMIT }, (_, i) => i).find((i) => !index.profiles.some((p) => p.slot === i)) : slot;
+      if (!Number.isInteger(freeSlot) || freeSlot < 0 || freeSlot >= SLOT_LIMIT || index.profiles.some((p) => p.slot === freeSlot)) {
+        throw new Error("Escolha um espaço vazio para a fazenda.");
+      }
+      const profile = { id: makeId(), name: value, updatedAt: 0, slot: freeSlot };
       index.profiles.push(profile);
       index.active = profile.id;
       persist();
@@ -78,7 +89,15 @@
       index.active = id;
       persist();
     }
-    return { init, active, list, load, save, create, select };
+    function remove(id) {
+      ensure();
+      if (!index.profiles.some((p) => p.id === id)) throw new Error("Fazenda não encontrada.");
+      storage.removeItem(SAVE_PREFIX + id);
+      index.profiles = index.profiles.filter((p) => p.id !== id);
+      if (index.active === id) index.active = index.profiles[0]?.id || null;
+      persist();
+    }
+    return { init, active, list, load, save, create, select, remove };
   }
 
   return { createStore, INDEX_KEY, SAVE_PREFIX, LEGACY_KEY, SLOT_LIMIT };

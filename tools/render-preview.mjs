@@ -64,6 +64,7 @@ for (const [name, map, x, y] of [
   ["town", 1, 382, 296],
   ["barn", 7, 128, 128],
   ["house", 2, 128, 112],
+  ["mine", 9, 18 * 16 + 8, 13 * 16 + 8],
 ]) {
   place(map, x, y);
   const ptr = game.render_frame();

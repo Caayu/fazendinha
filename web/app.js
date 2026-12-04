@@ -36,18 +36,20 @@
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];
-
-  const SAVE_KEY = "fazendinha_vale_verde_save_v1";
+  const WASM_URL = "fazendinha.wasm?v=mina-20261204";
 
   let wasm = null;
+  let saveStore = null;
+  let saveError = "";
   let state = null;
-  let customModal = null; // null | 'bag' | 'skills' | 'romance' | 'map'
+  let customModal = null; // null | 'bag' | 'skills' | 'romance' | 'map' | 'mine' | 'profiles'
   let bagTab = "inv";     // 'inv' | 'crops' | 'animals' | 'fish'
-  let skillTab = 0;        // Cultivo | Pesca | Culinária
-  const skillTreeScroll = [0, 0, 0];
+  let skillTab = 0;        // Cultivo | Pesca | Culinária | Mineração
+  const skillTreeScroll = [0, 0, 0, 0];
   const skillNodePositions = {
     0: [45, 190], 1: [450, 65], 2: [450, 325], 3: [855, 65],
     4: [45, 190], 5: [450, 190], 6: [855, 190], 7: [45, 190],
+    8: [45, 190], 9: [450, 190], 10: [855, 190],
   };
   let shopTab = "buy";    // 'buy' | 'sell'
   let swapSource = null;
@@ -220,19 +222,37 @@
   }
 
   function saveToBrowser() {
-    const ptr = wasm.export_save();
-    const len = wasm.export_save_len();
-    const str = decoder.decode(new Uint8Array(wasm.memory.buffer, ptr, len));
-    localStorage.setItem(SAVE_KEY, str);
+    if (!wasm || !saveStore) return false;
+    try {
+      const ptr = wasm.export_save();
+      const len = wasm.export_save_len();
+      const str = decoder.decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+      saveStore.save(str);
+      saveError = "";
+      return true;
+    } catch (error) {
+      saveError = `Não foi possível salvar neste navegador: ${error.message}`;
+      return false;
+    }
   }
 
   function loadFromBrowser() {
-    const saved = localStorage.getItem(SAVE_KEY);
-    if (!saved) return false;
-    const bytes = encoder.encode(saved);
-    const ptr = wasm.alloc_import_buf(bytes.length);
-    new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
-    return wasm.import_save_buf(bytes.length) === 1;
+    if (!saveStore) return false;
+    try {
+      const saved = saveStore.load();
+      if (!saved || !saved.startsWith("FAZ1|")) return false;
+      const bytes = encoder.encode(saved);
+      const ptr = wasm.alloc_import_buf(bytes.length);
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      return wasm.import_save_buf(bytes.length) === 1;
+    } catch (error) {
+      saveError = `Não foi possível carregar o save: ${error.message}`;
+      return false;
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   }
 
   function formatHearts(hearts) {
@@ -248,10 +268,14 @@
   function syncHud() {
     if (!state) return;
 
-    document.getElementById("hud-map-name").textContent = state.map;
+    document.getElementById("hud-map-name").textContent = state.mapIdx === 9 ? `${state.map} · Andar ${state.mineFloor}/100` : state.map;
     if (state.skills) {
-      document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;
+      document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · ⛏️ Mineração ${state.skills[3].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;
     }
+    const mineHud = document.getElementById("mine-hud");
+    mineHud.hidden = state.mapIdx !== 9;
+    if (!mineHud.hidden) mineHud.textContent = `⛏️ ${state.mineBiome} · Rochas ${Math.min(state.mineBroken, state.mineNeeded)}/${state.mineNeeded} · Profundidade máxima ${state.mineDeepest}`;
+    if (saveStore) document.getElementById("btn-profiles").textContent = `👤 ${saveStore.active().name}`;
     const seasonIcons = ["🌸", "☀️", "🍂", "❄️"];
     const weatherIcons = ["☀️", "🌸", "🌧️"];
     document.getElementById("hud-season-icon").textContent = seasonIcons[state.seasonIdx] || "🌸";
@@ -394,12 +418,15 @@
       npcs: mode === "romance" ? state.npcs.map((n) => `${n.pts}:${n.status}:${n.location}`) : undefined,
       skills: mode === "skills" ? [state.skillPoints, state.skills, state.skillNodes.map((n) => n.unlocked), state.recipes.map((r) => r.costs.map((c) => c.have))] : undefined,
       skillTab: mode === "skills" ? skillTab : undefined,
+      mine: mode === "mine" ? [state.mapIdx, state.mineFloor, state.mineDeepest, state.mineBroken] : undefined,
+      profiles: mode === "profiles" && saveStore ? [saveStore.active().id, saveStore.list().map((p) => p.id), saveError] : undefined,
     });
 
     if (sig === lastModalSignature) return;
     lastModalSignature = sig;
     backdrop.hidden = false;
     box.classList.toggle("skill-modal", mode === "skills");
+    box.classList.toggle("mine-modal", mode === "mine");
 
     if (mode === "morning") {
       saveToBrowser(); // Auto-save every morning!
@@ -495,6 +522,16 @@
 
     if (mode === "skills") {
       renderSkillsModal(box);
+      return;
+    }
+
+    if (mode === "mine") {
+      renderMineModal(box);
+      return;
+    }
+
+    if (mode === "profiles") {
+      renderProfilesModal(box);
       return;
     }
 
@@ -1023,8 +1060,8 @@
   }
 
   function renderSkillsModal(box) {
-    const icons = ["🌱", "🎣", "🍳"];
-    const techIcons = ["🌾", "💧", "🧺", "⚙️", "🎯", "🎁", "🐟", "🍲"];
+    const icons = ["🌱", "🎣", "🍳", "⛏️"];
+    const techIcons = ["🌾", "💧", "🧺", "⚙️", "🎯", "🎁", "🐟", "🍲", "🔎", "🪜", "💎"];
     const visibleNodes = state.skillNodes.filter((node) => node.skill === skillTab);
     const connections = visibleNodes.filter((node) => node.prerequisite >= 0).map((node) => {
       const parent = state.skillNodes[node.prerequisite];
@@ -1148,6 +1185,89 @@
     });
   }
 
+  function renderMineModal(box) {
+    const canTravel = state.mapIdx === 1 || state.mapIdx === 9;
+    const checkpoints = [1];
+    for (let floor = 5; floor <= state.mineDeepest; floor += 5) checkpoints.push(floor);
+    box.innerHTML = `
+      <div class="modal-header"><h2>⛏️ Mina do Vale · 100 andares</h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
+      <div class="modal-body mine-modal-body">
+        <div class="mine-summary"><b>Profundidade alcançada: ${state.mineDeepest}/100</b><span>${state.mapIdx === 9 ? `Andar atual: ${state.mineFloor} · ${state.mineBiome}` : "Entrada após a ponte, no extremo leste da Vila Mineral"}</span></div>
+        <div class="mine-guide"><div><b>1 · Minere</b><span>Equipe a picareta e use Espaço ou clique nas rochas. Minérios, gemas e cristais ficam mais valiosos nas profundezas.</span></div><div><b>2 · Revele a escada</b><span>Quebre ${state.mineNeeded} rochas no andar. A escada fica no sudeste. Cogumelos recuperam energia.</span></div><div><b>3 · Conquiste marcos</b><span>A cada 5 andares, um ponto do elevador. A cada 10, um baú único com recursos, ouro e energia.</span></div></div>
+        <h3>🪜 Elevador descoberto</h3>
+        <p class="mine-note">Use o elevador na Vila ou dentro da mina. Os andares explorados permanecem disponíveis neste save.</p>
+        <div class="mine-checkpoints">${checkpoints.map((floor) => `<button class="mine-floor-btn" data-floor="${floor}" ${canTravel ? "" : "disabled"}>${floor === 1 ? "Entrada · 1" : `Andar ${floor}`}</button>`).join("")}</div>
+        ${state.mapIdx === 9 ? `<button class="buy-btn mine-exit-btn" id="mine-exit">⬆ Voltar à Vila Mineral</button>` : ""}
+        ${!canTravel ? `<p class="mine-note">Vá até a Vila Mineral para usar o elevador.</p>` : ""}
+      </div>`;
+    box.querySelector("#m-close").onclick = closeAllModals;
+    box.querySelectorAll(".mine-floor-btn").forEach((button) => {
+      button.onclick = () => {
+        if (wasm.mine_travel(Number(button.dataset.floor)) !== 1) return;
+        customModal = null;
+        saveToBrowser();
+        readStateFromWasm();
+        syncHud();
+      };
+    });
+    const exit = box.querySelector("#mine-exit");
+    if (exit) exit.onclick = () => {
+      wasm.mine_travel(0);
+      customModal = null;
+      saveToBrowser();
+      readStateFromWasm();
+      syncHud();
+    };
+  }
+
+  function renderProfilesModal(box) {
+    const active = saveStore.active();
+    const profiles = saveStore.list();
+    box.innerHTML = `
+      <div class="modal-header"><h2>👤 Fazendas salvas neste navegador</h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
+      <div class="modal-body profiles-modal-body">
+        <p>Cada fazenda tem progresso independente neste navegador. O jogo salva automaticamente e também pelo botão Salvar.</p>
+        <div class="profile-list">${profiles.map((profile) => `<div class="profile-card ${profile.id === active.id ? "active" : ""}"><div><b>🏡 ${escapeHtml(profile.name)}</b><small>${profile.hasSave ? `Último save: ${new Date(profile.updatedAt).toLocaleString("pt-BR")}` : "Nova fazenda"}</small></div><button class="buy-btn profile-select" data-id="${escapeHtml(profile.id)}" ${profile.id === active.id ? "disabled" : ""}>${profile.id === active.id ? "Em jogo" : "Jogar"}</button></div>`).join("")}</div>
+        <form id="profile-create" class="profile-create"><label for="profile-name">Nova fazenda</label><input id="profile-name" name="name" maxlength="24" placeholder="Nome da fazenda" required /><button class="buy-btn" type="submit">Criar e jogar</button></form>
+        <p id="profile-error" class="profile-error" ${saveError ? "" : "hidden"}>${escapeHtml(saveError)}</p>
+        <small>Os saves ficam apenas neste navegador e neste dispositivo. Use o mesmo perfil do navegador para continuar.</small>
+      </div>`;
+    box.querySelector("#m-close").onclick = closeAllModals;
+    box.querySelectorAll(".profile-select").forEach((button) => {
+      button.onclick = () => {
+        if (!saveToBrowser()) {
+          box.querySelector("#profile-error").hidden = false;
+          box.querySelector("#profile-error").textContent = saveError;
+          return;
+        }
+        saveStore.select(button.dataset.id);
+        wasm.init_game();
+        loadFromBrowser();
+        customModal = null;
+        lastModalSignature = "";
+        readStateFromWasm();
+        syncHud();
+      };
+    });
+    box.querySelector("#profile-create").onsubmit = (event) => {
+      event.preventDefault();
+      try {
+        if (!saveToBrowser()) throw new Error(saveError);
+        saveStore.create(box.querySelector("#profile-name").value);
+        wasm.init_game();
+        saveToBrowser();
+        customModal = null;
+        lastModalSignature = "";
+        readStateFromWasm();
+        syncHud();
+      } catch (error) {
+        const el = box.querySelector("#profile-error");
+        el.hidden = false;
+        el.textContent = error.message;
+      }
+    };
+  }
+
   function renderMapModal(box) {
     box.innerHTML = `
       <div class="modal-header">
@@ -1172,7 +1292,8 @@
               • <b>Sudoeste — Rancho Yodel (Barley):</b> Compra de Vacas, Galinhas, Ovelhas e Feno.<br/>
               • <b>Nordeste — Ferraria Saibara:</b> Melhora suas 5 Ferramentas.<br/>
               • <b>Sudeste — Pousada & Taverna (Doug):</b> Comidas e ponto de encontro à noite!<br/>
-              • <b>Centro & Leste:</b> Praça da Rosa com Fonte e Ponte do Rio.
+              • <b>Centro & Leste:</b> Praça da Rosa com Fonte e Ponte do Rio.<br/>
+              • <b>Extremo leste, após a ponte:</b> Entrada da Mina do Vale, com 100 andares.
             </div>
           </div>
         </div>
@@ -1182,7 +1303,8 @@
             • <b>WASD / Setas:</b> Caminhar &nbsp;|&nbsp; <b>1–9, 0 ou Roda do Mouse:</b> Escolher ferramenta/semente<br/>
             • <b>Clique Esquerdo ou Espaço:</b> Usar ferramenta / Plantar / Ordenhar / Tosquiar / Comer / Entregar Presente<br/>
             • <b>Clique Direito ou Tecla E:</b> Conversar / Abrir Loja / Colher Planta ou Ovo / Carinho nos Animais / Dormir<br/>
-            • <b>I:</b> Mochila & 12 Plantações &nbsp;|&nbsp; <b>H:</b> Habilidades & Criação &nbsp;|&nbsp; <b>R:</b> Romances & Corações &nbsp;|&nbsp; <b>M:</b> Mapa<br/>
+            • <b>I:</b> Mochila &nbsp;|&nbsp; <b>H:</b> Habilidades &nbsp;|&nbsp; <b>G:</b> Mina & Elevador &nbsp;|&nbsp; <b>R:</b> Romances &nbsp;|&nbsp; <b>M:</b> Mapa<br/>
+            • <b>Mineração:</b> Entre na caverna após a ponte. Equipe a picareta, quebre rochas e descubra a escada no sudeste.<br/>
             • <b>Estruturas:</b> Fabrique no menu H, equipe na mochila e clique na grama. Use a Picareta para recolher.
           </div>
         </div>
@@ -1218,6 +1340,10 @@
   }
 
   window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement) {
+      if (e.code === "Escape") closeAllModals();
+      return;
+    }
     audio.ensure();
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
       e.preventDefault();
@@ -1251,6 +1377,14 @@
     }
     if (e.code === "KeyM") {
       customModal = customModal === "map" ? null : "map";
+      wasm.close_modals();
+      readStateFromWasm();
+      syncHud();
+      return;
+    }
+    if (e.code === "KeyG") {
+      if (e.repeat) return;
+      customModal = customModal === "mine" ? null : "mine";
       wasm.close_modals();
       readStateFromWasm();
       syncHud();
@@ -1460,35 +1594,62 @@
     readStateFromWasm();
     syncHud();
   };
+  document.getElementById("btn-mine").onclick = () => {
+    audio.ensure();
+    customModal = customModal === "mine" ? null : "mine";
+    wasm.close_modals();
+    readStateFromWasm();
+    syncHud();
+  };
+  document.getElementById("btn-profiles").onclick = () => {
+    if (!saveStore) return;
+    customModal = customModal === "profiles" ? null : "profiles";
+    wasm.close_modals();
+    readStateFromWasm();
+    syncHud();
+  };
   document.getElementById("btn-audio").onclick = (e) => {
     const on = audio.toggle();
     e.currentTarget.textContent = on ? "🎵 Som: ON" : "🔇 Som: OFF";
   };
   document.getElementById("btn-save").onclick = () => {
     audio.ensure();
-    saveToBrowser();
-    audio.playSfx(8);
+    const saved = saveToBrowser();
+    if (saved) audio.playSfx(8);
     const toastEl = document.getElementById("hud-toast");
     toastEl.hidden = false;
-    toastEl.textContent = "💾 Jogo salvo com sucesso no navegador!";
+    toastEl.textContent = saved ? `💾 ${saveStore.active().name} salva neste navegador!` : saveError;
     setTimeout(() => { toastEl.hidden = true; }, 2200);
   };
 
   // --- Boot WebAssembly Engine & Main 60 FPS Loop ---
   async function boot() {
-    const resp = await fetch("fazendinha.wasm");
+    const resp = await fetch(WASM_URL);
     let result;
     try {
       result = await WebAssembly.instantiateStreaming(resp, {});
     } catch (_) {
-      const buf = await (await fetch("fazendinha.wasm")).arrayBuffer();
+      const buf = await (await fetch(WASM_URL)).arrayBuffer();
       result = await WebAssembly.instantiate(buf, {});
     }
     wasm = result.instance.exports;
     wasm.init_game();
+    try {
+      saveStore = FazendinhaSaves.createStore(window.localStorage);
+      saveStore.init();
+    } catch (error) {
+      saveStore = null;
+      saveError = `Armazenamento local indisponível: ${error.message}`;
+      document.getElementById("btn-profiles").disabled = true;
+    }
     loadFromBrowser();
     readStateFromWasm();
     syncHud();
+    if (saveStore && !saveStore.load()) saveToBrowser();
+
+    window.addEventListener("pagehide", () => saveToBrowser());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) saveToBrowser(); });
+    setInterval(() => saveToBrowser(), 20000);
 
     let lastTs = performance.now();
     let uiTimer = 0;

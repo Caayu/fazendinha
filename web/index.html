@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fazendinha Vale Verde • WebAssembly Pixel RPG</title>
-  <link rel="stylesheet" href="style.css?v=arvore-20261204" />
+  <link rel="stylesheet" href="style.css?v=mina-20261204" />
 </head>
 <body>
   <div id="viewport-wrap">
@@ -17,13 +17,16 @@
         <span id="hud-map-name">Fazenda Vale Verde</span>
       </div>
       <div id="hud-level" class="skill-hud">🌱 Cultivo 1 · 🎣 Pesca 1 · ✨ 0 pontos</div>
+      <div id="mine-hud" class="mine-hud" hidden></div>
       <div class="quick-btns">
         <button id="btn-bag" class="hud-btn" title="Mochila, Animais e 12 Plantações (Tecla I)">🎒 Mochila <kbd>I</kbd></button>
         <button id="btn-skills" class="hud-btn" title="Habilidades e Criação (Tecla H)">✨ Habilidades <kbd>H</kbd></button>
         <button id="btn-romance" class="hud-btn" title="Moradores e Romances (Tecla R)">❤️ Romances <kbd>R</kbd></button>
         <button id="btn-map" class="hud-btn" title="Mapa e Guia da Vila Mineral (Tecla M)">🗺️ Mapa <kbd>M</kbd></button>
+        <button id="btn-mine" class="hud-btn" title="Mina e elevador (Tecla G)">⛏️ Mina <kbd>G</kbd></button>
         <button id="btn-audio" class="hud-btn" title="Ativar/Desativar Música e Efeitos">🎵 Som: ON</button>
         <button id="btn-save" class="hud-btn" title="Salvar Progresso no Navegador">💾 Salvar</button>
+        <button id="btn-profiles" class="hud-btn" title="Selecionar fazenda salva neste navegador">👤 Saves</button>
       </div>
     </div>
 
@@ -92,6 +95,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=arvore-20261204"></script>
+  <script src="save-store.js?v=mina-20261204"></script>
+  <script src="app.js?v=mina-20261204"></script>
 </body>
 </html>

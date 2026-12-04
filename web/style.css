@@ -60,6 +60,7 @@ html, body {
   position: absolute;
   top: 12px;
   left: 12px;
+  max-width: calc(100vw - 250px);
   padding: 8px 10px;
   display: flex;
   flex-direction: column;

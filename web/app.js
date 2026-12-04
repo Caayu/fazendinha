@@ -43,6 +43,12 @@
   let state = null;
   let customModal = null; // null | 'bag' | 'skills' | 'romance' | 'map'
   let bagTab = "inv";     // 'inv' | 'crops' | 'animals' | 'fish'
+  let skillTab = 0;        // Cultivo | Pesca | Culinária
+  const skillTreeScroll = [0, 0, 0];
+  const skillNodePositions = {
+    0: [45, 190], 1: [450, 65], 2: [450, 325], 3: [855, 65],
+    4: [45, 190], 5: [450, 190], 6: [855, 190], 7: [45, 190],
+  };
   let shopTab = "buy";    // 'buy' | 'sell'
   let swapSource = null;
   let draggingSlot = false;
@@ -387,11 +393,13 @@
       animals: mode === "bag" && bagTab === "animals" ? state.animals : undefined,
       npcs: mode === "romance" ? state.npcs.map((n) => `${n.pts}:${n.status}:${n.location}`) : undefined,
       skills: mode === "skills" ? [state.skillPoints, state.skills, state.skillNodes.map((n) => n.unlocked), state.recipes.map((r) => r.costs.map((c) => c.have))] : undefined,
+      skillTab: mode === "skills" ? skillTab : undefined,
     });
 
     if (sig === lastModalSignature) return;
     lastModalSignature = sig;
     backdrop.hidden = false;
+    box.classList.toggle("skill-modal", mode === "skills");
 
     if (mode === "morning") {
       saveToBrowser(); // Auto-save every morning!
@@ -1016,53 +1024,112 @@
 
   function renderSkillsModal(box) {
     const icons = ["🌱", "🎣", "🍳"];
+    const techIcons = ["🌾", "💧", "🧺", "⚙️", "🎯", "🎁", "🐟", "🍲"];
+    const visibleNodes = state.skillNodes.filter((node) => node.skill === skillTab);
+    const connections = visibleNodes.filter((node) => node.prerequisite >= 0).map((node) => {
+      const parent = state.skillNodes[node.prerequisite];
+      const [fromX, fromY] = skillNodePositions[parent.id];
+      const [toX, toY] = skillNodePositions[node.id];
+      const x1 = fromX + 268, y1 = fromY + 75, x2 = toX, y2 = toY + 75;
+      const status = parent.unlocked && node.unlocked ? "unlocked" : parent.unlocked ? "available" : "locked";
+      return `<path class="skill-link ${status}" d="M ${x1} ${y1} C ${x1 + 70} ${y1}, ${x2 - 70} ${y2}, ${x2} ${y2}" />`;
+    }).join("");
+    const nodes = visibleNodes.map((node) => {
+      const [x, y] = skillNodePositions[node.id];
+      const skill = state.skills[node.skill];
+      const prereq = node.prerequisite < 0 || state.skillNodes[node.prerequisite].unlocked;
+      const eligible = !node.unlocked && state.skillPoints > 0 && skill.level >= node.level && prereq;
+      const ready = !node.unlocked && skill.level >= node.level && prereq;
+      const status = node.unlocked ? "unlocked" : ready ? "available" : "locked";
+      const reason = node.unlocked ? "✓ Aprendida" : skill.level < node.level ? `Requer nível ${node.level}` : !prereq ? `Requer ${state.skillNodes[node.prerequisite].name}` : state.skillPoints === 0 ? "Falta 1 ponto" : "Aprender · 1 ponto";
+      return `<article class="skill-tech-node ${status}" style="left:${x}px; top:${y}px;" aria-label="${node.name}: ${reason}">
+        <div class="skill-tech-head"><span class="skill-tech-icon">${techIcons[node.id]}</span><div><div class="skill-tech-level">${skill.name} · Nível ${node.level}</div><div class="skill-tech-title">${node.name}</div></div></div>
+        <div class="skill-tech-description">${node.description}</div>
+        <button class="skill-tech-action skill-unlock" data-id="${node.id}" ${eligible ? "" : "disabled"}>${reason}</button>
+      </article>`;
+    }).join("");
+    const recipes = state.recipes.map((recipe) => {
+      const unlocked = state.skillNodes[recipe.node].unlocked;
+      const affordable = recipe.costs.every((cost) => cost.have >= cost.qty);
+      return `<div class="skill-recipe ${unlocked ? "unlocked" : "locked"}">
+        <div class="skill-node-title"><img class="skill-item-icon" src="${getItemIconUrl(recipe.item)}" alt="" /> ${recipe.name}</div>
+        <div class="shop-meta">${recipe.costs.map((cost) => `${cost.name}: ${cost.have}/${cost.qty}`).join(" · ")}</div>
+        <button class="buy-btn skill-craft" data-id="${recipe.id}" ${unlocked && affordable ? "" : "disabled"}>${unlocked ? affordable ? "Fabricar" : "Materiais insuficientes" : "Requer habilidade"}</button>
+      </div>`;
+    }).join("");
     box.innerHTML = `
-      <div class="modal-header">
-        <h2>✨ Habilidades & Oficina da Fazenda</h2>
-        <button class="close-btn" id="m-close">Fechar (Esc)</button>
-      </div>
-      <div class="modal-body">
-        <div class="skill-points-banner">✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"} ${state.skillPoints === 1 ? "disponível" : "disponíveis"} · Cada nível ganho dá 1 ponto</div>
-        <div class="skill-tracks">
+      <div class="modal-header"><h2>✦ Árvore de Habilidades</h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
+      <div class="modal-body skill-modal-body">
+        <div class="skill-topline"><div class="skill-points-banner">✦ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"} ${state.skillPoints === 1 ? "disponível" : "disponíveis"}</div><span>Cada nível conquistado concede 1 ponto</span></div>
+        <div class="skill-tracks" role="tablist" aria-label="Trilhas de habilidades">
           ${state.skills.map((skill, i) => {
             const start = skill.level <= 1 ? 0 : 25 * (skill.level - 1) * skill.level;
             const percent = skill.level >= 10 ? 100 : Math.min(100, Math.max(0, (skill.xp - start) / (skill.nextXp - start) * 100));
-            return `<div class="skill-track">
-              <div><b>${icons[i]} ${skill.name} · Nível ${skill.level}</b></div>
+            return `<button class="skill-track skill-track-tab ${skillTab === i ? "active" : ""}" data-skill="${i}" role="tab" aria-selected="${skillTab === i}">
+              <b>${icons[i]} ${skill.name} <span>Nv. ${skill.level}</span></b>
               <div class="skill-xp-track"><div style="width:${percent}%"></div></div>
-              <small>${i === 2 ? "XP disponível quando a cozinha for implementada" : skill.level >= 10 ? "Nível máximo" : `${skill.xp} / ${skill.nextXp} XP`}</small>
-            </div>`;
+              <small>${i === 2 ? "Cozinha em desenvolvimento" : skill.level >= 10 ? "Nível máximo" : `${skill.xp} / ${skill.nextXp} XP`}</small>
+            </button>`;
           }).join("")}
         </div>
-        <div class="skill-note">Ganhe XP colhendo plantações e pescando. Os pontos podem ser gastos em qualquer trilha habilitada.</div>
-        <div class="skill-node-grid">
-          ${state.skillNodes.map((node) => {
-            const skill = state.skills[node.skill];
-            const prereq = node.prerequisite < 0 || state.skillNodes[node.prerequisite].unlocked;
-            const eligible = !node.unlocked && state.skillPoints > 0 && skill.level >= node.level && prereq;
-            const reason = node.unlocked ? "Desbloqueada" : skill.level < node.level ? `Requer ${skill.name} nível ${node.level}` : !prereq ? `Requer ${state.skillNodes[node.prerequisite].name}` : state.skillPoints === 0 ? "Falta 1 ponto" : "Custa 1 ponto";
-            return `<div class="skill-node ${node.unlocked ? "unlocked" : ""}">
-              <div class="skill-node-title">${icons[node.skill]} ${node.name}</div>
-              <div class="shop-meta">${node.description}</div>
-              <button class="buy-btn skill-unlock" data-id="${node.id}" ${eligible ? "" : "disabled"}>${reason}</button>
-            </div>`;
-          }).join("")}
+        <div class="skill-tree-toolbar"><span>⟵ Arraste a árvore para explorar as habilidades ⟶</span><div><button class="skill-tree-arrow" data-direction="-1" aria-label="Ver habilidades anteriores">◀</button><button class="skill-tree-arrow" data-direction="1" aria-label="Ver próximas habilidades">▶</button></div></div>
+        <div class="skill-tree-viewport" id="skill-tree-viewport" tabindex="0" role="region" aria-label="Árvore de ${state.skills[skillTab].name}, arraste ou use as setas para navegar">
+          <div class="skill-tree-canvas">
+            <div class="skill-stage" style="left:45px">I · Fundamentos</div><div class="skill-stage" style="left:450px">II · Especialização</div><div class="skill-stage" style="left:855px">III · Mestria</div>
+            <svg class="skill-tree-links" viewBox="0 0 1200 520" aria-hidden="true">${connections}</svg>
+            ${nodes}
+            ${skillTab === 2 ? `<div class="skill-future-note">Novas receitas e caminhos serão revelados quando a cozinha chegar.</div>` : ""}
+          </div>
         </div>
-        <h3 class="skill-section-title">🔨 Criação</h3>
-        <div class="skill-note">Fabrique, equipe o item na mochila e clique em grama livre da fazenda. Irrigadores regam após a virada do dia; a picareta recolhe estruturas.</div>
-        <div class="skill-node-grid">
-          ${state.recipes.map((recipe) => {
-            const unlocked = state.skillNodes[recipe.node].unlocked;
-            const affordable = recipe.costs.every((cost) => cost.have >= cost.qty);
-            return `<div class="skill-node ${unlocked ? "unlocked" : ""}">
-              <div class="skill-node-title"><img class="skill-item-icon" src="${getItemIconUrl(recipe.item)}" alt="" /> ${recipe.name}</div>
-              <div class="shop-meta">${recipe.costs.map((cost) => `${cost.name}: ${cost.have}/${cost.qty}`).join(" · ")}</div>
-              <button class="buy-btn skill-craft" data-id="${recipe.id}" ${unlocked && affordable ? "" : "disabled"}>${unlocked ? affordable ? "Fabricar" : "Materiais insuficientes" : "Requer habilidade"}</button>
-            </div>`;
-          }).join("")}
-        </div>
+        ${skillTab === 0 ? `<section class="skill-workshop"><h3>🔨 Oficina da Fazenda</h3><p>Fabrique, equipe na mochila e coloque na grama. Use a picareta para recolher.</p><div class="skill-recipe-grid">${recipes}</div></section>` : ""}
       </div>`;
     box.querySelector("#m-close").onclick = closeAllModals;
+    box.querySelectorAll(".skill-track-tab").forEach((button) => {
+      button.onclick = () => {
+        skillTab = Number(button.dataset.skill);
+        lastModalSignature = "";
+        syncModals();
+      };
+    });
+    const viewport = box.querySelector("#skill-tree-viewport");
+    const currentSkillTab = skillTab;
+    viewport.scrollLeft = skillTreeScroll[currentSkillTab];
+    viewport.addEventListener("scroll", () => { skillTreeScroll[currentSkillTab] = viewport.scrollLeft; });
+    let drag = null;
+    let suppressClick = false;
+    viewport.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "mouse" || event.button !== 0) return;
+      drag = { pointerId: event.pointerId, x: event.clientX, scroll: viewport.scrollLeft, moved: false };
+    });
+    viewport.addEventListener("pointermove", (event) => {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const distance = event.clientX - drag.x;
+      if (!drag.moved && Math.abs(distance) < 6) return;
+      if (!drag.moved) viewport.setPointerCapture(event.pointerId);
+      drag.moved = true;
+      viewport.classList.add("dragging");
+      viewport.scrollLeft = drag.scroll - distance;
+      event.preventDefault();
+    });
+    const endDrag = () => {
+      if (drag?.moved) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+      }
+      drag = null;
+      viewport.classList.remove("dragging");
+    };
+    viewport.addEventListener("pointerup", endDrag);
+    viewport.addEventListener("pointercancel", endDrag);
+    viewport.addEventListener("click", (event) => {
+      if (!suppressClick) return;
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClick = false;
+    }, true);
+    box.querySelectorAll(".skill-tree-arrow").forEach((button) => {
+      button.onclick = () => viewport.scrollBy({ left: Number(button.dataset.direction) * 380, behavior: "smooth" });
+    });
     box.querySelectorAll(".skill-unlock").forEach((button) => {
       button.onclick = () => {
         wasm.unlock_skill(Number(button.dataset.id));

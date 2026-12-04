@@ -515,48 +515,114 @@ html, body {
   gap: 12px;
 }
 
+.skill-modal { width: min(1000px, 96vw); max-height: 90vh; border-color: #3a2930; }
+.skill-modal-body { background: #282731; color: #efe2c2; gap: 10px; }
+.skill-topline { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: #bfb2a7; font-size: 12px; }
 .skill-points-banner {
-  background: #70502c;
-  color: #fff1c9;
-  border-radius: 6px;
-  padding: 9px 12px;
+  background: #74522c;
+  color: #ffe6a1;
+  border: 2px solid #b99151;
+  border-radius: 5px;
+  padding: 6px 12px;
   font-weight: 900;
-  text-align: center;
+  font-size: 14px;
 }
-
-.skill-tracks, .skill-node-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 9px;
+.skill-tracks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.skill-track {
+  background: #35333a;
+  color: #cabfb0;
+  border: 2px solid #615b58;
+  border-radius: 5px;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
 }
-
-.skill-track, .skill-node {
-  background: #eddbbd;
-  border: 2px solid #b99163;
-  border-radius: 7px;
-  padding: 9px;
-}
-
-.skill-track small { color: #664631; }
+.skill-track:hover, .skill-track:focus-visible { border-color: #d9b16a; }
+.skill-track.active { background: #504032; border-color: #e3b974; color: #fff1d0; box-shadow: inset 0 0 0 2px #73533a; }
+.skill-track b { display: flex; justify-content: space-between; gap: 5px; font-size: 13px; }
+.skill-track b span { white-space: nowrap; }
+.skill-track small { color: #c6b6a5; }
 .skill-xp-track {
-  height: 11px;
-  margin: 7px 0 3px;
-  border-radius: 8px;
-  border: 1px solid #725131;
-  background: #9e8665;
+  height: 9px;
+  margin: 6px 0 2px;
+  border: 1px solid #17161c;
+  background: #181b21;
   overflow: hidden;
 }
 .skill-xp-track > div {
   height: 100%;
-  background: #73b94d;
+  background: #a8c96b;
 }
-.skill-note { font-size: 12px; color: #664631; }
-.skill-node { display: flex; flex-direction: column; gap: 7px; }
-.skill-node.unlocked { border-color: #65a64e; background: #e6efd0; }
+.skill-tree-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: #d8c5a6; font-size: 12px; font-weight: 800; }
+.skill-tree-toolbar > div { display: flex; gap: 4px; }
+.skill-tree-arrow { background: #4d4850; color: #f3e5ce; border: 1px solid #9d8871; border-radius: 3px; cursor: pointer; padding: 3px 10px; }
+.skill-tree-arrow:hover { background: #735638; }
+.skill-tree-viewport {
+  width: 100%;
+  height: 510px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: repeating-linear-gradient(0deg, transparent 0 31px, #262b35 31px 32px), repeating-linear-gradient(90deg, transparent 0 31px, #262b35 31px 32px), #1b202a;
+  border: 3px solid #756552;
+  box-shadow: inset 0 0 0 3px #12161d, inset 0 0 30px #11161b;
+  border-radius: 5px;
+  cursor: grab;
+  touch-action: pan-x;
+  scrollbar-color: #9d7748 #25252c;
+}
+.skill-tree-viewport:focus-visible { outline: 2px solid #f4cd82; outline-offset: 2px; }
+.skill-tree-viewport.dragging { cursor: grabbing; user-select: none; }
+.skill-tree-canvas { width: 1200px; height: 500px; position: relative; }
+.skill-stage { position: absolute; top: 16px; color: #bb9f79; font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.skill-tree-links { position: absolute; inset: 0; width: 1200px; height: 500px; overflow: visible; pointer-events: none; }
+.skill-link { fill: none; stroke-width: 5; stroke-linecap: square; }
+.skill-link.locked { stroke: #575d66; stroke-dasharray: 8 7; }
+.skill-link.available { stroke: #d9a95e; }
+.skill-link.unlocked { stroke: #a6d080; }
+.skill-tech-node {
+  position: absolute;
+  width: 268px;
+  height: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 3px solid;
+  border-radius: 5px;
+  box-shadow: 4px 5px 0 #11151d, inset 0 0 0 2px rgba(255,255,255,.07);
+}
+.skill-tech-node.locked { background: #363b43; border-color: #676c72; color: #b5b9bd; }
+.skill-tech-node.available { background: #5b462e; border-color: #e0b561; color: #fff1d0; box-shadow: 4px 5px 0 #11151d, 0 0 15px rgba(224,181,97,.23); }
+.skill-tech-node.unlocked { background: #304b3c; border-color: #97c77c; color: #eff9d9; }
+.skill-tech-head { display: flex; gap: 9px; align-items: center; min-height: 43px; }
+.skill-tech-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; background: #222834; border: 2px solid currentColor; border-radius: 4px; font-size: 23px; }
+.skill-tech-node.locked .skill-tech-icon { filter: grayscale(1); opacity: .6; }
+.skill-tech-level { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+.skill-tech-title { font-size: 14px; font-weight: 900; line-height: 1.15; }
+.skill-tech-description { font-size: 11px; line-height: 1.25; flex: 1; }
+.skill-tech-action { border: 1px solid #f8da8e; background: #b9873d; color: #211b18; font-weight: 900; padding: 5px; border-radius: 3px; cursor: pointer; }
+.skill-tech-action:hover:not(:disabled) { background: #e8b659; }
+.skill-tech-action:disabled { cursor: default; }
+.skill-tech-node.locked .skill-tech-action { background: #545b64; border-color: #777d81; color: #c4c7c8; }
+.skill-tech-node.unlocked .skill-tech-action { background: #537b56; border-color: #a6d080; color: #f1f8df; }
+.skill-future-note { position: absolute; top: 380px; left: 45px; color: #aeb5bd; font-size: 13px; }
+.skill-workshop { background: #383139; border: 2px solid #766356; border-radius: 4px; padding: 10px; }
+.skill-workshop h3 { margin: 0 0 4px; font-size: 15px; color: #f2dba9; }
+.skill-workshop p { margin: 0 0 9px; font-size: 12px; color: #d8c8b1; }
+.skill-recipe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.skill-recipe { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 2px solid #baa073; border-radius: 4px; background: #e5d4b2; color: #332617; }
+.skill-recipe.locked { opacity: .65; filter: grayscale(.7); }
+.skill-recipe .buy-btn { margin-top: auto; }
 .skill-node-title { font-size: 14px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
-.skill-node .buy-btn { margin-top: auto; }
 .skill-item-icon { width: 28px; height: 28px; image-rendering: pixelated; }
-.skill-section-title { margin: 4px 0 0; font-size: 17px; }
+@media (max-width: 650px) {
+  .skill-tracks { grid-template-columns: 1fr; }
+  .skill-track { padding: 5px 8px; }
+  .skill-track .skill-xp-track { margin: 3px 0; }
+  .skill-recipe-grid { grid-template-columns: 1fr; }
+  .skill-tree-viewport { height: 490px; }
+}
 
 .vendor-banner, .dialogue-layout {
   display: flex;

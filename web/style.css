@@ -510,6 +510,36 @@ html, body {
 }
 
 .skill-modal { width: min(1000px, 96vw); max-height: 90vh; border-color: #3a2930; }
+.atlas-modal { width: min(1120px, 97vw); max-height: 94vh; border-color: #6c4a30; }
+.atlas-body { gap: 10px; background: #efe0bd; }
+.atlas-topline { display: flex; justify-content: space-between; gap: 12px; color: #755639; font: 900 11px/1.3 "Courier New", monospace; letter-spacing: .09em; }
+.atlas-scroll { max-width: 100%; overflow-x: auto; overflow-y: hidden; border: 5px solid #765537; box-shadow: inset 0 0 0 2px #ead7ac, 0 4px 0 #493527; background: #d7c194; }
+.atlas-stage { position: relative; width: 100%; min-width: 700px; line-height: 0; }
+#atlas-canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.atlas-player { position: absolute; z-index: 2; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); filter: drop-shadow(0 2px 1px #263535); pointer-events: none; animation: atlas-bob 1.2s steps(3, end) infinite; }
+.atlas-player canvas { width: 24px; height: 32px; image-rendering: pixelated; }
+.atlas-player span { padding: 2px 4px; border: 1px solid #6d452b; background: #fff0b3; color: #533927; font: 900 9px/1 "Courier New", monospace; letter-spacing: .03em; }
+.atlas-current { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 3px solid #61452e; background: #354f49; color: #fff2cb; box-shadow: inset 0 2px #688268; }
+.atlas-current-pin { font-size: 25px; color: #ffd875; text-shadow: 2px 2px #23312c; }
+.atlas-current div { display: grid; gap: 2px; }
+.atlas-current small { color: #c9dfbc; font: 900 10px "Courier New", monospace; letter-spacing: .1em; }
+.atlas-current strong { font: 900 16px "Courier New", monospace; }
+.atlas-floor { margin-left: auto; padding: 4px 7px; border: 2px solid #dbbd78; color: #ffdfa0; font: 900 11px "Courier New", monospace; }
+.atlas-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.atlas-place { display: grid; gap: 4px; padding: 9px; border: 2px solid #ae8b5e; background: #fff5df; color: #65472e; font-size: 11px; }
+.atlas-place.current { border-color: #507862; background: #e5efd9; box-shadow: inset 0 0 0 2px #b9d5a7; }
+.atlas-place b { font: 900 12px "Courier New", monospace; }
+.atlas-place small { color: #836543; font-weight: 800; }
+.atlas-footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: #765a3e; font-size: 11px; font-weight: 700; }
+.atlas-footer .buy-btn { flex: none; }
+@keyframes atlas-bob { 50% { transform: translate(-50%, calc(-100% - 3px)); } }
+@media (max-width: 660px) {
+  .atlas-body { padding: 9px; }
+  .atlas-places { grid-template-columns: 1fr; }
+  .atlas-footer { align-items: flex-start; flex-direction: column; }
+  .atlas-topline span:last-child { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .atlas-player { animation: none; } }
 .skill-modal-body { background: #282731; color: #efe2c2; gap: 10px; }
 .skill-topline { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: #bfb2a7; font-size: 12px; }
 .skill-points-banner {

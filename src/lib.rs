@@ -512,7 +512,7 @@ pub extern "C" fn build_ui_json() -> *const u8 {
 
     let _ = write!(
         s,
-        "{{\"day\":{},\"season\":\"{}\",\"seasonIdx\":{},\"year\":{},\"weather\":\"{}\",\"weatherIdx\":{},\"hour\":{},\"min\":{},\"map\":\"{}\",\"mapIdx\":{},\"gold\":{},\"pendingGold\":{},\"energy\":{},\"maxEnergy\":{},\"water\":{},\"maxWater\":{},\"selected\":{},\"trough\":{},\"activeShop\":{},\"dialogueNpc\":{},",
+        "{{\"day\":{},\"season\":\"{}\",\"seasonIdx\":{},\"year\":{},\"weather\":\"{}\",\"weatherIdx\":{},\"hour\":{},\"min\":{},\"map\":\"{}\",\"mapIdx\":{},\"px\":{},\"py\":{},\"gold\":{},\"pendingGold\":{},\"energy\":{},\"maxEnergy\":{},\"water\":{},\"maxWater\":{},\"selected\":{},\"trough\":{},\"activeShop\":{},\"dialogueNpc\":{},",
         g.day,
         g.season.name(),
         g.season as u8,
@@ -523,6 +523,8 @@ pub extern "C" fn build_ui_json() -> *const u8 {
         disp_m,
         g.map.name(),
         g.map as u8,
+        g.px as i32,
+        g.py as i32,
         g.gold,
         g.pending_shipping_gold,
         g.energy,

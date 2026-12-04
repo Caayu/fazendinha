@@ -415,6 +415,28 @@ pub fn draw_tile(
 
     // Tile overlay props
     match tile {
+        52 => {
+            // Weathered rock face around the mine mouth.
+            cv.rect(sx, sy, 16, 16, hex(0x444B52));
+            cv.rect(sx + 1, sy + 1, 14, 14, hex(0x636B6D));
+            cv.rect(sx + 2, sy + 2, 11, 3, hex(0x7F8580));
+            cv.rect(sx + 4, sy + 6, 10, 2, hex(0x343D46));
+            cv.rect(sx + 1, sy + 10, 9, 2, hex(0x3B444B));
+            cv.rect(sx + 11, sy + 12, 4, 2, hex(0x91948A));
+            cv.pset(sx + 3 + ((h & 7) as i32), sy + 9, hex(0xA2A497));
+            if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, hex(0x303942)); }
+            if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, hex(0x9A9B8F)); }
+        }
+        53 => {
+            // A small pickaxe sign marks the trail before the bridge ends.
+            cv.rect(sx + 7, sy + 7, 2, 9, hex(0x513729));
+            cv.rect(sx + 2, sy + 2, 12, 8, hex(0x4D3223));
+            cv.rect(sx + 3, sy + 3, 10, 6, hex(0xB9844D));
+            cv.rect(sx + 4, sy + 4, 8, 1, hex(0xD7B077));
+            cv.rect(sx + 7, sy + 5, 1, 3, hex(0x594539));
+            cv.rect(sx + 5, sy + 5, 5, 1, hex(0xD3D8C8));
+            cv.pset(sx + 5, sy + 6, hex(0xE7E7CE));
+        }
         40 => {
             // Town cave entrance: dark arch framed by weathered stone.
             cv.rect(sx, sy, 16, 16, hex(0x736B62));
@@ -709,6 +731,35 @@ pub fn draw_tile(
         }
         _ => {}
     }
+}
+
+pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
+    let shadow = hex(0x303942);
+    let stone = hex(0x626A6C);
+    let light = hex(0x9A9D94);
+    let moss = hex(0x465D4A);
+    // Broad, uneven stone face with a two-tile-wide dark cave mouth.
+    cv.rect(sx + 5, sy + 4, 71, 44, shadow);
+    cv.rect(sx + 2, sy + 12, 77, 34, stone);
+    cv.rect(sx + 8, sy + 5, 61, 12, light);
+    cv.rect(sx + 17, sy + 1, 43, 8, stone);
+    cv.rect(sx + 48, sy + 46, 32, 34, stone);
+    cv.rect(sx + 16, sy + 45, 32, 35, shadow);
+    cv.rect(sx + 20, sy + 50, 26, 30, hex(0x121C29));
+    cv.rect(sx + 24, sy + 54, 18, 26, hex(0x0A121F));
+    cv.rect(sx + 13, sy + 40, 38, 6, light);
+    cv.rect(sx + 12, sy + 45, 5, 35, hex(0x808883));
+    cv.rect(sx + 47, sy + 45, 5, 35, hex(0x424D53));
+    // Rock strata, chipped edges and a little moss keep the facade legible.
+    for (x, y, w) in [(9, 22, 18), (34, 16, 21), (58, 27, 14), (6, 36, 12), (54, 55, 19)] {
+        cv.rect(sx + x, sy + y, w, 3, hex(0x414B51));
+        cv.rect(sx + x + 2, sy + y - 2, w - 5, 1, light);
+    }
+    cv.rect(sx + 4, sy + 44, 9, 3, moss);
+    cv.rect(sx + 54, sy + 45, 13, 3, moss);
+    cv.rect(sx + 69, sy + 63, 6, 2, moss);
+    cv.pset(sx + 30, sy + 64, hex(0x446374));
+    cv.pset(sx + 31, sy + 65, hex(0x66838A));
 }
 
 pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile: u8, floor: u16, damage: u8, tick: u32) {

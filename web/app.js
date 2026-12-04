@@ -36,7 +36,7 @@
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];
-  const WASM_URL = "fazendinha.wasm?v=mina-20261204";
+  const WASM_URL = "fazendinha.wasm?v=montanha-20261204";
 
   let wasm = null;
   let saveStore = null;
@@ -1186,19 +1186,19 @@
   }
 
   function renderMineModal(box) {
-    const canTravel = state.mapIdx === 1 || state.mapIdx === 9;
+    const canTravel = state.mapIdx === 10 || state.mapIdx === 9;
     const checkpoints = [1];
     for (let floor = 5; floor <= state.mineDeepest; floor += 5) checkpoints.push(floor);
     box.innerHTML = `
       <div class="modal-header"><h2>⛏️ Mina do Vale · 100 andares</h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
       <div class="modal-body mine-modal-body">
-        <div class="mine-summary"><b>Profundidade alcançada: ${state.mineDeepest}/100</b><span>${state.mapIdx === 9 ? `Andar atual: ${state.mineFloor} · ${state.mineBiome}` : "Entrada após a ponte, no extremo leste da Vila Mineral"}</span></div>
+        <div class="mine-summary"><b>Profundidade alcançada: ${state.mineDeepest}/100</b><span>${state.mapIdx === 9 ? `Andar atual: ${state.mineFloor} · ${state.mineBiome}` : "Atravesse a vila até a Montanha da Mina e siga a trilha até a caverna"}</span></div>
         <div class="mine-guide"><div><b>1 · Minere</b><span>Equipe a picareta e use Espaço ou clique nas rochas. Minérios, gemas e cristais ficam mais valiosos nas profundezas.</span></div><div><b>2 · Revele a escada</b><span>Quebre ${state.mineNeeded} rochas no andar. A escada fica no sudeste. Cogumelos recuperam energia.</span></div><div><b>3 · Conquiste marcos</b><span>A cada 5 andares, um ponto do elevador. A cada 10, um baú único com recursos, ouro e energia.</span></div></div>
         <h3>🪜 Elevador descoberto</h3>
-        <p class="mine-note">Use o elevador na Vila ou dentro da mina. Os andares explorados permanecem disponíveis neste save.</p>
+        <p class="mine-note">Use o elevador na montanha ou dentro da mina. Os andares explorados permanecem disponíveis neste save.</p>
         <div class="mine-checkpoints">${checkpoints.map((floor) => `<button class="mine-floor-btn" data-floor="${floor}" ${canTravel ? "" : "disabled"}>${floor === 1 ? "Entrada · 1" : `Andar ${floor}`}</button>`).join("")}</div>
-        ${state.mapIdx === 9 ? `<button class="buy-btn mine-exit-btn" id="mine-exit">⬆ Voltar à Vila Mineral</button>` : ""}
-        ${!canTravel ? `<p class="mine-note">Vá até a Vila Mineral para usar o elevador.</p>` : ""}
+        ${state.mapIdx === 9 ? `<button class="buy-btn mine-exit-btn" id="mine-exit">⬆ Voltar à Montanha da Mina</button>` : ""}
+        ${!canTravel ? `<p class="mine-note">Vá até a Montanha da Mina para usar o elevador.</p>` : ""}
       </div>`;
     box.querySelector("#m-close").onclick = closeAllModals;
     box.querySelectorAll(".mine-floor-btn").forEach((button) => {
@@ -1293,8 +1293,12 @@
               • <b>Nordeste — Ferraria Saibara:</b> Melhora suas 5 Ferramentas.<br/>
               • <b>Sudeste — Pousada & Taverna (Doug):</b> Comidas e ponto de encontro à noite!<br/>
               • <b>Centro & Leste:</b> Praça da Rosa com Fonte e Ponte do Rio.<br/>
-              • <b>Extremo leste, após a ponte:</b> Entrada da Mina do Vale, com 100 andares.
+              • <b>Extremo leste, após a ponte:</b> Saída para a Montanha da Mina.
             </div>
+          </div>
+          <div class="shop-card" style="grid-column: 1 / -1;">
+            <div class="shop-title">⛰️ Montanha da Mina (além da vila)</div>
+            <div class="shop-meta">Siga a trilha de terra para nordeste até a grande caverna na encosta. Entre pela abertura escura para alcançar o andar 1 da mina. O elevador fica disponível neste mapa.</div>
           </div>
         </div>
         <div class="shop-card">
@@ -1304,7 +1308,7 @@
             • <b>Clique Esquerdo ou Espaço:</b> Usar ferramenta / Plantar / Ordenhar / Tosquiar / Comer / Entregar Presente<br/>
             • <b>Clique Direito ou Tecla E:</b> Conversar / Abrir Loja / Colher Planta ou Ovo / Carinho nos Animais / Dormir<br/>
             • <b>I:</b> Mochila &nbsp;|&nbsp; <b>H:</b> Habilidades &nbsp;|&nbsp; <b>G:</b> Mina & Elevador &nbsp;|&nbsp; <b>R:</b> Romances &nbsp;|&nbsp; <b>M:</b> Mapa<br/>
-            • <b>Mineração:</b> Entre na caverna após a ponte. Equipe a picareta, quebre rochas e descubra a escada no sudeste.<br/>
+            • <b>Mineração:</b> Atravesse a vila, siga a trilha da montanha e entre na caverna. Equipe a picareta e descubra a escada no sudeste.<br/>
             • <b>Estruturas:</b> Fabrique no menu H, equipe na mochila e clique na grama. Use a Picareta para recolher.
           </div>
         </div>

@@ -8,6 +8,8 @@ pub const FARM_W: usize = 44;
 pub const FARM_H: usize = 32;
 pub const TOWN_W: usize = 48;
 pub const TOWN_H: usize = 34;
+pub const MOUNTAIN_W: usize = 32;
+pub const MOUNTAIN_H: usize = 26;
 pub const INDOOR_W: usize = 16;
 pub const INDOOR_H: usize = 12;
 
@@ -78,6 +80,7 @@ pub struct Game {
     pub farm_tiles: [u8; FARM_W * FARM_H],
     pub farm_plots: [FarmPlot; FARM_W * FARM_H],
     pub town_tiles: [u8; TOWN_W * TOWN_H],
+    pub mountain_tiles: [u8; MOUNTAIN_W * MOUNTAIN_H],
     pub indoor_tiles: [[u8; INDOOR_W * INDOOR_H]; 7], // Farmhouse, General, Ranch, Blacksmith, Tavern, Barn, Coop
     pub mine_tiles: [u8; MINE_W * MINE_H],
     pub mine_damage: [u8; MINE_W * MINE_H],
@@ -234,6 +237,37 @@ mod collision_tests {
         }
         assert!(game.npcs[NPC_ANN].y < 25.0 * 16.0, "Ann should leave the shop avenue");
     }
+
+    #[test]
+    fn east_road_and_bridge_reach_the_mountain_on_foot() {
+        let mut game = Game::new();
+        for x in 8..FARM_W {
+            assert!(!game.is_solid(MapId::Farm, x as i32, 15), "farm road blocked at {x}");
+        }
+        for x in 1..TOWN_W {
+            assert!(!game.is_solid(MapId::Town, x as i32, 15), "town road blocked at {x}");
+        }
+
+        game.map = MapId::Town;
+        game.px = 41.5 * 16.0;
+        game.py = 16.5 * 16.0;
+        for _ in 0..48 {
+            game.try_move_player(2.0, 0.0);
+            game.check_warps();
+            if game.map == MapId::Mountain { break; }
+        }
+        assert_eq!(game.map, MapId::Mountain, "the town road should lead to the mountain");
+        assert_eq!(game.get_tile(MapId::Mountain, 28, 12), 40);
+        game.px = 27.5 * 16.0;
+        game.py = 12.5 * 16.0;
+        for _ in 0..8 {
+            game.try_move_player(2.0, 0.0);
+            game.check_warps();
+            if game.map == MapId::Mine { break; }
+        }
+        assert_eq!(game.map, MapId::Mine, "walking into the cave should enter the mine");
+        assert_eq!(game.mine_floor, 1);
+    }
 }
 
 #[cfg(test)]
@@ -297,6 +331,7 @@ impl Game {
             farm_tiles: [0; FARM_W * FARM_H],
             farm_plots: [FarmPlot::default(); FARM_W * FARM_H],
             town_tiles: [0; TOWN_W * TOWN_H],
+            mountain_tiles: [0; MOUNTAIN_W * MOUNTAIN_H],
             indoor_tiles: [[0; INDOOR_W * INDOOR_H]; 7],
             mine_tiles: [41; MINE_W * MINE_H],
             mine_damage: [0; MINE_W * MINE_H],
@@ -562,7 +597,9 @@ impl Game {
             if !(14..=17).contains(&y) {
                 self.town_tiles[y * TOWN_W] = 15;
             }
-            self.town_tiles[y * TOWN_W + (TOWN_W - 1)] = 15;
+            if !(14..=17).contains(&y) {
+                self.town_tiles[y * TOWN_W + (TOWN_W - 1)] = 15;
+            }
         }
 
         // West Road from Farm -> Rose Square -> East Bridge -> Scenic Garden
@@ -654,7 +691,60 @@ impl Game {
         for (x, y) in [(19, 13), (30, 13), (19, 20), (30, 20)] {
             self.town_tiles[y * TOWN_W + x] = 30; // Raised plaza planters
         }
-        self.town_tiles[16 * TOWN_W + 44] = 40; // Cave entrance beyond the east bridge
+        // Cobblestones continue past the bridge to the mountain trail.
+        for y in 14..=17 {
+            for x in 43..TOWN_W {
+                self.town_tiles[y * TOWN_W + x] = 2;
+            }
+        }
+        self.town_tiles[13 * TOWN_W + 44] = 53; // Trail sign
+
+        // 3. Mountain trail: a separate outdoor map ending in a rocky cave.
+        self.mountain_tiles.fill(0);
+        for x in 0..MOUNTAIN_W {
+            self.mountain_tiles[x] = 15;
+            self.mountain_tiles[(MOUNTAIN_H - 1) * MOUNTAIN_W + x] = 15;
+        }
+        for y in 0..MOUNTAIN_H {
+            if !(14..=17).contains(&y) { self.mountain_tiles[y * MOUNTAIN_W] = 15; }
+            self.mountain_tiles[y * MOUNTAIN_W + MOUNTAIN_W - 1] = 52;
+        }
+        for x in 0..=11 {
+            for y in 14..=16 { self.mountain_tiles[y * MOUNTAIN_W + x] = 1; }
+        }
+        for x in 10..=21 {
+            for y in 12..=15 { self.mountain_tiles[y * MOUNTAIN_W + x] = 1; }
+        }
+        for x in 20..=27 {
+            for y in 11..=13 { self.mountain_tiles[y * MOUNTAIN_W + x] = 1; }
+        }
+        for y in 6..=20 {
+            for x in 27..MOUNTAIN_W { self.mountain_tiles[y * MOUNTAIN_W + x] = 52; }
+        }
+        for y in 8..=14 {
+            for x in 25..=26 {
+                if self.mountain_tiles[y * MOUNTAIN_W + x] == 0 {
+                    self.mountain_tiles[y * MOUNTAIN_W + x] = 52;
+                }
+            }
+        }
+        for y in 11..=13 { self.mountain_tiles[y * MOUNTAIN_W + 27] = 1; }
+        for y in 12..=13 {
+            for x in 28..=29 { self.mountain_tiles[y * MOUNTAIN_W + x] = 40; }
+        }
+        self.mountain_tiles[13 * MOUNTAIN_W + 22] = 53;
+        // Mountain pines, flower patches, boulders and a spring frame the path.
+        for (x, y) in [(3, 5), (6, 7), (9, 5), (14, 6), (18, 8), (22, 5),
+            (4, 19), (8, 21), (13, 20), (18, 22), (22, 18), (24, 21)] {
+            self.mountain_tiles[y * MOUNTAIN_W + x] = 15;
+        }
+        for y in 18..=21 {
+            for x in 2..=5 { self.mountain_tiles[y * MOUNTAIN_W + x] = 3; }
+        }
+        for (x, y, tile) in [(5, 12, 9), (7, 11, 9), (15, 17, 9), (20, 17, 9),
+            (11, 8, 19), (17, 19, 19), (23, 9, 19), (12, 18, 28), (21, 8, 28)] {
+            self.mountain_tiles[y * MOUNTAIN_W + x] = tile;
+        }
 
         // 3. Build all 7 Interiors (16 x 12)
         for m in 0..7 {
@@ -873,6 +963,7 @@ impl Game {
         match map {
             MapId::Farm => (FARM_W, FARM_H),
             MapId::Town => (TOWN_W, TOWN_H),
+            MapId::Mountain => (MOUNTAIN_W, MOUNTAIN_H),
             MapId::Mine => (MINE_W, MINE_H),
             _ => (INDOOR_W, INDOOR_H),
         }
@@ -887,6 +978,7 @@ impl Game {
         match map {
             MapId::Farm => self.farm_tiles[idx],
             MapId::Town => self.town_tiles[idx],
+            MapId::Mountain => self.mountain_tiles[idx],
             MapId::Farmhouse => self.indoor_tiles[0][idx],
             MapId::GeneralStore => self.indoor_tiles[1][idx],
             MapId::RanchShop => self.indoor_tiles[2][idx],
@@ -941,10 +1033,13 @@ impl Game {
             if map == MapId::Town && tx < 0 && (14..=17).contains(&ty) {
                 return false;
             }
+            if map == MapId::Mountain && tx < 0 && (14..=17).contains(&ty) {
+                return false;
+            }
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 42..=46 | 49) {
+        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 42..=46 | 49 | 52 | 53) {
             return true;
         }
         if map == MapId::Farm {
@@ -986,7 +1081,7 @@ impl Game {
             NPC_KAREN => &[(21.5, 16.2), (17.5, 16.2), (10.5, 15.5), (10.5, 10.2), (10.5, 15.5), (21.5, 19.5)],
             NPC_ANN => &[(27.5, 26.5), (24.5, 26.5), (24.5, 20.0), (26.5, 18.5), (20.5, 18.5), (24.5, 20.0)],
             NPC_POPURI => &[(14.5, 26.5), (10.5, 26.5), (10.5, 19.5), (17.5, 19.5), (18.5, 13.0), (10.5, 19.5)],
-            NPC_CLIFF => &[(42.5, 15.8), (38.5, 15.8), (32.0, 15.8), (27.5, 13.5), (32.0, 15.8), (38.5, 15.8)],
+            NPC_CLIFF => &[(42.5, 14.5), (38.5, 14.5), (32.0, 14.5), (27.5, 13.5), (32.0, 14.5), (38.5, 14.5)],
             _ => &[(31.5, 10.2), (30.5, 14.8), (25.0, 14.2), (19.5, 14.2), (25.0, 14.2), (30.5, 14.8)],
         }
     }
@@ -1482,8 +1577,12 @@ impl Game {
                 }
             }
             MapId::Town => {
-                if tx == 44 && ty == 16 {
-                    self.enter_mine_floor(1);
+                if tx >= TOWN_W as i32 - 1 && (14..=17).contains(&ty) {
+                    self.map = MapId::Mountain;
+                    self.px = 1.6 * 16.0;
+                    self.py = 15.5 * 16.0;
+                    self.push_sfx(SFX_DOOR);
+                    self.show_toast("Trilha da Montanha · siga o caminho até a caverna!");
                     return;
                 }
                 if tx <= 0 && (14..=17).contains(&ty) {
@@ -1514,6 +1613,20 @@ impl Game {
                         self.push_sfx(SFX_DOOR);
                         self.show_toast(d.name());
                     }
+                }
+            }
+            MapId::Mountain => {
+                if (28..=29).contains(&tx) && (12..=13).contains(&ty) {
+                    self.enter_mine_floor(1);
+                    return;
+                }
+                if tx <= 0 && (14..=17).contains(&ty) {
+                    self.map = MapId::Town;
+                    self.px = (TOWN_W as f32 - 2.0) * 16.0;
+                    self.py = 15.5 * 16.0;
+                    self.pdir = 2;
+                    self.push_sfx(SFX_DOOR);
+                    self.show_toast("De volta à Vila Mineral");
                 }
             }
             MapId::Mine => {
@@ -1571,8 +1684,8 @@ impl Game {
             };
             return;
         }
-        if self.map == MapId::Town && self.get_tile(self.map, fx, fy) == 40 {
-            self.context_hint.push_str("Entrada da Mina · caminhe até a caverna a leste da ponte");
+        if self.map == MapId::Mountain && self.get_tile(self.map, fx, fy) == 40 {
+            self.context_hint.push_str("Entrada da Mina · caminhe pela abertura da caverna");
             return;
         }
         // Check nearby NPC
@@ -2856,6 +2969,11 @@ impl Game {
                     }
                 }
             }
+        }
+
+        if map == MapId::Mountain {
+            let mut cv = Canvas { buf: &mut self.fb, w: SCREEN_W as i32, h: SCREEN_H as i32 };
+            draw_mountain_cave(&mut cv, 27 * 16 - cam_x, 9 * 16 - cam_y);
         }
 
         // Front-tile & hover-tile target cursor on Farm and in the Mine.

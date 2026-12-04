@@ -14,7 +14,7 @@ Jogo de fazenda em pixel art, feito em Rust e WebAssembly. Plante, colha, pesque
 
 ## Mina do Vale
 
-A entrada fica no extremo leste da Vila Mineral, depois da ponte. A mina tem 100 andares com quatro regiões visuais. Equipe a picareta e quebre rochas para ganhar recursos e XP de Mineração. Ao quebrar rochas suficientes, a escada do sudeste se abre. A cada cinco andares, um checkpoint de elevador fica disponível; a cada dez, há um baú de recompensa única. Use cogumelos luminosos para recuperar energia.
+Atravesse a Vila Mineral pela ponte e continue a leste para chegar ao terceiro mapa, a Montanha da Mina. Siga a trilha de terra até a grande caverna na encosta e entre pela abertura escura. A mina tem 100 andares com quatro regiões visuais. Equipe a picareta e quebre rochas para ganhar recursos e XP de Mineração. Ao quebrar rochas suficientes, a escada do sudeste se abre. A cada cinco andares, um checkpoint de elevador fica disponível; a cada dez, há um baú de recompensa única. Use cogumelos luminosos para recuperar energia.
 
 ## Saves locais
 

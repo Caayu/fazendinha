@@ -850,12 +850,39 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
             cv.rect(sx + 7, sy + 8, 2, 5, hex(0x4CA638));
             cv.rect(sx + 4, sy + 6, 3, 2, hex(0x76D957));
             cv.rect(sx + 9, sy + 6, 3, 2, hex(0x76D957));
+            cv.pset(sx + 5, sy + 6, hex(0xB4EB7D));
+            cv.pset(sx + 10, sy + 6, hex(0xB4EB7D));
+            cv.rect(sx + 6, sy + 12, 4, 1, hex(0x284F24));
         }
         2 => {
             // Leafy growing plant
             cv.rect(sx + 4, sy + 5, 8, 8, hex(0x33852E));
             cv.rect(sx + 3, sy + 4, 10, 5, hex(0x52B844));
             cv.rect(sx + 5, sy + 2, 6, 3, hex(0x74D95B));
+            cv.rect(sx + 7, sy + 5, 2, 7, hex(0x286D2C));
+            cv.pset(sx + 4, sy + 5, hex(0xA5E771));
+            cv.pset(sx + 11, sy + 6, hex(0xA5E771));
+            cv.rect(sx + 5, sy + 10, 2, 2, hex(0x4AA43A));
+            match kind {
+                CropKind::Corn | CropKind::Sunflower => {
+                    cv.rect(sx + 7, sy - 2, 2, 7, hex(0x368832));
+                    cv.rect(sx + 5, sy + 2, 2, 3, hex(0x91D564));
+                    cv.rect(sx + 9, sy + 1, 2, 3, hex(0x91D564));
+                    if kind == CropKind::Sunflower {
+                        cv.rect(sx + 6, sy - 3, 4, 3, hex(0xCBA841));
+                    }
+                }
+                CropKind::Strawberry | CropKind::Tomato | CropKind::Blueberry => {
+                    cv.pset(sx + 5, sy + 6, hex(0xFFF4DF));
+                    cv.pset(sx + 10, sy + 7, hex(0xFFF4DF));
+                    cv.pset(sx + 5, sy + 5, hex(0xEBCB74));
+                }
+                CropKind::Pumpkin | CropKind::Melon => {
+                    cv.rect(sx + 2, sy + 9, 4, 2, hex(0x69B44E));
+                    cv.rect(sx + 10, sy + 10, 4, 2, hex(0x69B44E));
+                }
+                _ => {}
+            }
         }
         _ => {
             // Stage 3: Ripe, distinct pixel art for all 12 crops!
@@ -1088,6 +1115,9 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             cv.rect(sx + 4, y + 10, 8, 2, hex(0xE8DEC8)); // Shaded belly
             // Wing
             cv.rect(sx + 6, y + 7, 4, 3, hex(0xE0D4BE));
+            cv.rect(sx + 7, y + 7, 2, 1, hex(0xFFFFFF));
+            cv.pset(sx + 10, y + 9, hex(0xBFB39E));
+            cv.rect(if flip { sx + 2 } else { sx + 12 }, y + 5, 2, 3, hex(0xF2EBDD));
             // Red comb, wattle & beak
             let hx = if flip { sx + 9 } else { sx + 4 };
             let bx = if flip { sx + 13 } else { sx + 2 };
@@ -1095,9 +1125,12 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             cv.pset(bx, y + 6, hex(0xFFA826));
             cv.pset(bx, y + 7, hex(0xD94545));
             cv.pset(if flip { sx + 10 } else { sx + 5 }, y + 5, out); // eye
+            cv.pset(if flip { sx + 10 } else { sx + 5 }, y + 4, hex(0xFFFFFF));
             // Feet
             cv.pset(sx + 6, sy + 13, hex(0xEB9426));
             cv.pset(sx + 9, sy + 13, hex(0xEB9426));
+            cv.rect(sx + 5, sy + 14, 3, 1, hex(0xEB9426));
+            cv.rect(sx + 8, sy + 14, 3, 1, hex(0xEB9426));
         }
         AnimalKind::Cow => {
             cv.ellipse_shadow(sx + 8, sy + 15, 8, 3);
@@ -1107,8 +1140,16 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             cv.rect(sx + 1, y + 10, 14, 2, hex(0xE0D8CE));
             cv.rect(sx + 3, y + 4, 4, 4, hex(0x2B2E3B));
             cv.rect(sx + 9, y + 6, 4, 4, hex(0x2B2E3B));
+            cv.pset(sx + 5, y + 5, hex(0x515466));
+            cv.pset(sx + 11, y + 7, hex(0x515466));
+            cv.rect(sx + 7, y + 4, 3, 1, hex(0xFFF8EC));
+            let tail_x = if flip { sx } else { sx + 15 };
+            cv.rect(tail_x, y + 6, 2, 5, hex(0xE0D8CE));
+            cv.rect(tail_x, y + 10, 2, 2, out);
             // Pink udder
             cv.rect(sx + 6, y + 12, 4, 2, hex(0xFF9EB5));
+            cv.pset(sx + 7, sy + 14, hex(0xD9778E));
+            cv.pset(sx + 9, sy + 14, hex(0xD9778E));
             // Legs
             cv.rect(sx + 2, sy + 12, 2, 3, out);
             cv.rect(sx + 12, sy + 12, 2, 3, out);
@@ -1123,6 +1164,8 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             cv.pset(hx + 5, y, hex(0xE8D29B));
             cv.pset(hx + 1, y + 4, out);
             cv.pset(hx + 5, y + 4, out);
+            cv.pset(hx + 2, y + 3, hex(0xFFFFFF));
+            cv.rect(hx + 1, y + 9, 6, 1, hex(0xA46F44));
             cv.rect(hx + 2, y + 9, 3, 2, hex(0xFFD23F));
         }
         AnimalKind::Sheep => {
@@ -1135,10 +1178,15 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
                 cv.rect(sx + 2, y + 2, 12, 9, hex(0xFFFDF5));
                 cv.pset(sx + 4, y + 5, hex(0xD9CEB8));
                 cv.pset(sx + 10, y + 8, hex(0xD9CEB8));
+                for (wx, wy) in [(3, 3), (8, 2), (12, 4), (5, 9), (10, 10)] {
+                    cv.rect(sx + wx, y + wy, 2, 1, hex(0xFFFFFF));
+                }
+                cv.pset(sx + 7, y + 6, hex(0xC9BEA9));
             } else {
                 // Outlined cute shorn coat!
                 cv.rect(sx + 2, y + 5, 12, 7, out);
                 cv.rect(sx + 3, y + 6, 10, 5, hex(0xE6D8C5));
+                cv.rect(sx + 4, y + 7, 7, 1, hex(0xF4EBDD));
             }
             // Legs
             cv.rect(sx + 4, sy + 12, 2, 3, hex(0x3B2A23));
@@ -1150,6 +1198,7 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             cv.rect(hx + 1, y + 2, 4, 2, hex(0xFFFDF5));
             cv.pset(hx + 1, y + 6, hex(0xFFFFFF));
             cv.pset(hx + 4, y + 6, hex(0xFFFFFF));
+            cv.pset(hx + 2, y + 7, hex(0xBC9987));
         }
     }
 
@@ -1225,6 +1274,10 @@ pub fn draw_humanoid(
     let out = hex(0x23191E);
     let hair_hi = blend(hair, hex(0xFFFFFF), 55);
     let boots = hex(0x4A2E1B);
+    let outfit_hi = blend(outfit, hex(0xFFFFFF), 45);
+    let outfit_lo = blend(outfit, out, 55);
+    let skin_hi = blend(skin, hex(0xFFFFFF), 35);
+    let skin_lo = blend(skin, out, 85);
 
     cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
 
@@ -1238,31 +1291,40 @@ pub fn draw_humanoid(
         cv.rect(sx + 8 - stride, sy + 9, 3, 5, out);
         cv.rect(sx + 6 + stride, sy + 10, 2, 3, boots);
         cv.rect(sx + 8 - stride, sy + 10, 2, 3, boots);
+        cv.pset(sx + 6 + stride, sy + 11, hex(0x765033));
+        cv.pset(sx + 9 - stride, sy + 11, hex(0x765033));
 
         // Profile torso
         cv.rect(sx + 4, y + 9, 8, 8, out);
         cv.rect(sx + 5, y + 10, 6, 6, outfit);
         cv.rect(sx + 6, y + 11, 4, 5, accent);
+        cv.rect(sx + 5, y + 10, 1, 5, outfit_hi);
+        cv.rect(sx + 5, y + 15, 6, 1, outfit_lo);
+        cv.pset(sx + 8, y + 13, hex(0xE7C477));
 
         // Profile head + hair
         cv.rect(sx + 3, y + 1, 10, 9, out);
         cv.rect(sx + 4, y + 2, 8, 7, skin);
+        cv.rect(sx + 6, y + 3, 3, 1, skin_hi);
         if right {
             cv.rect(sx + 3, y + 1, 6, 7, hair);
             cv.rect(sx + 4, y + 1, 6, 2, hair_hi);
             cv.pset(sx + 10, y + 5, out); // Profile eye
             cv.pset(sx + 9, y + 6, rgba(255, 130, 150, 140)); // Cheek blush
+            cv.pset(sx + 11, y + 7, skin_lo);
         } else {
             cv.rect(sx + 7, y + 1, 6, 7, hair);
             cv.rect(sx + 6, y + 1, 6, 2, hair_hi);
             cv.pset(sx + 5, y + 5, out); // Profile eye
             cv.pset(sx + 6, y + 6, rgba(255, 130, 150, 140));
+            cv.pset(sx + 4, y + 7, skin_lo);
         }
 
         // Swinging foreground arm
         let arm_x = sx + 7 - stride / 2;
         cv.rect(arm_x - 1, y + 10, 4, 6, out);
         cv.rect(arm_x, y + 10, 2, 4, outfit);
+        cv.pset(arm_x, y + 11, outfit_hi);
         cv.rect(arm_x, y + 14, 2, 2, skin);
     } else {
         // Front (0) & Back (1) 16-bit outlined character!
@@ -1274,11 +1336,18 @@ pub fn draw_humanoid(
         cv.rect(sx + 8, sy + 9 - r_up, 4, 5, out);
         cv.rect(sx + 5, sy + 10 - l_up, 2, 3, boots);
         cv.rect(sx + 9, sy + 10 - r_up, 2, 3, boots);
+        cv.pset(sx + 5, sy + 11 - l_up, hex(0x765033));
+        cv.pset(sx + 9, sy + 11 - r_up, hex(0x765033));
 
         // Outlined torso & swinging arms
         cv.rect(sx + 2, y + 9, 12, 8, out);
         cv.rect(sx + 4, y + 10, 8, 6, outfit);
         cv.rect(sx + 5, y + 11, 6, 5, accent);
+        cv.rect(sx + 4, y + 10, 1, 5, outfit_hi);
+        cv.rect(sx + 11, y + 10, 1, 5, outfit_lo);
+        cv.rect(sx + 5, y + 15, 6, 1, outfit_lo);
+        cv.rect(sx + 5, y + 11, 1, 4, outfit_hi);
+        cv.pset(sx + 8, y + 14, hex(0xE7C477));
         cv.rect(sx + 2, y + 10 + r_up, 2, 4, outfit);
         cv.rect(sx + 12, y + 10 + l_up, 2, 4, outfit);
         cv.pset(sx + 2, y + 14 + r_up, skin);
@@ -1287,6 +1356,7 @@ pub fn draw_humanoid(
         // Outlined head & hair
         cv.rect(sx + 2, y, 12, 10, out);
         cv.rect(sx + 4, y + 2, 8, 7, skin);
+        cv.rect(sx + 5, y + 3, 2, 1, skin_hi);
         cv.rect(sx + 3, y + 1, 10, 3, hair);
         cv.rect(sx + 5, y + 1, 6, 1, hair_hi);
 
@@ -1294,6 +1364,7 @@ pub fn draw_humanoid(
             // Facing up: full shaded back of hair
             cv.rect(sx + 3, y + 2, 10, 7, hair);
             cv.rect(sx + 5, y + 2, 6, 2, hair_hi);
+            cv.pset(sx + 9, y + 6, blend(hair, out, 35));
         } else {
             cv.rect(sx + 3, y + 3, 2, 5, hair);
             cv.rect(sx + 11, y + 3, 2, 5, hair);
@@ -1301,6 +1372,8 @@ pub fn draw_humanoid(
             cv.pset(sx + 9, y + 5, out);
             cv.pset(sx + 5, y + 6, rgba(255, 130, 150, 130));
             cv.pset(sx + 10, y + 6, rgba(255, 130, 150, 130));
+            cv.rect(sx + 7, y + 7, 2, 1, skin_lo);
+            cv.pset(sx + 4, y + 4, hair_hi);
         }
     }
 
@@ -1310,6 +1383,8 @@ pub fn draw_humanoid(
         cv.rect(sx + 3, y - 1, 10, 3, out);
         cv.rect(sx + 4, y, 8, 2, hex(0xF5D778));
         cv.rect(sx + 4, y + 1, 8, 1, hex(0xD94545)); // Red ribbon!
+        cv.rect(sx + 5, y, 2, 1, hex(0xFFF0AD));
+        cv.pset(sx + 11, y + 2, hex(0xB98238));
     }
 }
 

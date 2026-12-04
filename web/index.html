@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fazendinha Vale Verde • WebAssembly Pixel RPG</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="viewport-wrap">
+    <canvas id="game-canvas" width="480" height="270"></canvas>
+
+    <!-- Top-Left Location & Quick Controls Badge -->
+    <div id="hud-top-left" class="wood-panel">
+      <div class="loc-row">
+        <span class="wasm-badge">WASM</span>
+        <span id="hud-map-name">Fazenda Vale Verde</span>
+      </div>
+      <div class="quick-btns">
+        <button id="btn-bag" class="hud-btn" title="Mochila, Animais e 12 Plantações (Tecla I)">🎒 Mochila <kbd>I</kbd></button>
+        <button id="btn-romance" class="hud-btn" title="Moradores e Romances (Tecla R)">❤️ Romances <kbd>R</kbd></button>
+        <button id="btn-map" class="hud-btn" title="Mapa e Guia da Vila Mineral (Tecla M)">🗺️ Mapa <kbd>M</kbd></button>
+        <button id="btn-audio" class="hud-btn" title="Ativar/Desativar Música e Efeitos">🎵 Som: ON</button>
+        <button id="btn-save" class="hud-btn" title="Salvar Progresso no Navegador">💾 Salvar</button>
+      </div>
+    </div>
+
+    <!-- Top-Right Stardew/Harvest Moon Clock, Calendar & Gold -->
+    <div id="hud-clock" class="wood-panel">
+      <div class="clock-row">
+        <span id="hud-season-icon">🌸</span>
+        <span id="hud-date">Dia 1 • Primavera</span>
+      </div>
+      <div class="clock-row time-weather">
+        <span id="hud-weather">☀️ Ensolarado</span>
+        <span id="hud-time">06:00</span>
+      </div>
+      <div class="gold-box">
+        <span class="coin-dot">🪙</span>
+        <span id="hud-gold">650g</span>
+        <span id="hud-pending-gold" class="pending-gold" hidden>+0g</span>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="hud-toast" class="toast-banner" hidden></div>
+
+    <!-- Stardew-Style 60 FPS Fishing Minigame Widget -->
+    <div id="fishing-widget" class="wood-panel fishing-widget" hidden>
+      <div class="fish-widget-title">🎣 Fisgado!</div>
+      <div class="fish-columns">
+        <div class="fish-water-col">
+          <div id="fish-catch-bar" class="fish-catch-bar"></div>
+          <div id="fish-treasure" class="fish-treasure" hidden>🎁</div>
+          <img id="fish-target-icon" class="fish-target-icon" alt="Peixe" />
+        </div>
+        <div class="fish-prog-col">
+          <div id="fish-prog-fill" class="fish-prog-fill"></div>
+        </div>
+      </div>
+      <div class="fish-help">Segure <b>ESPAÇO</b> ou <b>CLIQUE</b>!</div>
+    </div>
+
+    <!-- Bottom-Right Energy & Water Bars -->
+    <div id="hud-bars" class="wood-panel">
+      <div class="stat-col" title="Energia (Coma alimentos ou durma na cama para restaurar)">
+        <div class="bar-track">
+          <div id="bar-energy" class="bar-fill energy-fill"></div>
+        </div>
+        <span class="stat-lbl">⚡ <b id="txt-energy">150</b></span>
+      </div>
+      <div class="stat-col" title="Água no Regador (Recarregue no Poço, Lago ou Fonte)">
+        <div class="bar-track">
+          <div id="bar-water" class="bar-fill water-fill"></div>
+        </div>
+        <span class="stat-lbl">💧 <b id="txt-water">40</b></span>
+      </div>
+    </div>
+
+    <!-- Contextual Hint + 10-Slot Hotbar -->
+    <div id="hud-bottom">
+      <div id="hud-hint" class="context-hint" hidden></div>
+      <div id="hotbar" class="wood-panel hotbar-grid"></div>
+      <div id="selected-item-label" class="selected-label">Enxada • Ara a terra da fazenda</div>
+    </div>
+
+    <!-- Modal Overlay Container -->
+    <div id="modal-backdrop" class="modal-backdrop" hidden>
+      <div id="modal-box" class="parchment-modal"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

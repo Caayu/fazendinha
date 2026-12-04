@@ -1,5 +1,6 @@
 pub mod npcs;
 pub mod cooking;
+pub mod hd2d_sprites;
 pub mod mine;
 pub mod progression;
 pub mod render;

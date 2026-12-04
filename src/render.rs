@@ -44,7 +44,7 @@ impl<'a> Canvas<'a> {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {
             let a = (c >> 24) & 0xFF;
             let idx = (y * self.w + x) as usize;
-            if a == 255 {
+            if a == 255 || (a > 0 && (self.buf[idx] >> 24) == 0) {
                 self.buf[idx] = c;
             } else if a > 0 {
                 self.buf[idx] = blend(self.buf[idx], c, a);
@@ -66,7 +66,7 @@ impl<'a> Canvas<'a> {
             let row = (py * self.w) as usize;
             for px in x0..x1 {
                 let idx = row + px as usize;
-                if a == 255 {
+                if a == 255 || (a > 0 && (self.buf[idx] >> 24) == 0) {
                     self.buf[idx] = c;
                 } else if a > 0 {
                     self.buf[idx] = blend(self.buf[idx], c, a);

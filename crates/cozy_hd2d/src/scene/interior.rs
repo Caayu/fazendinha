@@ -157,7 +157,7 @@ fn push_floor_tile(kit: &mut Kit, th: &Theme, tx: i32, ty: i32) {
             let s1 = hash2(x * 3.1 + i as f32, z * 1.7);
             let s2 = hash2(z * 2.3 + i as f32 * 1.9, x);
             let p = Vec3::new(x + 0.1 + s1 * 0.8, 0.01, z + 0.1 + s2 * 0.8);
-            let a = s1 * 6.28;
+            let a = s1 * std::f32::consts::TAU;
             let d = Vec3::new(a.cos() * 0.18, 0.0, a.sin() * 0.18);
             let n = Vec3::new(-d.z, 0.0, d.x).normalize_or_zero() * 0.02;
             kit.solid.push_quad_with_normal(p - d - n, p + d - n, p + d + n, p - d + n, Vec3::Y, shade(th.floor, 0.75 + s2 * 0.4));

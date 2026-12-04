@@ -422,6 +422,7 @@ pub fn ui_scale_system(windows: Query<&Window, With<PrimaryWindow>>, mut scale: 
 #[allow(clippy::type_complexity)]
 pub fn ui_pointer_system(
     mouse: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
     mut ui: ResMut<UiState>,
     mut pending: ResMut<PendingActions>,
     blockers: Query<(&UiBlocker, &RelativeCursorPosition, &InheritedVisibility)>,
@@ -440,7 +441,8 @@ pub fn ui_pointer_system(
     }
     ui.cursor_over_ui = top.is_some();
     ui.click_consumed = false;
-    let clicked = mouse.just_pressed(MouseButton::Left);
+    // A tap on a touch screen clicks like the left button (Bevy UI places the pointer at the finger).
+    let clicked = mouse.just_pressed(MouseButton::Left) || touches.any_just_pressed();
     let mut fired: Option<Action> = None;
     for (b, rel, vis, mut bg) in &mut buttons {
         let hovered = vis.get() && rel.cursor_over() && Some(b.layer) == top;
@@ -673,7 +675,7 @@ fn glyph_color(g: Glyph, u: f32, v: f32) -> Option<[f32; 4]> {
             None
         }
         Glyph::Autumn => {
-            let (x, y) = ((u + v) * 0.7071, (v - u) * 0.7071);
+            let (x, y) = ((u + v) * std::f32::consts::FRAC_1_SQRT_2, (v - u) * std::f32::consts::FRAC_1_SQRT_2);
             if (x / 0.92).powi(2) + (y / 0.52).powi(2) <= 1.0 {
                 return Some(if y.abs() < 0.05 { rgb(0x9A3E12) } else { rgb(0xE0722A) });
             }

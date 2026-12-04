@@ -144,6 +144,30 @@ pub fn summarize(game: &Game) -> SaveSummary {
     SaveSummary { day: game.day, season: game.season.name(), year: game.year, gold: game.gold, map: game.map.name() }
 }
 
+thread_local! {
+    /// Browser: the writes that would save the farm being played right now. The page writes them
+    /// synchronously when the tab is hidden or closed (`hd2d_flush_exit_save`), because the Bevy
+    /// loop does not run in a hidden tab. Every change to the slots discards them first, so a
+    /// stale copy can never bring back a deleted farm or overwrite a newer save.
+    static STAGED_EXIT_SAVE: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn discard_staged_exit_save() {
+    STAGED_EXIT_SAVE.with(|s| s.borrow_mut().clear());
+}
+
+/// Writes the staged exit save once. Returns whether a save was written.
+fn write_staged(backend: &mut Backend) -> bool {
+    let writes = STAGED_EXIT_SAVE.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    !writes.is_empty() && writes.iter().all(|(key, value)| backend.set(key, value, true).is_ok())
+}
+
+/// Browser: called by the page on `pagehide` and when the tab is hidden.
+#[cfg(target_arch = "wasm32")]
+pub fn flush_staged_exit_save() -> bool {
+    write_staged(&mut Backend::Browser)
+}
+
 /// Key/value storage behind the slots.
 enum Backend {
     /// In-memory store for tests and automated runs.
@@ -297,6 +321,7 @@ impl SaveStore {
     }
 
     fn persist_index(&mut self) -> Result<(), String> {
+        discard_staged_exit_save();
         self.revision += 1;
         let text = self.index.serialize();
         self.backend.set(INDEX_KEY, &text, true)
@@ -403,6 +428,28 @@ impl SaveStore {
         self.persist_index()
     }
 
+    /// Whether saves outlive the session (false for the in-memory store of automated runs).
+    pub fn is_persistent(&self) -> bool {
+        !matches!(self.backend, Backend::Memory(_))
+    }
+
+    /// Stages what `save_active` would write for `game`, for the page to write when the tab
+    /// is hidden or closed. Nothing is written now.
+    pub fn stage_exit_save(&self, game: &Game) {
+        let writes = (|| {
+            let id = self.index.active.as_ref()?;
+            self.profile(id)?;
+            let text = game.export_save();
+            validate_save(&text).ok()?;
+            let mut index = self.index.clone();
+            if let Some(p) = index.profiles.iter_mut().find(|p| &p.id == id) {
+                p.updated_at = now_ms().max(1);
+            }
+            Some(vec![(Self::save_key(id), text), (INDEX_KEY.to_string(), index.serialize())])
+        })();
+        STAGED_EXIT_SAVE.with(|s| *s.borrow_mut() = writes.unwrap_or_default());
+    }
+
     /// Restores the save of `id`, falling back to its backup when the current copy is damaged.
     /// `Ok(None)` means the profile exists but was never saved (start a new game in it).
     pub fn load(&self, id: &str) -> Result<Option<Game>, String> {
@@ -426,6 +473,7 @@ impl SaveStore {
         if self.profile(id).is_none() {
             return Err("Fazenda não encontrada.".into());
         }
+        discard_staged_exit_save();
         self.backend.remove(&Self::save_key(id));
         self.index.profiles.retain(|p| p.id != id);
         if self.index.active.as_deref() == Some(id) {
@@ -789,6 +837,38 @@ mod tests {
             assert_eq!(store.export_text(&p.id).unwrap(), text);
         }
         assert!(store.import_text("x", "não é save").is_err());
+    }
+
+    #[test]
+    fn staged_exit_save_keeps_the_latest_state_and_never_revives_a_deleted_farm() {
+        let mut store = SaveStore::memory();
+        let p = store.create("Aba Fechada", 0).unwrap();
+        let mut game = Game::new();
+        store.save_active(&game).unwrap();
+        // Played on after the last autosave, then the tab is hidden.
+        game.gold = 4321;
+        game.day = 9;
+        store.stage_exit_save(&game);
+        assert!(write_staged(&mut store.backend));
+        store.reload_index();
+        let restored = store.load(&p.id).unwrap().unwrap();
+        assert_eq!((restored.gold, restored.day), (4321, 9));
+        assert!(!write_staged(&mut store.backend), "a staged save is written once");
+
+        // A real save after staging wins: the staged copy is dropped.
+        store.stage_exit_save(&game);
+        game.gold = 5000;
+        store.save_active(&game).unwrap();
+        assert!(!write_staged(&mut store.backend));
+        assert_eq!(store.load(&p.id).unwrap().unwrap().gold, 5000);
+
+        // Deleting the farm drops the staged copy, so hiding the tab cannot bring it back.
+        store.stage_exit_save(&game);
+        store.remove(&p.id).unwrap();
+        assert!(!write_staged(&mut store.backend));
+        store.reload_index();
+        assert!(store.slots().iter().all(|s| s.is_none()));
+        assert!(store.load(&p.id).is_err());
     }
 
     #[test]

@@ -461,3 +461,109 @@ pub fn animate_scene_fx(
         tf.scale = Vec3::splat(1.0 - p * 0.5);
     }
 }
+
+/// Builds scenes without a running app, for tests.
+#[cfg(test)]
+pub(crate) mod testing {
+    use bevy::{mesh::VertexAttributeValues, prelude::*};
+    use fazendinha_wasm::{
+        mine::{MINE_H, MINE_W},
+        types::MapId,
+        world::Game,
+    };
+
+    use super::{build_scene, kit::Kit, Batches, BuildCtx, LightingKind, SceneBuild, SceneKey};
+    use crate::materials::{create_shared_materials, GraphicsProfile, SharedMaterials, TerrainMaterial, WaterMaterial, WindMaterial};
+
+    pub struct Rig {
+        meshes: Assets<Mesh>,
+        images: Assets<Image>,
+        terrain: Assets<TerrainMaterial>,
+        shared: SharedMaterials,
+    }
+
+    impl Rig {
+        pub fn new() -> Self {
+            let mut images = Assets::<Image>::default();
+            let shared = create_shared_materials(&mut images, &mut Assets::<StandardMaterial>::default(), &mut Assets::<WaterMaterial>::default(), &mut Assets::<WindMaterial>::default());
+            Self { meshes: Assets::default(), images, terrain: Assets::default(), shared }
+        }
+
+        pub fn scene(&mut self, game: &Game) -> SceneBuild {
+            let mut ctx = BuildCtx { meshes: &mut self.meshes, images: &mut self.images, terrain_mats: &mut self.terrain, shared: &self.shared, profile: GraphicsProfile::Desktop };
+            build_scene(&mut ctx, game, SceneKey::of(game))
+        }
+
+        /// Dynamic props exactly as `actors::sync_mine_props` builds them.
+        pub fn props(&mut self, game: &Game) -> usize {
+            let pal = super::mine::mine_palette(game.mine_floor);
+            let mut kit = Kit::default();
+            for i in 0..MINE_W * MINE_H {
+                let t = game.mine_tiles[i];
+                if (43..=51).contains(&t) && t != 47 {
+                    super::mine::push_mine_prop(&mut kit, t, (i % MINE_W) as i32, (i / MINE_W) as i32, game.mine_damage[i], &pal, game.mine_floor);
+                }
+            }
+            self.flush(kit)
+        }
+
+        pub fn flush(&mut self, kit: Kit) -> usize {
+            let mut b = Batches::default();
+            kit.flush("MineProps", &mut b, &self.shared, None);
+            let mut out = SceneBuild::new(SceneKey { map: MapId::Mine as u8, season: 0, mine_floor: 0, mine_seed: 0, variant: 0 }, Vec2::ZERO, LightingKind::Mine);
+            b.finish(&mut self.meshes, &mut out);
+            self.vertices(&out)
+        }
+
+        pub fn vertices(&self, out: &SceneBuild) -> usize {
+            out.meshes
+                .iter()
+                .map(|m| match self.meshes.get(&m.mesh).and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION)) {
+                    Some(VertexAttributeValues::Float32x3(v)) => {
+                        assert!(v.iter().flatten().all(|c| c.is_finite()), "{}: non-finite vertex", m.name);
+                        v.len()
+                    }
+                    _ => panic!("{}: mesh without positions", m.name),
+                })
+                .sum()
+        }
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use fazendinha_wasm::types::{MapId, Season};
+
+    use super::{testing::Rig, *};
+
+    /// Every map of the game builds in every season it can be seen in, with finite geometry,
+    /// its own lighting and the playable size of the core map.
+    #[test]
+    fn every_map_builds_in_every_season() {
+        let mut rig = Rig::new();
+        let mut game = Game::new();
+        let mut keys = std::collections::HashSet::new();
+        for map in 0..=10u8 {
+            let map = MapId::from_u8(map);
+            if map == MapId::Mine {
+                continue; // the 100 floors have their own test in scene::mine
+            }
+            for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+                game.map = map;
+                game.season = season;
+                let key = SceneKey::of(&game);
+                let scene = rig.scene(&game);
+                let (w, h) = game.map_dims(map);
+                assert_eq!(scene.key, key);
+                assert_eq!(scene.size, Vec2::new(w as f32, h as f32), "{map:?}");
+                let verts = rig.vertices(&scene);
+                assert!(verts > 2_000, "{map:?} {season:?}: only {verts} vertices");
+                assert!(scene.lights.iter().all(|l| l.pos.is_finite() && l.range > 0.0), "{map:?}");
+                keys.insert(key);
+            }
+        }
+        // 3 outdoor maps x 4 seasons + 7 interiors (season-independent).
+        assert_eq!(keys.len(), 3 * 4 + 7);
+    }
+}

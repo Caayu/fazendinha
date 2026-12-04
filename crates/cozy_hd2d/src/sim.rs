@@ -121,11 +121,12 @@ pub fn update_hover(
     cam_q: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut cursor_moved: MessageReader<CursorMoved>,
     keys: Res<ButtonInput<KeyCode>>,
+    touches: Res<Touches>,
     mut ui: ResMut<UiState>,
     mut sim: ResMut<SimResource>,
     mut hover: ResMut<Hover>,
 ) {
-    if cursor_moved.read().count() > 0 {
+    if cursor_moved.read().count() > 0 || touches.any_just_pressed() {
         ui.mouse_mode = true;
     }
     let movement = [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD, KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::Space];
@@ -135,7 +136,8 @@ pub fn update_hover(
     hover.cursor_sim = None;
     let game = &mut sim.game;
     if let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cam_q.single()) {
-        if let Some(pos) = window.cursor_position() {
+        // Mouse cursor, or the finger on touch screens (the same pointer path for both).
+        if let Some(pos) = window.cursor_position().or_else(|| touches.first_pressed_position()) {
             if let Ok(ray) = camera.viewport_to_world(cam_tf, pos) {
                 if let Some(d) = ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y)) {
                     let hit = ray.get_point(d);
@@ -168,6 +170,7 @@ pub fn update_hover(
 pub fn gameplay_input(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
     mut wheel: MessageReader<MouseWheel>,
     mut focus: MessageReader<WindowFocused>,
     dev: Res<DevMode>,
@@ -176,6 +179,9 @@ pub fn gameplay_input(
     mut sim: ResMut<SimResource>,
 ) {
     let lost_focus = focus.read().any(|f| !f.focused);
+    // A tap is a left click; holding the finger reels like holding the button.
+    let left_pressed = mouse.just_pressed(MouseButton::Left) || touches.any_just_pressed();
+    let left_held = mouse.pressed(MouseButton::Left) || touches.iter().next().is_some();
     let scripted = sim.scripted_mask;
     let game = &mut sim.game;
     if lost_focus {
@@ -259,14 +265,14 @@ pub fn gameplay_input(
         if keys.just_pressed(KeyCode::Space) {
             ui.reel_key = true;
         }
-        if mouse.just_pressed(MouseButton::Left) && !ui.click_consumed {
+        if left_pressed && !ui.click_consumed {
             ui.reel_mouse = true;
         }
     }
     if !keys.pressed(KeyCode::Space) {
         ui.reel_key = false;
     }
-    if !mouse.pressed(MouseButton::Left) {
+    if !left_held {
         ui.reel_mouse = false;
     }
     game.fishing.reel_hold = reeling && (ui.reel_key || ui.reel_mouse);
@@ -281,7 +287,7 @@ pub fn gameplay_input(
 
     let world = ui.panel.is_none() && !ui.cursor_over_ui && !ui.click_consumed && !game.modal_open();
     if world && !reeling {
-        if mouse.just_pressed(MouseButton::Left) {
+        if left_pressed {
             ui.mouse_mode = true;
             if game.fishing.mode > 0 {
                 // Hook the bite (or cancel an early pull) like the 2D game.

@@ -1193,6 +1193,13 @@ fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Elevator stops offered for a save: the entrance and every fifth floor reached so far.
+pub fn lift_floors(deepest: u16) -> Vec<u16> {
+    let mut floors = vec![1u16];
+    floors.extend((5..=deepest.min(fazendinha_wasm::mine::MINE_FLOORS)).step_by(5));
+    floors
+}
+
 fn mine_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Mina do Vale · 100 andares", 820.0, Some(Action::CloseAll), false, |b, cx| {
         let g = cx.game;
@@ -1216,9 +1223,7 @@ fn mine_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
         });
         section(b, cx, "Elevador descoberto", "Os andares explorados ficam disponíveis neste save.");
         b.spawn((wrap_row(8.0), Pickable::IGNORE)).with_children(|w| {
-            let mut floors = vec![1u16];
-            floors.extend((5..=g.mine_deepest).step_by(5));
-            for f in floors {
+            for f in lift_floors(g.mine_deepest) {
                 btn(w, cx, &if f == 1 { "Entrada · 1".to_string() } else { format!("Andar {f}") }, Action::MineTravel(f), BtnKind::Secondary, can_travel);
             }
         });
@@ -1620,9 +1625,21 @@ pub fn menu_keys(
 }
 
 /// Saves the active slot every morning, every 20 s of play and after important actions.
-pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>, mut store: ResMut<SaveStore>, mut autosave: ResMut<Autosave>) {
+pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>, mut store: ResMut<SaveStore>, mut autosave: ResMut<Autosave>, mut stage_timer: Local<f32>) {
     let g = &sim.game;
     let day = (g.day, g.season as u8, g.year);
+    // Browser: keep the latest state staged for the page to write when the tab is hidden or
+    // closed (the 2D game saves on `pagehide` too). At most one second of play is not staged.
+    if cfg!(target_arch = "wasm32") && store.is_persistent() && autosave.enabled {
+        let in_farm = matches!(ui.screen, Screen::Playing | Screen::Paused) && store.active().is_some();
+        *stage_timer += time.delta_secs();
+        if !in_farm {
+            crate::persistence::discard_staged_exit_save();
+        } else if *stage_timer >= 1.0 {
+            *stage_timer = 0.0;
+            store.stage_exit_save(g);
+        }
+    }
     if ui.screen != Screen::Playing || store.active().is_none() || !autosave.enabled {
         autosave.last_day = day;
         return;

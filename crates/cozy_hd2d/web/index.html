@@ -179,8 +179,19 @@
         requestAnimationFrame(trackFrame);
       }
       // Hidden tabs throttle rAF; restart the delta so a background period is not one huge frame.
+      // The game loop does not run in a hidden tab either, so the farm's latest state (staged by
+      // the game every second) is written now, like the 2D game does on pagehide.
+      const flushSave = () => {
+        try {
+          window.__hd2dModule?.hd2d_flush_exit_save?.();
+        } catch (e) {
+          console.warn("hd2d_flush_exit_save", e);
+        }
+      };
+      window.addEventListener("pagehide", flushSave);
       document.addEventListener("visibilitychange", () => {
         prevTs = null;
+        if (document.hidden) flushSave();
       });
       window.__getHd2dFrameStats = () => {
         if (!rafDeltas.length) return null;

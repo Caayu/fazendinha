@@ -363,7 +363,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         );
         // Golden hay fill
         oak.push_box(
-            Vec3::new(tx + 0.16, 0.36, 6.28),
+            Vec3::new(tx + 0.16, 0.36, 6.22 + 0.06),
             Vec3::new(tx + 0.84, 0.49, 6.72),
             srgb_lin(1.0, 0.86, 0.38),
         );

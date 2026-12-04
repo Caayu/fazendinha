@@ -259,6 +259,12 @@ mod wasm_bridge {
         format!("fazendinha-cozy-hd2d-{}", env!("CARGO_PKG_VERSION"))
     }
 
+    /// Writes the farm's latest state; the page calls it on `pagehide` and when the tab is hidden.
+    #[wasm_bindgen]
+    pub fn hd2d_flush_exit_save() -> bool {
+        crate::persistence::flush_staged_exit_save()
+    }
+
     /// Benchmark result of `?bench=1` (empty until it finishes).
     #[wasm_bindgen]
     pub fn hd2d_bench_json() -> String {

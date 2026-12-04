@@ -288,6 +288,8 @@ pub enum Phase {
 #[derive(Resource)]
 pub struct Automation {
     pub capture_dir: Option<PathBuf>,
+    /// Desktop only: the browser hands its benchmark to the page instead of a file.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub benchmark_out: Option<PathBuf>,
     pub steps: Vec<Step>,
     pub index: usize,
@@ -302,6 +304,10 @@ pub struct Automation {
     pub active: bool,
     pub resolution: (u32, u32),
     pub drain_until: Option<Instant>,
+    /// Physical size of the window surface actually rendered (not just the requested size).
+    pub surface: (u32, u32),
+    /// Frames of the settle window that follows each scene switch (the switch hitch itself).
+    pub settle: Vec<f32>,
 }
 
 impl Automation {
@@ -324,6 +330,8 @@ impl Automation {
             active,
             resolution,
             drain_until: None,
+            surface: (0, 0),
+            settle: Vec::new(),
         }
     }
 
@@ -414,6 +422,7 @@ pub fn drive_automation(
     time: Res<Time<Real>>,
     mut cam_q: Query<&mut MainCamera>,
     entities: Query<Entity>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if !auto.active || auto.phase == Phase::Done {
@@ -422,6 +431,9 @@ pub fn drive_automation(
     let now = Instant::now();
     if auto.started.is_none() {
         auto.started = Some(now);
+    }
+    if let Ok(w) = windows.single() {
+        auto.surface = (w.physical_width(), w.physical_height());
     }
     let Ok(mut cam) = cam_q.single_mut() else { return };
     if auto.phase_start.is_none() {
@@ -453,6 +465,7 @@ pub fn drive_automation(
         auto.phase_start = Some(now);
         auto.phase_frames = 0;
         auto.builds_seen = cache.build_log.len();
+        auto.settle.clear();
         return;
     }
     auto.phase_frames += 1;
@@ -460,6 +473,7 @@ pub fn drive_automation(
     let first = auto.index == 0;
     match auto.phase {
         Phase::Settle => {
+            auto.settle.push(time.delta_secs() * 1000.0);
             let settle = if first { 4.0 } else if auto.capturing() { 1.4 } else { 2.0 };
             if let Some(s) = auto.steps.get(auto.index) {
                 if s.walk {
@@ -498,7 +512,7 @@ pub fn drive_automation(
             }
             sim.scripted_mask = 0;
             let builds: Vec<String> = cache.build_log[auto.builds_seen.min(cache.build_log.len())..].iter().map(|(_, ms)| format!("{ms:.1}")).collect();
-            let line = result_json(s.name, &auto.samples, entities.iter().count(), &builds);
+            let line = result_json(s.name, &auto.samples, &auto.settle, entities.iter().count(), &builds);
             auto.results.push(line);
             auto.index += 1;
             auto.phase_start = None;
@@ -519,7 +533,7 @@ pub fn drive_automation(
                 return;
             }
             let builds: Vec<String> = cache.build_log[auto.builds_seen.min(cache.build_log.len())..].iter().map(|(_, ms)| format!("{ms:.1}")).collect();
-            let line = result_json("map_transitions", &auto.samples, entities.iter().count(), &builds);
+            let line = result_json("map_transitions", &auto.samples, &[], entities.iter().count(), &builds);
             auto.results.push(line);
             auto.phase = Phase::Done;
             finish(&mut auto, &telemetry, &mut exit);
@@ -539,12 +553,14 @@ fn walk(sim: &mut SimResource, t: f32) {
     };
 }
 
-fn result_json(name: &str, samples: &[f32], entities: usize, builds: &[String]) -> String {
+fn result_json(name: &str, samples: &[f32], settle: &[f32], entities: usize, builds: &[String]) -> String {
     let s = stats_of(samples);
     let over = |ms: f32| samples.iter().filter(|&&x| x > ms).count();
     let total: f32 = samples.iter().sum();
+    let settle_max = settle.iter().copied().fold(0.0f32, f32::max);
+    let settle_over_50 = settle.iter().filter(|&&x| x > 50.0).count();
     format!(
-        "{{\"name\":\"{name}\",\"frames\":{},\"seconds\":{:.2},\"avg_fps\":{:.1},\"p50_ms\":{:.2},\"p95_ms\":{:.2},\"p99_ms\":{:.2},\"max_ms\":{:.2},\"frames_over_16_7ms\":{},\"frames_over_33ms\":{},\"frames_over_50ms\":{},\"entities\":{entities},\"scene_builds_ms\":[{}]}}",
+        "{{\"name\":\"{name}\",\"frames\":{},\"seconds\":{:.2},\"avg_fps\":{:.1},\"p50_ms\":{:.2},\"p95_ms\":{:.2},\"p99_ms\":{:.2},\"max_ms\":{:.2},\"frames_over_16_7ms\":{},\"frames_over_33ms\":{},\"frames_over_50ms\":{},\"switch_window_frames\":{},\"switch_window_max_ms\":{settle_max:.1},\"switch_window_over_50ms\":{settle_over_50},\"entities\":{entities},\"scene_builds_ms\":[{}]}}",
         samples.len(),
         total / 1000.0,
         s.fps,
@@ -555,6 +571,7 @@ fn result_json(name: &str, samples: &[f32], entities: usize, builds: &[String]) 
         over(16.7),
         over(33.3),
         over(50.0),
+        settle.len(),
         builds.join(",")
     )
 }
@@ -564,10 +581,12 @@ fn finish(auto: &mut Automation, telemetry: &FrameTelemetry, exit: &mut MessageW
     let total = auto.started.map(|s| s.elapsed().as_secs_f32()).unwrap_or(0.0);
     if !auto.capturing() {
         let json = format!(
-            "{{\n\"platform\":\"{}\",\n\"resolution\":[{},{}],\n\"total_seconds\":{:.1},\n\"all_frames_recorded\":{},\n\"session_stutters_over_50ms\":{},\n\"session_worst_frame_ms\":{:.1},\n\"note\":\"Every frame after each 2 s settle is recorded; no frame time is discarded.\",\n\"scenes\":[\n{}\n]\n}}\n",
+            "{{\n\"platform\":\"{}\",\n\"resolution\":[{},{}],\n\"surface_physical\":[{},{}],\n\"total_seconds\":{:.1},\n\"all_frames_recorded\":{},\n\"session_stutters_over_50ms\":{},\n\"session_worst_frame_ms\":{:.1},\n\"note\":\"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup and shader compilation included). No frame time is discarded.\",\n\"scenes\":[\n{}\n]\n}}\n",
             if cfg!(target_arch = "wasm32") { "web" } else { "desktop" },
             auto.resolution.0,
             auto.resolution.1,
+            auto.surface.0,
+            auto.surface.1,
             total,
             telemetry.total_frames,
             telemetry.stutters_50ms,

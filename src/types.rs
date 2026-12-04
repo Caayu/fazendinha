@@ -71,6 +71,7 @@ pub enum MapId {
     Tavern = 6,
     Barn = 7,
     Coop = 8,
+    Mine = 9,
 }
 
 impl MapId {
@@ -84,6 +85,8 @@ impl MapId {
             5 => MapId::Blacksmith,
             6 => MapId::Tavern,
             7 => MapId::Barn,
+            8 => MapId::Coop,
+            9 => MapId::Mine,
             _ => MapId::Coop,
         }
     }
@@ -99,6 +102,7 @@ impl MapId {
             MapId::Tavern => "Pousada & Taverna",
             MapId::Barn => "Celeiro (Vacas & Ovelhas)",
             MapId::Coop => "Galinheiro (Galinhas)",
+            MapId::Mine => "Mina do Vale",
         }
     }
 
@@ -404,6 +408,10 @@ pub const ITEM_BLUE_FEATHER: u16 = 81;
 pub const ITEM_SCARECROW: u16 = 110;
 pub const ITEM_SPRINKLER: u16 = 111;
 pub const ITEM_SPRINKLER_PLUS: u16 = 112;
+pub const ITEM_IRON: u16 = 113;
+pub const ITEM_GEM: u16 = 114;
+pub const ITEM_CRYSTAL: u16 = 115;
+pub const ITEM_CAVE_MUSHROOM: u16 = 116;
 
 pub const FISH_COUNT: usize = 8;
 pub const ITEM_FISH_BASE: u16 = 90;
@@ -532,6 +540,10 @@ pub fn item_name(id: u16) -> &'static str {
         ITEM_SCARECROW => "Espantalho",
         ITEM_SPRINKLER => "Irrigador",
         ITEM_SPRINKLER_PLUS => "Irrigador Avançado",
+        ITEM_IRON => "Ferro da Mina",
+        ITEM_GEM => "Gema Prismática",
+        ITEM_CRYSTAL => "Cristal do Abismo",
+        ITEM_CAVE_MUSHROOM => "Cogumelo Luminoso",
         _ => "Vazio",
     }
 }
@@ -575,6 +587,10 @@ pub fn item_desc(id: u16) -> &'static str {
         ITEM_SCARECROW => "Coloque na grama da fazenda. Colheitas a até 3 espaços rendem +1 unidade.",
         ITEM_SPRINKLER => "Coloque na grama. Rega os 8 espaços ao redor a cada manhã.",
         ITEM_SPRINKLER_PLUS => "Coloque na grama. Rega uma área de 5×5 a cada manhã.",
+        ITEM_IRON => "Minério valioso encontrado nos andares profundos da mina.",
+        ITEM_GEM => "Pedra rara que brilha nas paredes da mina.",
+        ITEM_CRYSTAL => "Cristal precioso das galerias mais profundas.",
+        ITEM_CAVE_MUSHROOM => "Cogumelo da mina. Recupera 35 de energia.",
         _ => "",
     }
 }
@@ -615,6 +631,10 @@ pub fn item_sell_price(id: u16, season: Season) -> u32 {
         ITEM_WOOD => 10,
         ITEM_STONE => 10,
         ITEM_ORE => 50,
+        ITEM_IRON => 105,
+        ITEM_GEM => 280,
+        ITEM_CRYSTAL => 650,
+        ITEM_CAVE_MUSHROOM => 75,
         ITEM_FODDER => 10,
         ITEM_WILDFLOWER => 35,
         ITEM_BREAD => 40,
@@ -641,6 +661,7 @@ pub fn item_edible_energy(id: u16) -> i32 {
         ITEM_OMELET => 65,
         ITEM_CAKE => 90,
         ITEM_JUICE => 55,
+        ITEM_CAVE_MUSHROOM => 35,
         _ => 0,
     }
 }

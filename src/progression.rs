@@ -1,8 +1,8 @@
 use crate::types::*;
 use crate::world::{Game, FARM_H, FARM_W, SFX_ERROR, SFX_UPGRADE};
 
-pub const SKILL_COUNT: usize = 3;
-pub const SKILL_NAMES: [&str; SKILL_COUNT] = ["Cultivo", "Pesca", "Culinária"];
+pub const SKILL_COUNT: usize = 4;
+pub const SKILL_NAMES: [&str; SKILL_COUNT] = ["Cultivo", "Pesca", "Culinária", "Mineração"];
 
 pub struct SkillNode {
     pub skill: usize,
@@ -12,7 +12,7 @@ pub struct SkillNode {
     pub description: &'static str,
 }
 
-pub const NODES: [SkillNode; 8] = [
+pub const NODES: [SkillNode; 11] = [
     SkillNode { skill: 0, level: 2, prerequisite: None, name: "Guardião da Horta", description: "Libera o espantalho: colheitas próximas rendem +1 unidade." },
     SkillNode { skill: 0, level: 3, prerequisite: Some(0), name: "Irrigação Simples", description: "Libera o irrigador que rega os 8 espaços ao redor toda manhã." },
     SkillNode { skill: 0, level: 4, prerequisite: Some(0), name: "Mãos de Colheita", description: "Toda colheita rende +1 unidade adicional." },
@@ -21,6 +21,9 @@ pub const NODES: [SkillNode; 8] = [
     SkillNode { skill: 1, level: 3, prerequisite: Some(4), name: "Caçador de Tesouros", description: "Aumenta a chance de encontrar baús ao pescar." },
     SkillNode { skill: 1, level: 5, prerequisite: Some(5), name: "Pescador Generoso", description: "Uma captura pode render um segundo peixe." },
     SkillNode { skill: 2, level: 2, prerequisite: None, name: "Cozinha de Fazenda", description: "Reserva um ponto para as primeiras receitas quando a cozinha chegar." },
+    SkillNode { skill: 3, level: 2, prerequisite: None, name: "Olho de Garimpeiro", description: "Veios de minério podem render uma peça extra." },
+    SkillNode { skill: 3, level: 3, prerequisite: Some(8), name: "Eco da Montanha", description: "Encontre a escada após quebrar menos rochas." },
+    SkillNode { skill: 3, level: 5, prerequisite: Some(9), name: "Lapidação", description: "Gemas e cristais podem render uma segunda peça." },
 ];
 
 pub struct Recipe {

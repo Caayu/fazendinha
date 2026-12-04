@@ -415,6 +415,17 @@ pub fn draw_tile(
 
     // Tile overlay props
     match tile {
+        40 => {
+            // Town cave entrance: dark arch framed by weathered stone.
+            cv.rect(sx, sy, 16, 16, hex(0x736B62));
+            cv.rect(sx + 2, sy + 3, 12, 13, hex(0x302D39));
+            cv.rect(sx + 4, sy + 5, 8, 11, hex(0x101924));
+            cv.rect(sx + 1, sy + 2, 14, 3, hex(0xA79B84));
+            cv.rect(sx + 2, sy + 5, 2, 9, hex(0x938778));
+            cv.rect(sx + 12, sy + 5, 2, 9, hex(0x938778));
+            cv.pset(sx + 7, sy + 9, hex(0x88D7CE));
+            cv.pset(sx + 8, sy + 8, hex(0xC8FFFF));
+        }
         4 => {
             // Auto-connected wooden fence rails + outlined post!
             let out = hex(0x3B2110);
@@ -695,6 +706,93 @@ pub fn draw_tile(
                 cv.pset(sx + 1, sy + 4, hex(0x9AE7FF));
                 cv.pset(sx + 14, sy + 5, hex(0x9AE7FF));
             }
+        }
+        _ => {}
+    }
+}
+
+pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile: u8, floor: u16, damage: u8, tick: u32) {
+    let h = tile_hash(tx + floor as i32 * 3, ty + floor as i32);
+    let (ground, ground_hi, wall, wall_hi, glow) = match floor {
+        1..=25 => (0x343C43, 0x4E5C56, 0x50575B, 0x808982, 0x9FD47D),
+        26..=50 => (0x433A3C, 0x66504B, 0x604B47, 0xA5795E, 0xF4B967),
+        51..=75 => (0x273849, 0x416078, 0x354F65, 0x6C91A9, 0x72DDF2),
+        _ => (0x302C48, 0x55456E, 0x50406A, 0x9476B0, 0xDCA4FF),
+    };
+    cv.rect(sx, sy, 16, 16, hex(ground));
+    let fx = 2 + (h & 11) as i32;
+    let fy = 2 + ((h >> 5) & 11) as i32;
+    cv.rect(sx + fx, sy + fy, 3, 1, hex(ground_hi));
+    cv.pset(sx + 3 + ((h >> 10) & 9) as i32, sy + 5 + ((h >> 14) & 7) as i32, hex(wall));
+    if (h & 15) == 0 { cv.rect(sx + 7, sy + 11, 5, 1, hex(ground_hi)); }
+    if h % 7 == 0 {
+        cv.rect(sx + 2, sy + 9, 5, 2, hex(ground_hi));
+        cv.rect(sx + 4, sy + 8, 2, 1, hex(wall));
+    }
+    if h % 19 == 0 {
+        cv.rect(sx + 10, sy + 4, 2, 5, hex(wall));
+        cv.pset(sx + 11, sy + 3, hex(glow));
+        cv.pset(sx + 12, sy + 7, hex(glow));
+    }
+    if h % 29 == 0 {
+        cv.rect(sx + 3, sy + 12, 6, 1, hex(wall));
+        cv.rect(sx + 5, sy + 11, 4, 1, hex(ground_hi));
+        cv.pset(sx + 4, sy + 10, hex(glow));
+    }
+
+    match tile {
+        42 => {
+            cv.rect(sx, sy, 16, 16, hex(wall));
+            cv.rect(sx + 1, sy + 1, 13, 6, hex(wall_hi));
+            cv.rect(sx + 3, sy + 8, 13, 6, hex(ground));
+            cv.rect(sx + 6, sy + 7, 2, 7, hex(wall_hi));
+            cv.rect(sx, sy + 14, 16, 2, hex(ground_hi));
+            if (h & 3) == 0 { cv.pset(sx + 11, sy + 4, hex(glow)); }
+        }
+        43..=46 => {
+            let ore = match tile { 44 => 0xE5A560, 45 => 0xF37AB8, 46 => 0x75E7F4, _ => wall_hi };
+            cv.rect(sx + 2, sy + 12, 13, 3, hex(ground));
+            cv.rect(sx + 2, sy + 6, 12, 7, hex(wall));
+            cv.rect(sx + 4, sy + 3, 8, 10, hex(wall_hi));
+            cv.rect(sx + 5, sy + 4, 5, 2, hex(0xB6B5B3));
+            cv.rect(sx + 2, sy + 10, 4, 3, hex(ground_hi));
+            if tile != 43 {
+                cv.rect(sx + 5, sy + 6, 3, 3, hex(ore));
+                cv.rect(sx + 10, sy + 9, 3, 2, hex(ore));
+                cv.pset(sx + 7, sy + 5, hex(0xFFF5DA));
+                if ((tick / 20 + h) & 3) == 0 { cv.pset(sx + 12, sy + 3, hex(ore)); }
+            }
+            if damage > 0 {
+                cv.rect(sx + 7, sy + 7, 1, 5, hex(ground));
+                cv.rect(sx + 8, sy + 9, 3, 1, hex(ground));
+            }
+        }
+        47 => {
+            cv.rect(sx + 2, sy + 2, 12, 12, hex(0x171A24));
+            cv.rect_outline(sx + 2, sy + 2, 12, 12, hex(wall_hi));
+            cv.rect(sx + 5, sy + 3, 2, 11, hex(0xBFA76E));
+            cv.rect(sx + 10, sy + 3, 2, 11, hex(0xBFA76E));
+            for row in [5, 8, 11] { cv.rect(sx + 5, sy + row, 7, 2, hex(0xD7BC7C)); }
+        }
+        48 | 50 => {
+            let open = tile == 48;
+            cv.rect(sx + 1, sy + 2, 14, 12, hex(if open { 0x171A24 } else { wall }));
+            cv.rect_outline(sx + 1, sy + 2, 14, 12, hex(if open { glow } else { wall_hi }));
+            for i in 0..3 { cv.rect(sx + 4 + i * 2, sy + 5 + i * 3, 9 - i * 2, 2, hex(if open { 0x8C8390 } else { 0x716A72 })); }
+            if !open { cv.rect(sx + 4, sy + 3, 8, 2, hex(0xD1876C)); }
+        }
+        49 => {
+            cv.rect(sx + 2, sy + 6, 12, 8, hex(0x3A241F));
+            cv.rect(sx + 3, sy + 7, 10, 6, hex(0xB27A43));
+            cv.rect(sx + 3, sy + 4, 10, 3, hex(0xDFB66A));
+            cv.rect(sx + 7, sy + 5, 3, 8, hex(glow));
+            cv.pset(sx + 8, sy + 2, hex(0xFFF5C5));
+        }
+        51 => {
+            cv.rect(sx + 7, sy + 8, 3, 6, hex(0xECE4CC));
+            cv.rect(sx + 4, sy + 6, 9, 4, hex(glow));
+            cv.rect(sx + 6, sy + 4, 5, 3, hex(glow));
+            cv.pset(sx + 7, sy + 5, hex(0xFFFFFF));
         }
         _ => {}
     }
@@ -1737,6 +1835,25 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.rect(3, 4, 10, 8, hex(0x687080));
             cv.rect(5, 5, 3, 3, hex(0xFF9638));
             cv.rect(9, 8, 3, 3, hex(0xFFD24D));
+        }
+        ITEM_IRON => {
+            cv.rect(3, 5, 10, 8, hex(0x4F5C6A));
+            cv.rect(5, 4, 6, 4, hex(0x8FA4AD));
+            cv.rect(6, 6, 3, 2, hex(0xC8D5CF));
+        }
+        ITEM_GEM | ITEM_CRYSTAL => {
+            let gem = if item == ITEM_GEM { hex(0xF479BC) } else { hex(0x75E7F4) };
+            cv.rect(5, 2, 6, 2, hex(0xFFFFFF));
+            cv.rect(3, 4, 10, 5, gem);
+            cv.rect(5, 9, 6, 3, gem);
+            cv.rect(7, 12, 2, 2, hex(0xFFFFFF));
+            cv.pset(6, 5, hex(0xFFFFFF));
+        }
+        ITEM_CAVE_MUSHROOM => {
+            cv.rect(6, 7, 4, 7, hex(0xE7DDC8));
+            cv.rect(3, 5, 10, 4, hex(0x90DAB1));
+            cv.rect(5, 3, 6, 3, hex(0xA5F2CD));
+            cv.pset(7, 4, hex(0xFFFFFF));
         }
         ITEM_FODDER => {
             cv.rect(3, 4, 10, 9, hex(0xE8C252));

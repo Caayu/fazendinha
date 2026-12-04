@@ -23,7 +23,7 @@ function load(text) {
 }
 
 game.init_game();
-assert.deepEqual(ui().skills.map((skill) => skill.level), [1, 1, 1]);
+assert.deepEqual(ui().skills.map((skill) => skill.level), [1, 1, 1, 1]);
 assert.equal(game.unlock_skill(0), 0, "não permite gastar ponto sem XP");
 
 const original = save();
@@ -64,5 +64,6 @@ assert.match(save(), /^STRUCTS\|10,10,1$/m, "irrigador instalado deve persistir 
 game.init_game();
 load(original.split("\n").filter((line) => !line.startsWith("SKILLS|") && !line.startsWith("STRUCTS|")).join("\n"));
 assert.equal(ui().skills[0].xp, 0, "save antigo deve carregar com progressão inicial");
+assert.equal(ui().skills[3].xp, 0, "save antigo deve iniciar Mineração no nível 1");
 assert.match(save(), /^STRUCTS$/m, "save antigo não deve manter irrigador do carregamento anterior");
 console.log("Progressão WASM: XP, requisitos, criação e save antigo/novo OK");

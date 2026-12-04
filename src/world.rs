@@ -1,4 +1,5 @@
 use crate::npcs::*;
+use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
 use crate::progression::{PlacedStructure, SKILL_COUNT};
 use crate::render::*;
 use crate::types::*;
@@ -78,6 +79,13 @@ pub struct Game {
     pub farm_plots: [FarmPlot; FARM_W * FARM_H],
     pub town_tiles: [u8; TOWN_W * TOWN_H],
     pub indoor_tiles: [[u8; INDOOR_W * INDOOR_H]; 7], // Farmhouse, General, Ranch, Blacksmith, Tavern, Barn, Coop
+    pub mine_tiles: [u8; MINE_W * MINE_H],
+    pub mine_damage: [u8; MINE_W * MINE_H],
+    pub mine_floor: u16,
+    pub mine_deepest: u16,
+    pub mine_broken: u8,
+    pub mine_seed: u32,
+    pub mine_chests: u16,
     pub coop_eggs: [u8; INDOOR_W * INDOOR_H],         // 0=none, 1=egg, 2=golden_egg
 
     // Livestock & Pasture
@@ -290,6 +298,13 @@ impl Game {
             farm_plots: [FarmPlot::default(); FARM_W * FARM_H],
             town_tiles: [0; TOWN_W * TOWN_H],
             indoor_tiles: [[0; INDOOR_W * INDOOR_H]; 7],
+            mine_tiles: [41; MINE_W * MINE_H],
+            mine_damage: [0; MINE_W * MINE_H],
+            mine_floor: 1,
+            mine_deepest: 1,
+            mine_broken: 0,
+            mine_seed: 0xA17E_2026,
+            mine_chests: 0,
             coop_eggs: [0; INDOOR_W * INDOOR_H],
             animals: Vec::with_capacity(16),
             trough_feed: 6,
@@ -334,6 +349,7 @@ impl Game {
             save_json: String::with_capacity(16384),
         };
         g.build_maps();
+        g.generate_mine_floor();
         g.setup_starter_state();
         g.init_critters();
         g.update_npc_schedules();
@@ -638,6 +654,7 @@ impl Game {
         for (x, y) in [(19, 13), (30, 13), (19, 20), (30, 20)] {
             self.town_tiles[y * TOWN_W + x] = 30; // Raised plaza planters
         }
+        self.town_tiles[16 * TOWN_W + 44] = 40; // Cave entrance beyond the east bridge
 
         // 3. Build all 7 Interiors (16 x 12)
         for m in 0..7 {
@@ -856,6 +873,7 @@ impl Game {
         match map {
             MapId::Farm => (FARM_W, FARM_H),
             MapId::Town => (TOWN_W, TOWN_H),
+            MapId::Mine => (MINE_W, MINE_H),
             _ => (INDOOR_W, INDOOR_H),
         }
     }
@@ -876,6 +894,7 @@ impl Game {
             MapId::Tavern => self.indoor_tiles[4][idx],
             MapId::Barn => self.indoor_tiles[5][idx],
             MapId::Coop => self.indoor_tiles[6][idx],
+            MapId::Mine => self.mine_tiles[idx],
         }
     }
 
@@ -925,7 +944,7 @@ impl Game {
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33) {
+        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 42..=46 | 49) {
             return true;
         }
         if map == MapId::Farm {
@@ -1463,6 +1482,10 @@ impl Game {
                 }
             }
             MapId::Town => {
+                if tx == 44 && ty == 16 {
+                    self.enter_mine_floor(1);
+                    return;
+                }
                 if tx <= 0 && (14..=17).contains(&ty) {
                     self.map = MapId::Farm;
                     self.px = (FARM_W as f32 - 2.0) * 16.0;
@@ -1491,6 +1514,13 @@ impl Game {
                         self.push_sfx(SFX_DOOR);
                         self.show_toast(d.name());
                     }
+                }
+            }
+            MapId::Mine => {
+                match self.get_tile(MapId::Mine, tx, ty) {
+                    47 => self.leave_mine(),
+                    48 if self.mine_floor < MINE_FLOORS => self.enter_mine_floor(self.mine_floor + 1),
+                    _ => {}
                 }
             }
             indoor => {
@@ -1527,6 +1557,24 @@ impl Game {
 
     fn update_context_hint(&mut self) {
         self.context_hint.clear();
+        let (fx, fy) = self.front_tile();
+        if self.map == MapId::Mine {
+            let tile = self.get_tile(self.map, fx, fy);
+            self.context_hint = match tile {
+                43..=46 => "[Picareta + Espaço / Clique] Quebrar rocha".into(),
+                49 => "[E / Clique] Abrir baú de marco".into(),
+                50 => format!("Escada selada · {}/{} rochas", self.mine_broken, self.mine_stairs_needed()),
+                51 => "[E / Clique] Coletar Cogumelo Luminoso".into(),
+                47 => "Elevador de saída · caminhe sobre ele".into(),
+                48 => "Escada revelada · caminhe sobre ela".into(),
+                _ => format!("Mina {} / {} · {}", self.mine_floor, MINE_FLOORS, crate::mine::mine_biome(self.mine_floor)),
+            };
+            return;
+        }
+        if self.map == MapId::Town && self.get_tile(self.map, fx, fy) == 40 {
+            self.context_hint.push_str("Entrada da Mina · caminhe até a caverna a leste da ponte");
+            return;
+        }
         // Check nearby NPC
         if let Some(nid) = self.find_nearby_npc(28.0) {
             let name = NPCS[nid].name;
@@ -1637,6 +1685,13 @@ impl Game {
     pub fn interact(&mut self) {
         let (ftx, fty) = self.front_tile();
         let t = self.get_tile(self.map, ftx, fty);
+        if self.map == MapId::Mine {
+            if self.mine_interact_tile(ftx, fty) { return; }
+            if self.inv[self.selected_slot].item == ITEM_PICKAXE {
+                self.mine_hit(ftx, fty);
+            }
+            return;
+        }
 
         // Shop counter inside any shop!
         if t == 8 {
@@ -1737,6 +1792,18 @@ impl Game {
         } else {
             self.front_tile()
         };
+
+        if self.map == MapId::Mine {
+            if held == ITEM_PICKAXE {
+                self.mine_hit(tx, ty);
+                return;
+            }
+            if self.mine_interact_tile(tx, ty) { return; }
+            if item_edible_energy(held) == 0 {
+                self.show_toast("Use a Picareta para minerar. Cogumelos dão energia!");
+                return;
+            }
+        }
 
         // First: if clicking ripe crop / egg / flower with non-destructive hand/seed, harvest it!
         if !matches!(held, ITEM_PICKAXE | ITEM_AXE) && self.try_harvest_or_pickup(tx, ty) {
@@ -2769,7 +2836,12 @@ impl Game {
                         w: SCREEN_W as i32,
                         h: SCREEN_H as i32,
                     };
-                    draw_tile(&mut cv, sx, sy, tx, ty, tile, nmask, map, season, tick);
+                    if map == MapId::Mine {
+                        let damage = self.mine_damage[ty as usize * MINE_W + tx as usize];
+                        draw_mine_tile(&mut cv, sx, sy, tx, ty, tile, self.mine_floor, damage, tick);
+                    } else {
+                        draw_tile(&mut cv, sx, sy, tx, ty, tile, nmask, map, season, tick);
+                    }
                     if map == MapId::Farm {
                         let plot = &self.farm_plots[(ty as usize) * FARM_W + (tx as usize)];
                         draw_farm_plot(&mut cv, sx, sy, plot, smask, tick);
@@ -2786,10 +2858,11 @@ impl Game {
             }
         }
 
-        // Front-tile & hover-tile target cursor on Farm!
-        if map == MapId::Farm {
+        // Front-tile & hover-tile target cursor on Farm and in the Mine.
+        if map == MapId::Farm || map == MapId::Mine {
             let held = self.inv[self.selected_slot].item;
-            if item_is_tool(held) || item_is_seed(held).is_some() {
+            if (map == MapId::Farm && (item_is_tool(held) || item_is_seed(held).is_some()))
+                || (map == MapId::Mine && held == ITEM_PICKAXE) {
                 let (ftx, fty) = self.front_tile();
                 let fsx = ftx * 16 - cam_x;
                 let fsy = fty * 16 - cam_y;

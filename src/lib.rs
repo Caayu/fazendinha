@@ -1,10 +1,12 @@
 pub mod npcs;
+pub mod mine;
 pub mod progression;
 pub mod render;
 pub mod types;
 pub mod world;
 
 use npcs::*;
+use mine::*;
 use progression::*;
 use render::*;
 use std::cell::UnsafeCell;
@@ -90,6 +92,11 @@ pub extern "C" fn unlock_skill(node: u32) -> u8 {
 #[no_mangle]
 pub extern "C" fn craft_item(recipe: u32) -> u8 {
     game().craft_recipe(recipe as usize) as u8
+}
+
+#[no_mangle]
+pub extern "C" fn mine_travel(floor: u32) -> u8 {
+    game().travel_mine(floor as u16) as u8
 }
 
 #[no_mangle]
@@ -594,6 +601,9 @@ pub extern "C" fn build_ui_json() -> *const u8 {
     }
     s.push_str("],");
 
+    let _ = write!(s, "\"mineFloor\":{},\"mineDeepest\":{},\"mineBroken\":{},\"mineNeeded\":{},\"mineBiome\":\"{}\",",
+        g.mine_floor, g.mine_deepest, g.mine_broken, g.mine_stairs_needed(), mine_biome(g.mine_floor));
+
     // Inventory slots
     s.push_str("\"inv\":[");
     for i in 0..INV_SIZE {
@@ -755,7 +765,12 @@ pub extern "C" fn export_save() -> *const u8 {
     }
     out.push('\n');
 
-    let _ = writeln!(out, "SKILLS|{}|{}|{}|{}|{}", g.skill_xp[0], g.skill_xp[1], g.skill_xp[2], g.skill_points, g.skill_unlocks);
+    let _ = writeln!(out, "SKILLS|{}|{}|{}|{}|{}|{}", g.skill_xp[0], g.skill_xp[1], g.skill_xp[2], g.skill_points, g.skill_unlocks, g.skill_xp[3]);
+    let _ = write!(out, "MINE|{}|{}|{}|{}|{}|", g.mine_floor, g.mine_deepest, g.mine_broken, g.mine_seed, g.mine_chests);
+    for (&tile, &damage) in g.mine_tiles.iter().zip(g.mine_damage.iter()) {
+        let _ = write!(out, "{:02X}{:X}", tile, damage.min(15));
+    }
+    out.push('\n');
     out.push_str("STRUCTS");
     for structure in &g.structures {
         let _ = write!(out, "|{},{},{}", structure.x, structure.y, structure.kind);
@@ -801,6 +816,12 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
     g.skill_xp = [0; SKILL_COUNT];
     g.skill_points = 0;
     g.skill_unlocks = 0;
+    g.mine_floor = 1;
+    g.mine_deepest = 1;
+    g.mine_broken = 0;
+    g.mine_seed = 0xA17E_2026;
+    g.mine_chests = 0;
+    g.generate_mine_floor();
     for line in data.lines() {
         let parts: Vec<&str> = line.split('|').collect();
         if parts.is_empty() {
@@ -836,11 +857,34 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
                 }
             }
             "SKILLS" if parts.len() >= 6 => {
-                for i in 0..SKILL_COUNT {
+                for i in 0..3 {
                     g.skill_xp[i] = parts[i + 1].parse::<u32>().unwrap_or(0).min(xp_for_level(10));
                 }
-                g.skill_points = parts[4].parse::<u16>().unwrap_or(0).min(27);
+                g.skill_xp[3] = parts.get(6).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0).min(xp_for_level(10));
+                g.skill_points = parts[4].parse::<u16>().unwrap_or(0).min(36);
                 g.skill_unlocks = parts[5].parse::<u16>().unwrap_or(0) & ((1 << NODES.len()) - 1);
+            }
+            "MINE" if parts.len() >= 7 => {
+                g.mine_floor = parts[1].parse::<u16>().unwrap_or(1).clamp(1, MINE_FLOORS);
+                g.mine_deepest = parts[2].parse::<u16>().unwrap_or(1).clamp(g.mine_floor, MINE_FLOORS);
+                g.mine_broken = parts[3].parse::<u8>().unwrap_or(0);
+                g.mine_seed = parts[4].parse().unwrap_or(0xA17E_2026);
+                g.mine_chests = parts[5].parse::<u16>().unwrap_or(0) & 0x03ff;
+                g.generate_mine_floor();
+                let raw = parts[6].as_bytes();
+                if raw.len() == MINE_W * MINE_H * 3 {
+                    for idx in 0..g.mine_tiles.len() {
+                        let chunk = &raw[idx * 3..idx * 3 + 3];
+                        if let Ok(piece) = core::str::from_utf8(chunk) {
+                            if let (Ok(tile), Ok(damage)) = (u8::from_str_radix(&piece[..2], 16), u8::from_str_radix(&piece[2..], 16)) {
+                                if (41..=51).contains(&tile) && damage <= 3 {
+                                    g.mine_tiles[idx] = tile;
+                                    g.mine_damage[idx] = damage;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             "STRUCTS" => {
                 g.structures.clear();

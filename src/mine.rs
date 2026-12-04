@@ -106,16 +106,16 @@ impl Game {
     }
 
     pub fn leave_mine(&mut self) {
-        self.map = MapId::Town;
-        self.px = 43.5 * 16.0;
-        self.py = 16.5 * 16.0;
+        self.map = MapId::Mountain;
+        self.px = 24.5 * 16.0;
+        self.py = 12.5 * 16.0;
         self.pdir = 2;
         self.push_sfx(SFX_DOOR);
-        self.show_toast("De volta à Vila Mineral. A mina espera por você!");
+        self.show_toast("De volta à Montanha da Mina.");
     }
 
     pub fn travel_mine(&mut self, floor: u16) -> bool {
-        if self.map != MapId::Mine && self.map != MapId::Town { return false; }
+        if self.map != MapId::Mine && self.map != MapId::Mountain { return false; }
         if floor == 0 {
             if self.map == MapId::Mine { self.leave_mine(); return true; }
             return false;

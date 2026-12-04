@@ -57,13 +57,34 @@ const original = save();
 let lines = original.split("\n");
 let header = lines[0].split("|");
 header[13] = "1";
-header[14] = String((43 * 16 + 8) * 10000 + (16 * 16 + 8));
+header[14] = String((41 * 16 + 8) * 10000 + (16 * 16 + 8));
 lines[0] = header.join("|");
 load(lines.join("\n"));
+assert.equal(game.mine_travel(1), 0, "o elevador exige chegar à montanha");
 game.set_input(8);
-for (let i = 0; i < 5 && ui().mapIdx !== 9; i++) game.tick_game(0.05);
+for (let i = 0; i < 30 && ui().mapIdx !== 10; i++) game.tick_game(0.05);
 game.set_input(0);
-assert.equal(ui().mapIdx, 9, "a entrada leste da Vila deve levar à mina");
+assert.equal(ui().mapIdx, 10, "a estrada leste da Vila deve levar à montanha");
+const mountainSave = save();
+game.init_game();
+load(mountainSave);
+assert.equal(ui().mapIdx, 10, "um save na montanha deve restaurar o terceiro mapa");
+function playerPosition() {
+  const packed = Number(save().split("\n")[0].split("|")[14]);
+  return [Math.floor(packed / 10000), packed % 10000];
+}
+game.set_input(8);
+for (let i = 0; i < 90 && playerPosition()[0] < 20 * 16 + 8; i++) game.tick_game(0.05);
+game.set_input(0);
+assert.ok(playerPosition()[0] >= 20 * 16 + 8, "a trilha da montanha deve seguir para leste");
+game.set_input(1);
+for (let i = 0; i < 25 && playerPosition()[1] > 12 * 16 + 8; i++) game.tick_game(0.05);
+game.set_input(0);
+assert.ok(playerPosition()[1] <= 12 * 16 + 8, "a trilha deve subir até a caverna");
+game.set_input(8);
+for (let i = 0; i < 50 && ui().mapIdx !== 9; i++) game.tick_game(0.05);
+game.set_input(0);
+assert.equal(ui().mapIdx, 9, "caminhar pela abertura da caverna deve levar à mina");
 assert.equal(ui().mineFloor, 1);
 
 for (let floor = 1; floor <= 100; floor++) {
@@ -154,6 +175,6 @@ assert.equal(mineTiles()[13 * W + 18], 41, "baú aberto deve persistir");
 assert.equal(game.mine_travel(15), 0, "elevador não pode saltar para andar não descoberto");
 assert.equal(game.mine_travel(10), 1, "andar descoberto deve estar no elevador");
 assert.equal(game.mine_travel(0), 1, "elevador deve sair da mina");
-assert.equal(ui().mapIdx, 1);
+assert.equal(ui().mapIdx, 10);
 
-console.log("Mina WASM: entrada, 100 andares alcançáveis, mineração, baús, elevador e save OK");
+console.log("Mina WASM: vila, montanha, caverna, 100 andares, mineração, baús, elevador e save OK");

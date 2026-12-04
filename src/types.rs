@@ -72,6 +72,7 @@ pub enum MapId {
     Barn = 7,
     Coop = 8,
     Mine = 9,
+    Mountain = 10,
 }
 
 impl MapId {
@@ -87,6 +88,7 @@ impl MapId {
             7 => MapId::Barn,
             8 => MapId::Coop,
             9 => MapId::Mine,
+            10 => MapId::Mountain,
             _ => MapId::Coop,
         }
     }
@@ -103,11 +105,12 @@ impl MapId {
             MapId::Barn => "Celeiro (Vacas & Ovelhas)",
             MapId::Coop => "Galinheiro (Galinhas)",
             MapId::Mine => "Mina do Vale",
+            MapId::Mountain => "Montanha da Mina",
         }
     }
 
     pub fn is_indoor(self) -> bool {
-        !matches!(self, MapId::Farm | MapId::Town)
+        !matches!(self, MapId::Farm | MapId::Town | MapId::Mountain)
     }
 }
 

@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fazendinha Vale Verde • WebAssembly Pixel RPG</title>
-  <link rel="stylesheet" href="style.css?v=mina-hud-20261204" />
+  <link rel="stylesheet" href="style.css?v=menu-20261204" />
 </head>
 <body>
   <div id="viewport-wrap">
-    <canvas id="game-canvas" width="480" height="270"></canvas>
+    <canvas id="game-canvas" width="480" height="270" inert></canvas>
 
     <!-- Top-Left Location & Quick Controls Badge -->
-    <div id="hud-top-left" class="wood-panel">
+    <div id="hud-top-left" class="wood-panel" inert>
       <div class="loc-row">
         <span class="wasm-badge">WASM</span>
         <span id="hud-map-name">Fazenda Vale Verde</span>
@@ -26,6 +26,7 @@
         <button id="btn-mine" class="hud-btn" title="Mina e elevador (Tecla G)">⛏️ Mina <kbd>G</kbd></button>
         <button id="btn-audio" class="hud-btn" title="Ativar/Desativar Música e Efeitos">🎵 Som: ON</button>
         <button id="btn-save" class="hud-btn" title="Salvar Progresso no Navegador">💾 Salvar</button>
+        <button id="btn-menu" class="hud-btn" title="Pausar e abrir o menu (Esc)">☰ Menu <kbd>Esc</kbd></button>
         <button id="btn-profiles" class="hud-btn" title="Selecionar fazenda salva neste navegador">👤 Saves</button>
       </div>
     </div>
@@ -93,9 +94,27 @@
     <div id="modal-backdrop" class="modal-backdrop" hidden>
       <div id="modal-box" class="parchment-modal"></div>
     </div>
+
+    <div id="menu-screen" class="menu-screen" role="dialog" aria-modal="true" aria-label="Menu principal">
+      <canvas id="menu-art" width="480" height="270" aria-hidden="true"></canvas>
+      <div class="menu-vignette" aria-hidden="true"></div>
+      <div class="menu-shell">
+        <header class="menu-brand">
+          <span class="menu-overline">✦ UMA VIDA NOVA NO CAMPO ✦</span>
+          <h1 class="menu-title-text">Fazendinha Vale Verde</h1>
+          <canvas id="menu-logo-art" width="440" height="112" aria-hidden="true"></canvas>
+          <span class="menu-brand-flourish" aria-hidden="true">✿ · ✦ · ✿</span>
+        </header>
+        <main id="menu-content" class="menu-panel" aria-live="polite">
+          <p class="menu-loading">Preparando o vale...</p>
+        </main>
+        <p class="menu-footer">Um cantinho para plantar, explorar e recomeçar.</p>
+      </div>
+    </div>
   </div>
 
-  <script src="save-store.js?v=mina-20261204"></script>
-  <script src="app.js?v=montanha-20261204"></script>
+  <script src="save-store.js?v=menu-20261204"></script>
+  <script src="title-art.js?v=menu-20261204"></script>
+  <script src="app.js?v=menu-20261204"></script>
 </body>
 </html>

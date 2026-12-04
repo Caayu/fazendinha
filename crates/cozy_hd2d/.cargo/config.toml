@@ -1,2 +1,7 @@
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg", "getrandom_backend=\"wasm_js\""]
+
+# rustc overflows its default stack compiling bevy_ui_render with debuginfo on Windows
+# (STATUS_STACK_BUFFER_OVERRUN). A bigger stack fixes it without changing dependencies.
+[env]
+RUST_MIN_STACK = "268435456"

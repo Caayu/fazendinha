@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Fazendinha Vale Verde — Experimento Cozy HD-2D (WebGPU)</title>
+    <title>Fazendinha Vale Verde — Cozy HD-2D (WebGPU)</title>
     <style>
       :root {
         color-scheme: dark;
@@ -156,32 +156,56 @@
         window.__HD2D_STATUS = { ok: false, reason: detail || "WebGPU unavailable" };
       }
 
-      // Lightweight browser-side rAF frame-time tracker for objective WebGPU P50/P95/P99 verification
+      // Browser-side rAF frame-time tracker. Every frame after the first one is recorded (no
+      // outlier is dropped): long frames are exactly what the stutter counters must show.
+      // The authoritative in-engine numbers come from ?bench=1 (window.__hd2dModule.hd2d_bench_json()).
       const rafDeltas = [];
-      let prevTs = performance.now();
+      let prevTs = null;
+      let totalFrames = 0;
+      let over33 = 0;
+      let over50 = 0;
+      let worst = 0;
       function trackFrame(now) {
-        const dt = now - prevTs;
-        prevTs = now;
-        if (dt > 0.2 && dt < 250) {
+        if (prevTs !== null) {
+          const dt = now - prevTs;
+          totalFrames += 1;
+          if (dt > 33.4) over33 += 1;
+          if (dt > 50) over50 += 1;
+          worst = Math.max(worst, dt);
           rafDeltas.push(dt);
-          if (rafDeltas.length > 600) rafDeltas.shift();
+          if (rafDeltas.length > 1200) rafDeltas.shift();
         }
+        prevTs = now;
         requestAnimationFrame(trackFrame);
       }
+      // Hidden tabs throttle rAF; restart the delta so a background period is not one huge frame.
+      document.addEventListener("visibilitychange", () => {
+        prevTs = null;
+      });
       window.__getHd2dFrameStats = () => {
         if (!rafDeltas.length) return null;
         const sorted = [...rafDeltas].sort((a, b) => a - b);
         const n = sorted.length;
         const mean = sorted.reduce((acc, v) => acc + v, 0) / n;
+        const pick = (q) => +sorted[Math.min(n - 1, Math.floor(n * q))].toFixed(3);
         return {
           samples: n,
+          totalFrames,
           avgFps: +(1000 / mean).toFixed(2),
           meanMs: +mean.toFixed(3),
-          p50Ms: +sorted[Math.floor(n * 0.5)].toFixed(3),
-          p95Ms: +sorted[Math.floor(n * 0.95)].toFixed(3),
-          p99Ms: +sorted[Math.min(n - 1, Math.floor(n * 0.99))].toFixed(3),
+          p50Ms: pick(0.5),
+          p95Ms: pick(0.95),
+          p99Ms: pick(0.99),
+          maxMs: +sorted[n - 1].toFixed(3),
+          worstEverMs: +worst.toFixed(3),
+          framesOver33Ms: over33,
+          framesOver50Ms: over50,
         };
       };
+      const canvas = document.getElementById("bevy-canvas");
+      // Right click is a game action (interact), never the browser menu.
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+      canvas.addEventListener("pointerdown", () => canvas.focus());
 
       async function boot() {
         if (!("gpu" in navigator) || !navigator.gpu) {
@@ -208,11 +232,13 @@
 
         try {
           const mod = await import("./pkg/cozy_hd2d.js");
+          window.__hd2dModule = mod;
           requestAnimationFrame(trackFrame);
           // Hide loading overlay right as Bevy enters its winit event loop
           setTimeout(() => {
             loadingEl.hidden = true;
             window.__HD2D_STATUS = { ok: true };
+            canvas.focus();
           }, 900);
           await mod.default();
         } catch (err) {

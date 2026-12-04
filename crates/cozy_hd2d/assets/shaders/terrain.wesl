@@ -10,6 +10,8 @@ struct TerrainParams {
     map_size: vec2<f32>,
     sun_warmth: f32,
     dapple_strength: f32,
+    // rgb: seasonal grass multiplier, w: snow cover
+    grass_tint: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> terrain_params: TerrainParams;
@@ -63,6 +65,7 @@ fn fragment(
     var col = mix(grass_cool, grass_mid, smoothstep(0.25, 0.72, n_broad));
     col = mix(col, grass_warm, smoothstep(0.48, 0.88, n_fine) * 0.65);
     col += vec3<f32>(texel_grain * 0.5, texel_grain, texel_grain * 0.3);
+    col *= terrain_params.grass_tint.rgb;
 
     var roughness = 0.88;
 
@@ -106,6 +109,13 @@ fn fragment(
         // Perturb world normal for genuine 3D sunlit furrow ridges!
         let n_perturb = normalize(vec3<f32>(0.0, 1.0, cos(local.y * 18.849556) * 0.34 * bed_mask));
         pbr_input.N = normalize(mix(pbr_input.N, n_perturb, bed_mask));
+    }
+
+    // Winter: soft snow settles on grass and roads but never on tilled beds or water banks.
+    let snow = terrain_params.grass_tint.w * (1.0 - stone_mask * 0.6) * smoothstep(0.15, 0.55, value_noise(wp * 1.7) + 0.35);
+    if splat_tile.g < 0.5 {
+        col = mix(col, vec3<f32>(0.86, 0.90, 0.97), clamp(snow, 0.0, 1.0));
+        roughness = mix(roughness, 0.62, clamp(snow, 0.0, 1.0));
     }
 
     // Gentle drifting cloud-dappled sunlight across the valley

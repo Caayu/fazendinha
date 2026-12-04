@@ -11,7 +11,12 @@ use bevy::{
     prelude::*,
 };
 
-use crate::materials::{GraphicsProfile, SharedMaterials, TerrainMaterial, WaterMaterial};
+use crate::{
+    materials::{GraphicsProfile, SharedMaterials, TerrainMaterial, WaterMaterial},
+    scene::{ActiveScene, LightingKind},
+    sim::SimResource,
+};
+use fazendinha_wasm::types::Weather;
 
 #[derive(Component)]
 pub struct SunLight;
@@ -209,10 +214,23 @@ pub fn spawn_lighting(commands: &mut Commands, profile: GraphicsProfile) {
     ));
 }
 
-/// Synchronizes solar angle, sky-blue ambient bounce, water sparkle, and warm night window lights
-/// with the authoritative `game.minutes` clock.
-pub fn update_day_night_lighting(
-    minutes: f32,
+/// Last values pushed into shared materials (they are only touched when these change).
+#[derive(Resource, Default)]
+pub struct LightingState {
+    material_key: Option<(u8, i32, u8, usize)>,
+}
+
+fn rgb(v: Vec3) -> Color {
+    Color::srgb(v.x, v.y, v.z)
+}
+
+/// Day/night, weather and per-scene lighting (outdoors, interiors, mine).
+#[allow(clippy::too_many_arguments)]
+pub fn update_lighting(
+    sim: Res<SimResource>,
+    active: Res<ActiveScene>,
+    profile: Res<GraphicsProfile>,
+    mut state: ResMut<LightingState>,
     mut sun_q: Query<(&mut DirectionalLight, &mut Transform), With<SunLight>>,
     mut night_lights: Query<(&mut PointLight, &CozyNightPointLight)>,
     mut ambient: ResMut<GlobalAmbientLight>,
@@ -222,47 +240,99 @@ pub fn update_day_night_lighting(
     mut terrain_mats: ResMut<Assets<TerrainMaterial>>,
     mut water_mats: ResMut<Assets<WaterMaterial>>,
 ) {
-    let kf = sample_keyframe(minutes);
+    let game = &sim.game;
+    let kind = active.lighting.unwrap_or(LightingKind::Outdoor);
+    let mut kf = sample_keyframe(game.minutes);
+    let rain = game.weather == Weather::Rainy && kind == LightingKind::Outdoor;
+    if rain {
+        // Overcast but still cozy and readable: softer sun, cooler grey-blue sky.
+        kf.sun_illuminance *= 0.55;
+        kf.sun_color = kf.sun_color.lerp(Vec3::new(0.80, 0.86, 0.95), 0.5);
+        kf.ambient_color = kf.ambient_color.lerp(Vec3::new(0.72, 0.78, 0.88), 0.45);
+        kf.clear_color = kf.clear_color.lerp(Vec3::new(0.52, 0.58, 0.66), 0.55);
+        kf.dapple *= 0.3;
+        kf.sparkle *= 0.4;
+    }
+    let night = kf.window_glow;
+
+    let (sun_lux, sun_col, sun_shadows, amb_col, amb_bright, clear) = match kind {
+        LightingKind::Outdoor => (kf.sun_illuminance, kf.sun_color, true, kf.ambient_color, kf.ambient_brightness, kf.clear_color),
+        LightingKind::Interior => {
+            // Soft daylight through the windows by day, warm lamplight at night.
+            let day = 1.0 - night;
+            (
+                2_600.0 * day + 400.0,
+                Vec3::new(1.0, 0.95, 0.86),
+                false,
+                Vec3::new(1.0, 0.90, 0.78).lerp(Vec3::new(0.86, 0.80, 0.92), night * 0.4),
+                620.0 + 180.0 * day,
+                Vec3::new(0.10, 0.08, 0.07),
+            )
+        }
+        // Neutral, fairly bright work light so each biome keeps its own palette (moss, amber, blue,
+        // violet); torches and the lantern add the warm pools.
+        LightingKind::Mine => (1_300.0, Vec3::new(1.0, 0.94, 0.86), false, Vec3::new(0.88, 0.88, 0.92), 540.0, Vec3::new(0.02, 0.02, 0.03)),
+    };
 
     if let Ok((mut light, mut tf)) = sun_q.single_mut() {
-        light.color = Color::srgb(kf.sun_color.x, kf.sun_color.y, kf.sun_color.z);
-        light.illuminance = kf.sun_illuminance;
-        let dir = if kf.sun_dir.length_squared() > 0.001 {
-            kf.sun_dir
-        } else {
-            Vec3::new(-0.2, -0.9, -0.3).normalize()
-        };
-        *tf = Transform::from_xyz(22.0, 25.0, 16.0).looking_to(dir, Vec3::Y);
+        light.color = rgb(sun_col);
+        light.illuminance = sun_lux;
+        let shadows = sun_shadows && profile.shadow_cascades() > 0;
+        if light.shadow_maps_enabled != shadows {
+            light.shadow_maps_enabled = shadows;
+        }
+        let dir = if kind == LightingKind::Outdoor && kf.sun_dir.length_squared() > 0.001 { kf.sun_dir } else { Vec3::new(-0.3, -0.9, -0.3).normalize() };
+        let want = Transform::from_xyz(22.0, 25.0, 16.0).looking_to(dir, Vec3::Y);
+        if *tf != want {
+            *tf = want;
+        }
     }
+    ambient.color = rgb(amb_col);
+    ambient.brightness = amb_bright;
+    clear_color.0 = rgb(clear);
 
-    ambient.color = Color::srgb(kf.ambient_color.x, kf.ambient_color.y, kf.ambient_color.z);
-    ambient.brightness = kf.ambient_brightness;
-    clear_color.0 = Color::srgb(kf.clear_color.x, kf.clear_color.y, kf.clear_color.z);
-
+    // Lamps follow the evening outdoors and indoors; mine lights are always on (not night-only).
+    let lamp = match kind {
+        LightingKind::Outdoor => night,
+        LightingKind::Interior => 0.35 + night * 0.65,
+        LightingKind::Mine => 1.0,
+    };
     for (mut pt, cfg) in &mut night_lights {
-        pt.intensity = cfg.max_intensity * kf.window_glow;
+        let want = cfg.max_intensity * lamp;
+        if (pt.intensity - want).abs() > 1.0 {
+            pt.intensity = want;
+        }
     }
 
-    if let Some(mut win_mat) = std_mats.get_mut(&shared.window_glow) {
-        let day_glass = Vec3::new(0.58, 0.78, 0.94);
-        let night_glass = Vec3::new(1.00, 0.84, 0.54);
-        let c = day_glass.lerp(night_glass, kf.window_glow);
-        win_mat.base_color = Color::srgb(c.x, c.y, c.z);
-        let e = kf.window_glow * 4.2;
-        win_mat.emissive = LinearRgba::rgb(e * 1.0, e * 0.68, e * 0.28);
+    // Shared materials: only when the quantized state changes (no per-frame uploads).
+    let key = (kind as u8, (game.minutes / 2.0) as i32, rain as u8, active.transitions as usize);
+    if state.material_key == Some(key) {
+        return;
     }
-
-    if let Some(mut lan_mat) = std_mats.get_mut(&shared.lantern_glow) {
-        let e = 0.25 + kf.window_glow * 5.2;
-        lan_mat.emissive = LinearRgba::rgb(e * 1.0, e * 0.72, e * 0.30);
+    state.material_key = Some(key);
+    if let Some(mut m) = std_mats.get_mut(&shared.window_glow) {
+        let glow = if kind == LightingKind::Outdoor { night } else { lamp };
+        let c = Vec3::new(0.58, 0.78, 0.94).lerp(Vec3::new(1.00, 0.84, 0.54), glow);
+        m.base_color = rgb(c);
+        let e = glow * 4.2;
+        m.emissive = LinearRgba::rgb(e, e * 0.68, e * 0.28);
     }
-
-    if let Some(mut t_mat) = terrain_mats.get_mut(&shared.terrain) {
-        t_mat.extension.params.dapple_strength = kf.dapple;
-        t_mat.extension.params.sun_warmth = 1.0 - kf.window_glow * 0.5;
+    if let Some(mut m) = std_mats.get_mut(&shared.lantern_glow) {
+        let e = 0.25 + lamp * 5.2;
+        m.emissive = LinearRgba::rgb(e, e * 0.72, e * 0.30);
     }
-
-    if let Some(mut w_mat) = water_mats.get_mut(&shared.water) {
-        w_mat.extension.params.sparkle_intensity = kf.sparkle;
+    if let Some(mut m) = std_mats.get_mut(&shared.window_indoor) {
+        // Windows seen from inside: bright sky by day, deep blue at night.
+        let day = 1.0 - night;
+        let c = Vec3::new(0.16, 0.20, 0.36).lerp(Vec3::new(0.86, 0.95, 1.0), day);
+        m.base_color = rgb(c);
+        m.emissive = LinearRgba::rgb(0.25 + 1.15 * day, 0.30 + 1.30 * day, 0.55 + 1.25 * day);
+    }
+    for (_, m) in terrain_mats.iter_mut() {
+        m.extension.params.dapple_strength = kf.dapple;
+        m.extension.params.sun_warmth = 1.0 - night * 0.5;
+    }
+    if let Some(mut w) = water_mats.get_mut(&shared.water) {
+        w.extension.params.sparkle_intensity = kf.sparkle;
     }
 }

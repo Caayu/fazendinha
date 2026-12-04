@@ -4,14 +4,21 @@
 use bevy::{
     asset::{uuid_handle, RenderAssetUsages},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
-    pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{
+        ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+        MaterialPlugin,
+    },
     prelude::*,
-    render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat},
+    render::render_resource::{
+        AsBindGroup, CompareFunction, Extent3d, RenderPipelineDescriptor, ShaderType,
+        SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+    },
     shader::ShaderRef,
 };
 use fazendinha_wasm::{
-    types::MapId,
-    world::{Game, FARM_H, FARM_W},
+    types::{MapId, Season},
+    world::{Game, FARM_W},
 };
 
 pub const TERRAIN_SHADER_HANDLE: Handle<Shader> =
@@ -65,9 +72,6 @@ impl GraphicsProfile {
         }
     }
 
-    pub fn point_light_shadows(self) -> bool {
-        false
-    }
 }
 
 #[derive(Clone, Copy, Debug, Reflect, ShaderType)]
@@ -75,6 +79,8 @@ pub struct TerrainParams {
     pub map_size: Vec2,
     pub sun_warmth: f32,
     pub dapple_strength: f32,
+    /// rgb: seasonal grass multiplier, w: snow cover (0..1).
+    pub grass_tint: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
@@ -139,11 +145,31 @@ impl MaterialExtension for WindExtension {
 
 pub type WindMaterial = ExtendedMaterial<StandardMaterial, WindExtension>;
 
+/// Draws on top of everything (no depth test, no depth write): used only for the player's
+/// silhouette while a building or tree hides them.
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct XrayExtension {}
+
+impl MaterialExtension for XrayExtension {
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(depth) = descriptor.depth_stencil.as_mut() {
+            depth.depth_compare = Some(CompareFunction::Always);
+            depth.depth_write_enabled = Some(false);
+        }
+        Ok(())
+    }
+}
+
+pub type XrayMaterial = ExtendedMaterial<StandardMaterial, XrayExtension>;
+
 /// Holds shared material handles so scene entities batch cleanly without material proliferation.
 #[derive(Resource, Clone)]
 pub struct SharedMaterials {
-    pub terrain: Handle<TerrainMaterial>,
-    pub splat_image: Handle<Image>,
     pub water: Handle<WaterMaterial>,
     pub tree_canopy_wind: Handle<WindMaterial>,
     pub meadow_foliage_wind: Handle<WindMaterial>,
@@ -162,6 +188,22 @@ pub struct SharedMaterials {
     pub tile_selector: Handle<StandardMaterial>,
     pub smoke_puff: Handle<StandardMaterial>,
     pub firefly_glow: Handle<StandardMaterial>,
+    /// Vertex-coloured matte surfaces (most props, interiors, town facades).
+    pub painted: Handle<StandardMaterial>,
+    /// Vertex-coloured polished surfaces (glass, varnish, metal trims).
+    pub painted_gloss: Handle<StandardMaterial>,
+    /// Translucent stand-in for an occluding building while the player walks behind it.
+    pub painted_ghost: Handle<StandardMaterial>,
+    pub roof_blue: Handle<StandardMaterial>,
+    pub roof_rose: Handle<StandardMaterial>,
+    /// Warm self-lit glow used by lamps, forge embers and crystals (vertex-coloured).
+    pub ember_glow: Handle<StandardMaterial>,
+    /// Ground marker drawn when a click target is out of reach.
+    pub tile_blocked: Handle<StandardMaterial>,
+    /// Fountain spray droplets.
+    pub droplet: Handle<StandardMaterial>,
+    /// Interior window panes (daylight outside by day, night sky after dusk).
+    pub window_indoor: Handle<StandardMaterial>,
 }
 
 pub struct CozyMaterialsPlugin;
@@ -197,6 +239,7 @@ impl Plugin for CozyMaterialsPlugin {
             MaterialPlugin::<TerrainMaterial>::default(),
             MaterialPlugin::<WaterMaterial>::default(),
             MaterialPlugin::<WindMaterial>::default(),
+            MaterialPlugin::<XrayMaterial>::default(),
         ));
     }
 }
@@ -218,62 +261,79 @@ pub fn make_pixel_art_image(width: u32, height: u32, rgba: Vec<u8>) -> Image {
     img
 }
 
-/// Builds the `44x32` linear-filtered terrain splat texture encoding paths, stone banks, tilled soil, and moisture.
-pub fn build_splat_bytes(game: &Game) -> Vec<u8> {
-    let mut bytes = vec![0u8; FARM_W * FARM_H * 4];
-    for ty in 0..FARM_H {
-        for tx in 0..FARM_W {
-            let t = game.get_tile(MapId::Farm, tx as i32, ty as i32);
-            let plot = game.farm_plots[ty * FARM_W + tx];
-
-            // R channel: 0 = grass, 128 = dirt path / courtyard, 255 = stone / pond cobble
+/// Builds a map's terrain splat texture: R = surface (0 grass, 128 earth, 255 cobble/stone),
+/// G = tilled soil, B = watered soil. One texel per simulation tile.
+pub fn build_splat_bytes(game: &Game, map: MapId) -> Vec<u8> {
+    let (w, h) = game.map_dims(map);
+    let mut bytes = vec![0u8; w * h * 4];
+    for ty in 0..h {
+        for tx in 0..w {
+            let t = game.get_tile(map, tx as i32, ty as i32);
             let mut surface_r = match t {
-                1 => 128u8,
-                2 => 255u8,
+                1 | 53 => 128u8,
+                // Cobbles, fountain base, plaza slabs and the stone paving patch (34).
+                2 | 16 | 29 | 30 | 34 => 255u8,
                 3 => 235u8,
                 7 => 140u8,
+                40 => 150u8,
+                52 => 200u8,
                 _ => 0u8,
             };
-
-            // Add a natural sandy/cobble shoreline halo right around the pond (x 4..=9, y 23..=27)
-            if surface_r == 0 && (3..=10).contains(&tx) && (22..=28).contains(&ty) {
+            let near = |dx: i32, dy: i32, ids: &[u8]| ids.contains(&game.get_tile(map, tx as i32 + dx, ty as i32 + dy));
+            // Sandy banks around water and packed earth in front of every door.
+            if surface_r == 0 && (near(1, 0, &[3]) || near(-1, 0, &[3]) || near(0, 1, &[3]) || near(0, -1, &[3])) {
                 surface_r = 128;
             }
-            // Add warm packed-earth courtyard around Barn/Coop doors & Shipping Bin
-            if surface_r == 0
+            if surface_r == 0 && near(0, -1, &[7]) {
+                surface_r = 128;
+            }
+            if map == MapId::Farm
+                && surface_r == 0
                 && (((28..=32).contains(&tx) && (6..=7).contains(&ty))
                     || ((35..=37).contains(&tx) && ty == 6)
                     || ((11..=16).contains(&tx) && ty == 7))
             {
                 surface_r = 128;
             }
-
-            let idx = (ty * FARM_W + tx) * 4;
+            let idx = (ty * w + tx) * 4;
             bytes[idx] = surface_r;
-            bytes[idx + 1] = if plot.tilled { 255 } else { 0 };
-            bytes[idx + 2] = if plot.watered { 255 } else { 0 };
+            if map == MapId::Farm {
+                let plot = game.farm_plots[ty * FARM_W + tx];
+                bytes[idx + 1] = if plot.tilled { 255 } else { 0 };
+                bytes[idx + 2] = if plot.watered { 255 } else { 0 };
+            }
             bytes[idx + 3] = 255;
         }
     }
     bytes
 }
 
-pub fn create_shared_materials(
+/// Seasonal ground tint: rgb multiplies the grass palette, w blends in snow.
+pub fn season_grass_tint(season: Season) -> Vec4 {
+    match season {
+        Season::Primavera => Vec4::new(1.0, 1.0, 1.0, 0.0),
+        Season::Verao => Vec4::new(1.10, 1.02, 0.80, 0.0),
+        Season::Outono => Vec4::new(1.55, 0.92, 0.52, 0.0),
+        Season::Inverno => Vec4::new(0.95, 1.0, 1.05, 0.72),
+    }
+}
+
+/// Creates the splat texture and terrain material for one outdoor map.
+pub fn create_terrain_material(
     images: &mut Assets<Image>,
-    std_mats: &mut Assets<StandardMaterial>,
     terrain_mats: &mut Assets<TerrainMaterial>,
-    water_mats: &mut Assets<WaterMaterial>,
-    wind_mats: &mut Assets<WindMaterial>,
     game: &Game,
-) -> SharedMaterials {
+    map: MapId,
+) -> (Handle<TerrainMaterial>, Handle<Image>) {
+    let (w, h) = game.map_dims(map);
     let mut splat_img = Image::new(
         Extent3d {
-            width: FARM_W as u32,
-            height: FARM_H as u32,
+            width: w as u32,
+            height: h as u32,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        build_splat_bytes(game),
+        build_splat_bytes(game, map),
         TextureFormat::Rgba8Unorm,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
@@ -286,7 +346,6 @@ pub fn create_shared_materials(
         ..Default::default()
     });
     let splat_image = images.add(splat_img);
-
     let terrain = terrain_mats.add(TerrainMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -296,14 +355,23 @@ pub fn create_shared_materials(
         },
         extension: TerrainExtension {
             params: TerrainParams {
-                map_size: Vec2::new(FARM_W as f32, FARM_H as f32),
+                map_size: Vec2::new(w as f32, h as f32),
                 sun_warmth: 1.0,
                 dapple_strength: 0.85,
+                grass_tint: season_grass_tint(game.season),
             },
             splat_tex: splat_image.clone(),
         },
     });
+    (terrain, splat_image)
+}
 
+pub fn create_shared_materials(
+    _images: &mut Assets<Image>,
+    std_mats: &mut Assets<StandardMaterial>,
+    water_mats: &mut Assets<WaterMaterial>,
+    wind_mats: &mut Assets<WindMaterial>,
+) -> SharedMaterials {
     let water = water_mats.add(WaterMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -358,9 +426,59 @@ pub fn create_shared_materials(
         },
     });
 
+    let painted = |rough: f32, refl: f32| StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: rough,
+        reflectance: refl,
+        ..Default::default()
+    };
     SharedMaterials {
-        terrain,
-        splat_image,
+        painted: std_mats.add(painted(0.84, 0.22)),
+        painted_gloss: std_mats.add(painted(0.34, 0.45)),
+        painted_ghost: std_mats.add(StandardMaterial {
+            base_color: Color::srgba(1.0, 1.0, 1.0, 0.26),
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.9,
+            ..Default::default()
+        }),
+        roof_blue: std_mats.add(StandardMaterial {
+            base_color: Color::srgb(0.30, 0.47, 0.66),
+            perceptual_roughness: 0.72,
+            reflectance: 0.28,
+            ..Default::default()
+        }),
+        roof_rose: std_mats.add(StandardMaterial {
+            base_color: Color::srgb(0.76, 0.42, 0.55),
+            perceptual_roughness: 0.74,
+            reflectance: 0.28,
+            ..Default::default()
+        }),
+        ember_glow: std_mats.add(StandardMaterial {
+            base_color: Color::WHITE,
+            emissive: LinearRgba::rgb(1.6, 1.0, 0.45),
+            perceptual_roughness: 0.5,
+            ..Default::default()
+        }),
+        tile_blocked: std_mats.add(StandardMaterial {
+            base_color: Color::srgba(1.0, 0.42, 0.36, 0.55),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            depth_bias: 4.0,
+            ..Default::default()
+        }),
+        droplet: std_mats.add(StandardMaterial {
+            base_color: Color::srgba(0.82, 0.95, 1.0, 0.75),
+            emissive: LinearRgba::rgb(0.10, 0.16, 0.22),
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.1,
+            ..Default::default()
+        }),
+        window_indoor: std_mats.add(StandardMaterial {
+            base_color: Color::srgb(0.86, 0.95, 1.0),
+            emissive: LinearRgba::rgb(1.4, 1.6, 1.8),
+            perceptual_roughness: 0.2,
+            ..Default::default()
+        }),
         water,
         tree_canopy_wind,
         meadow_foliage_wind,

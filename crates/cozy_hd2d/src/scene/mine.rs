@@ -8,6 +8,7 @@ use fazendinha_wasm::{
     mine::{MINE_H, MINE_W},
     world::Game,
 };
+use fazendinha_wasm::tiles;
 
 use super::{kit::*, Batches, BuildCtx, LightingKind, Occluder, SceneBuild, SceneKey, SceneLight};
 use crate::meshes::{hash2, srgb_lin};
@@ -61,7 +62,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         for tx in 0..w {
             let t = game.get_tile(fazendinha_wasm::types::MapId::Mine, tx, ty);
             let (x, z) = (tx as f32, ty as f32);
-            if t == 42 {
+            if t == tiles::CAVE_WALL {
                 let hh = wall_height(tx, ty);
                 let n = hash2(x + floor_seed, z);
                 kit.solid.push_box(Vec3::new(x - 0.03, -0.1, z - 0.03), Vec3::new(x + 1.03, hh, z + 1.03), shade(pal.wall, 0.9 + n * 0.2));
@@ -82,7 +83,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
             if n < 0.06 {
                 kit.ember.push_box(Vec3::new(x + 0.45, 0.0, z + 0.45), Vec3::new(x + 0.52, 0.03, z + 0.52), pal.glow);
             }
-            if t == 47 {
+            if t == tiles::LIFT {
                 push_lift(&mut kit, x, z, &pal);
                 out.lights.push(SceneLight { pos: Vec3::new(x + 0.5, 2.0, z + 1.2), color: Color::srgb(1.0, 0.80, 0.50), intensity: 6_000.0, range: 5.0, night_only: false, shadows: false });
             }
@@ -96,8 +97,8 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
             if torches >= 9 {
                 break;
             }
-            let wall = game.get_tile(fazendinha_wasm::types::MapId::Mine, tx, ty) == 42;
-            let open_south = game.get_tile(fazendinha_wasm::types::MapId::Mine, tx, ty + 1) == 41;
+            let wall = game.get_tile(fazendinha_wasm::types::MapId::Mine, tx, ty) == tiles::CAVE_WALL;
+            let open_south = game.get_tile(fazendinha_wasm::types::MapId::Mine, tx, ty + 1) == tiles::CAVE_FLOOR;
             if wall && open_south && hash2(tx as f32 + floor_seed, ty as f32 * 3.3) > 0.86 {
                 let p = Vec3::new(tx as f32 + 0.5, 1.0, ty as f32 + 1.05);
                 kit.solid.push_box(p - Vec3::new(0.04, 0.3, 0.0), p + Vec3::new(0.04, 0.0, 0.12), c(0.36, 0.24, 0.16));
@@ -148,21 +149,21 @@ pub fn push_mine_prop(kit: &mut Kit, tile: u8, tx: i32, ty: i32, damage: u8, pal
     let (cx, cz) = (x + 0.5, z + 0.5);
     let n = hash2(x * 1.3 + floor as f32, z * 0.9);
     match tile {
-        43..=46 => {
+        tiles::ROCK..=tiles::CRYSTAL_VEIN => {
             let s = 0.9 + n * 0.2;
             let crack = damage as f32 * 0.08;
             kit.solid.push_foliage_lobe(Vec3::new(cx, 0.26 * s - crack * 0.5, cz), Vec3::new(0.46, 0.36 - crack, 0.42) * s, 5, 8, pal.wall, pal.wall_hi, shade(pal.wall_hi, 1.12), x * 3.0 + z);
             kit.solid.push_foliage_lobe(Vec3::new(cx + 0.22, 0.14, cz + 0.18), Vec3::new(0.2, 0.16, 0.18), 4, 6, pal.wall, pal.wall_hi, pal.wall_hi, x + z * 2.0);
             let ore = match tile {
-                44 => Some(c(0.92, 0.62, 0.36)),
-                45 => Some(c(0.98, 0.46, 0.72)),
-                46 => Some(c(0.46, 0.92, 0.96)),
+                tiles::ORE_VEIN => Some(c(0.92, 0.62, 0.36)),
+                tiles::GEM_VEIN => Some(c(0.98, 0.46, 0.72)),
+                tiles::CRYSTAL_VEIN => Some(c(0.46, 0.92, 0.96)),
                 _ => None,
             };
             if let Some(col) = ore {
                 for (ox, oy, oz) in [(-0.16, 0.42, 0.22), (0.18, 0.30, 0.3), (0.02, 0.56, 0.05)] {
                     let p = Vec3::new(cx + ox, oy * s, cz + oz);
-                    if tile == 46 {
+                    if tile == tiles::CRYSTAL_VEIN {
                         kit.ember.push_tapered_cylinder(p - Vec3::Y * 0.1, 0.34, 0.08, 0.0, 5, col, WHITE);
                     } else {
                         kit.ember.push_box(p - Vec3::splat(0.07), p + Vec3::splat(0.07), col);
@@ -173,8 +174,8 @@ pub fn push_mine_prop(kit: &mut Kit, tile: u8, tx: i32, ty: i32, damage: u8, pal
                 kit.solid.push_box(Vec3::new(cx - 0.02, 0.1, cz + 0.36), Vec3::new(cx + 0.02, 0.4, cz + 0.4), c(0.05, 0.05, 0.06));
             }
         }
-        48 | 50 => {
-            let open = tile == 48;
+        tiles::STAIRS_OPEN | tiles::STAIRS_SEALED => {
+            let open = tile == tiles::STAIRS_OPEN;
             kit.solid.push_box(Vec3::new(x + 0.04, -0.02, z + 0.04), Vec3::new(x + 0.96, 0.08, z + 0.96), if open { c(0.06, 0.06, 0.08) } else { pal.wall });
             for i in 0..3 {
                 let y = 0.08 - i as f32 * 0.0;
@@ -190,7 +191,7 @@ pub fn push_mine_prop(kit: &mut Kit, tile: u8, tx: i32, ty: i32, damage: u8, pal
                 kit.solid.push_box(Vec3::new(x + 0.25, 0.14, z + 0.35), Vec3::new(x + 0.75, 0.22, z + 0.6), c(0.82, 0.52, 0.42));
             }
         }
-        49 => {
+        tiles::CHEST => {
             kit.solid.push_box(Vec3::new(x + 0.14, 0.0, z + 0.28), Vec3::new(x + 0.86, 0.46, z + 0.86), c(0.66, 0.44, 0.24));
             kit.gloss.push_box(Vec3::new(x + 0.12, 0.44, z + 0.26), Vec3::new(x + 0.88, 0.62, z + 0.88), c(0.86, 0.66, 0.34));
             kit.ember.push_box(Vec3::new(x + 0.44, 0.24, z + 0.87), Vec3::new(x + 0.56, 0.5, z + 0.89), pal.glow);
@@ -198,7 +199,7 @@ pub fn push_mine_prop(kit: &mut Kit, tile: u8, tx: i32, ty: i32, damage: u8, pal
                 kit.gloss.push_box(Vec3::new(x + bx - 0.03, 0.0, z + 0.27), Vec3::new(x + bx + 0.03, 0.63, z + 0.89), c(0.30, 0.28, 0.26));
             }
         }
-        51 => {
+        tiles::MUSHROOM => {
             for (ox, oz, s) in [(0.0f32, 0.0f32, 1.0f32), (-0.22, 0.12, 0.7), (0.2, 0.16, 0.6)] {
                 let p = Vec3::new(cx + ox, 0.0, cz + oz);
                 kit.solid.push_tapered_cylinder(p, 0.26 * s, 0.06 * s, 0.05 * s, 6, c(0.92, 0.90, 0.82), c(0.98, 0.96, 0.90));

@@ -20,6 +20,7 @@ use fazendinha_wasm::{
     types::{MapId, Season},
     world::{Game, FARM_W},
 };
+use fazendinha_wasm::tiles;
 
 pub const TERRAIN_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("9f4a21c8-71d2-4b28-8e51-22a1b43e0101");
@@ -270,21 +271,21 @@ pub fn build_splat_bytes(game: &Game, map: MapId) -> Vec<u8> {
         for tx in 0..w {
             let t = game.get_tile(map, tx as i32, ty as i32);
             let mut surface_r = match t {
-                1 | 53 => 128u8,
+                tiles::DIRT_PATH | tiles::SIGN => 128u8,
                 // Cobbles, fountain base, plaza slabs and the stone paving patch (34).
-                2 | 16 | 29 | 30 | 34 => 255u8,
-                3 => 235u8,
-                7 => 140u8,
-                40 => 150u8,
-                52 => 200u8,
+                tiles::COBBLESTONE | tiles::FOUNTAIN | tiles::ROSE_INLAY | tiles::RAISED_PLANTER | tiles::DECOR_PATH => 255u8,
+                tiles::WATER => 235u8,
+                tiles::DOOR_MAT => 140u8,
+                tiles::CAVE_ENTRANCE => 150u8,
+                tiles::CLIFF => 200u8,
                 _ => 0u8,
             };
             let near = |dx: i32, dy: i32, ids: &[u8]| ids.contains(&game.get_tile(map, tx as i32 + dx, ty as i32 + dy));
             // Sandy banks around water and packed earth in front of every door.
-            if surface_r == 0 && (near(1, 0, &[3]) || near(-1, 0, &[3]) || near(0, 1, &[3]) || near(0, -1, &[3])) {
+            if surface_r == 0 && (near(1, 0, &[tiles::WATER]) || near(-1, 0, &[tiles::WATER]) || near(0, 1, &[tiles::WATER]) || near(0, -1, &[tiles::WATER])) {
                 surface_r = 128;
             }
-            if surface_r == 0 && near(0, -1, &[7]) {
+            if surface_r == 0 && near(0, -1, &[tiles::DOOR_MAT]) {
                 surface_r = 128;
             }
             if map == MapId::Farm

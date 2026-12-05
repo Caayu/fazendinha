@@ -10,6 +10,7 @@ use fazendinha_wasm::{
     types::MapId,
     world::{Game, INDOOR_H, INDOOR_W},
 };
+use fazendinha_wasm::tiles;
 
 use super::{kit::*, Batches, BuildCtx, LightingKind, SceneBuild, SceneKey, SceneLight};
 use crate::meshes::hash2;
@@ -75,28 +76,28 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
             let (x, z) = (tx as f32, ty as f32);
             let (cx, cz) = (x + 0.5, z + 0.5);
             match t {
-                13 if game.get_tile(map, tx, ty - 1) != 13 => push_bed(&mut kit, x, z),
-                54 if game.get_tile(map, tx - 1, ty) != 54 => {
+                tiles::BED if game.get_tile(map, tx, ty - 1) != tiles::BED => push_bed(&mut kit, x, z),
+                tiles::STOVE if game.get_tile(map, tx - 1, ty) != tiles::STOVE => {
                     let ember = push_stove(&mut kit, x, z);
                     out.lights.push(SceneLight { pos: ember, color: Color::srgb(1.0, 0.58, 0.26), intensity: 9_000.0, range: 4.5, night_only: false, shadows: false });
                     out.smoke_vents.push(Vec3::new(x + 1.8, 2.5, z + 0.24));
                 }
-                9 => push_potted_plant(&mut kit, cx, cz, false),
-                25 => push_potted_plant(&mut kit, cx, cz, true),
-                8 => push_counter(&mut kit, x, z, th.counter_top, th.counter_front),
-                12 => push_trough(&mut kit, x, z),
-                18 => push_nest_box(&mut kit, x, z),
-                20 => push_barrel(&mut kit, cx, cz),
-                21 => push_hay_bale(&mut kit, cx, cz),
-                22 => push_crate(&mut kit, cx, cz, 0.62),
-                23 => {
+                tiles::FLOWERBED => push_potted_plant(&mut kit, cx, cz, false),
+                tiles::POTTED_PLANT => push_potted_plant(&mut kit, cx, cz, true),
+                tiles::COUNTER => push_counter(&mut kit, x, z, th.counter_top, th.counter_front),
+                tiles::TROUGH => push_trough(&mut kit, x, z),
+                tiles::NESTING_BOX => push_nest_box(&mut kit, x, z),
+                tiles::BARREL => push_barrel(&mut kit, cx, cz),
+                tiles::HAY_BALE => push_hay_bale(&mut kit, cx, cz),
+                tiles::CRATE => push_crate(&mut kit, cx, cz, 0.62),
+                tiles::TABLE => {
                     let cloth = if map == MapId::Tavern { c(0.86, 0.30, 0.30) } else { c(0.96, 0.94, 0.86) };
                     push_table(&mut kit, cx, cz, Some(cloth));
                     push_chair(&mut kit, cx - 0.38, cz + 0.05, false);
                     push_chair(&mut kit, cx + 0.38, cz + 0.05, false);
                 }
-                24 => push_bookshelf(&mut kit, cx, z + 0.55, (tx * 7 + ty) as u32),
-                26 if !rug_done => {
+                tiles::BOOKSHELF => push_bookshelf(&mut kit, cx, z + 0.55, (tx * 7 + ty) as u32),
+                tiles::RUG if !rug_done => {
                     rug_done = true;
                     let (rx0, rz0, rw, rd) = rug_extent(game, map);
                     let (base, trim) = match map {
@@ -137,7 +138,7 @@ fn rug_extent(game: &Game, map: MapId) -> (f32, f32, f32, f32) {
     let (mut x0, mut z0, mut x1, mut z1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
     for ty in 0..INDOOR_H as i32 {
         for tx in 0..INDOOR_W as i32 {
-            if game.get_tile(map, tx, ty) == 26 {
+            if game.get_tile(map, tx, ty) == tiles::RUG {
                 x0 = x0.min(tx);
                 z0 = z0.min(ty);
                 x1 = x1.max(tx);

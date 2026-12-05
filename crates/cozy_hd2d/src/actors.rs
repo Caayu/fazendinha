@@ -19,6 +19,7 @@ use fazendinha_wasm::{
     types::{AnimalKind, CropKind, FarmPlot, FishingMode, MapId, Season, Weather, CROP_COUNT},
     world::{Game, FARM_W, INDOOR_W},
 };
+use fazendinha_wasm::tiles::{self, obstacle};
 
 use crate::{
     animator::{FishLine, ImpactGate, PlayerAnim, FISH_LINE_SEGMENTS, PXN},
@@ -258,7 +259,7 @@ pub fn setup_actors(
         for obs in 1..=7u8 {
             let layer = render_obstacle(obs, season);
             let img = images.add(make_pixel_art_image(OBST_W as u32, OBST_H as u32, layer.bytes()));
-            if matches!(obs, 1 | 5 | 6) {
+            if matches!(obs, obstacle::WEED | obstacle::WILDFLOWER | obstacle::TALL_GRASS) {
                 // Winter stalks are stiff with frost: barely any sway.
                 obstacle_wind[si][obs as usize] = Some(wind_mats.add(wind_sprite(img, if season == Season::Inverno { 0.015 } else { 0.05 })));
             } else {
@@ -759,7 +760,7 @@ pub fn sync_plots(mut commands: Commands, sim: Res<SimResource>, sprites: Res<Sp
         let entity = if cur.has_crop {
             let mat = sprites.crop_mats[(cur.crop as usize).min(CROP_COUNT - 1)][crop_stage(&cur)].clone();
             Some(commands.spawn((SceneEntity, Mesh3d(sprites.crop_mesh.clone()), MeshMaterial3d(mat), tf)).id())
-        } else if (1..=7).contains(&cur.obstacle) {
+        } else if (obstacle::WEED..=obstacle::EGG).contains(&cur.obstacle) {
             let o = cur.obstacle as usize;
             let si = game.season as usize;
             if let Some(m) = &sprites.obstacle_wind[si][o] {
@@ -1014,7 +1015,7 @@ pub fn sync_mine_props(mut commands: Commands, sim: Res<SimResource>, active: Re
     let mut sig = 0xcbf29ce484222325u64 ^ game.mine_floor as u64 ^ (game.mine_seed as u64) << 20;
     for i in 0..MINE_W * MINE_H {
         let t = game.mine_tiles[i];
-        if (43..=51).contains(&t) {
+        if (tiles::ROCK..=tiles::MUSHROOM).contains(&t) {
             fnv(&mut sig, (i as u64) << 16 | (t as u64) << 8 | game.mine_damage[i] as u64);
         }
     }
@@ -1032,7 +1033,7 @@ pub fn sync_mine_props(mut commands: Commands, sim: Res<SimResource>, active: Re
     let mut kit = Kit::default();
     for i in 0..MINE_W * MINE_H {
         let t = game.mine_tiles[i];
-        if (43..=51).contains(&t) && t != 47 {
+        if (tiles::ROCK..=tiles::MUSHROOM).contains(&t) && t != tiles::LIFT {
             push_mine_prop(&mut kit, t, (i % MINE_W) as i32, (i / MINE_W) as i32, game.mine_damage[i], &pal, game.mine_floor);
         }
     }
@@ -1115,7 +1116,7 @@ pub fn sync_meadow(
             let mut mb = MeshBuilder::default();
             for ty in cy * CHUNK..((cy + 1) * CHUNK).min(h) {
                 for tx in cx * CHUNK..((cx + 1) * CHUNK).min(w) {
-                    if map == MapId::Farm && game.farm_plots[(ty * w + tx) as usize].obstacle != 0 {
+                    if map == MapId::Farm && game.farm_plots[(ty * w + tx) as usize].obstacle != obstacle::NONE {
                         continue;
                     }
                     kit::push_meadow_tile(&mut mb, game, map, field, tx, ty, tufts, game.season);

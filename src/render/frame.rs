@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::mine::MINE_W;
+use crate::tiles;
 use crate::world::*;
 
 impl Game {
@@ -333,7 +334,7 @@ impl Game {
         // Draw Tree canopies & Wildlife Critters!
         for ty in ty0..ty1 {
             for tx in tx0..tx1 {
-                if self.get_tile(map, tx, ty) == 15 {
+                if self.get_tile(map, tx, ty) == tiles::TREE {
                     let mut cv = Canvas {
                         buf: &mut self.fb,
                         w: SCREEN_W as i32,
@@ -406,7 +407,7 @@ impl Game {
                 let mut lamps = Vec::with_capacity(12);
                 for ty in ty0..ty1 {
                     for tx in tx0..tx1 {
-                        if self.get_tile(map, tx, ty) == 14 {
+                        if self.get_tile(map, tx, ty) == tiles::STREETLAMP {
                             lamps.push((tx * 16 + 8 - cam_x, ty * 16 + 2 - cam_y));
                         }
                     }

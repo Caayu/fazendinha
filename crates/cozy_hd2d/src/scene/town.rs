@@ -6,6 +6,7 @@ use fazendinha_wasm::{
     types::{MapId, Season},
     world::{Game, TOWN_H, TOWN_W},
 };
+use fazendinha_wasm::tiles;
 
 use super::{
     ground::{build_terrain_mesh, build_water_mesh, HeightField},
@@ -62,7 +63,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     // Reeds and river stones along the banks.
     for z in 0..TOWN_H as i32 {
         for x in [38, 42] {
-            if (14..=17).contains(&z) || game.get_tile(MapId::Town, x, z) != 0 {
+            if (14..=17).contains(&z) || game.get_tile(MapId::Town, x, z) != tiles::GRASS {
                 continue;
             }
             let cx = x as f32 + if x == 38 { 0.82 } else { 0.18 };

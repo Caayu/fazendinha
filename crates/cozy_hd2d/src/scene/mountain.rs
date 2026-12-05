@@ -7,6 +7,7 @@ use fazendinha_wasm::{
     types::{MapId, Season},
     world::{Game, MOUNTAIN_H, MOUNTAIN_W},
 };
+use fazendinha_wasm::tiles;
 
 use super::{
     ground::{build_terrain_mesh, build_water_mesh, HeightField},
@@ -48,7 +49,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     let cap = if snow { c(0.92, 0.95, 1.0) } else if season == Season::Outono { c(0.62, 0.52, 0.26) } else { c(0.36, 0.58, 0.30) };
     for ty in 0..MOUNTAIN_H as i32 {
         for tx in 0..MOUNTAIN_W as i32 {
-            if game.get_tile(MapId::Mountain, tx, ty) != 52 {
+            if game.get_tile(MapId::Mountain, tx, ty) != tiles::CLIFF {
                 continue;
             }
             let (x, z) = (tx as f32, ty as f32);
@@ -86,10 +87,10 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     // Spring dressing: stones around the pool, lily pads, reeds.
     for ty in 17..=22 {
         for tx in 1..=6 {
-            if game.get_tile(MapId::Mountain, tx, ty) == 3 || game.is_solid(MapId::Mountain, tx, ty) {
+            if game.get_tile(MapId::Mountain, tx, ty) == tiles::WATER || game.is_solid(MapId::Mountain, tx, ty) {
                 continue;
             }
-            let near = (-1..=1).any(|d| game.get_tile(MapId::Mountain, tx + d, ty) == 3 || game.get_tile(MapId::Mountain, tx, ty + d) == 3);
+            let near = (-1..=1).any(|d| game.get_tile(MapId::Mountain, tx + d, ty) == tiles::WATER || game.get_tile(MapId::Mountain, tx, ty + d) == tiles::WATER);
             if near && (tx + ty) % 2 == 0 {
                 push_boulder(&mut kit, tx as f32 + 0.5, ty as f32 + 0.5, 0.42, season);
             }

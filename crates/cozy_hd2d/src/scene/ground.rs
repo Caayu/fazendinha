@@ -10,11 +10,12 @@ use bevy::{
     prelude::*,
 };
 use fazendinha_wasm::{types::MapId, world::Game};
+use fazendinha_wasm::tiles;
 
 /// Tiles rendered as water. The town bridge (5) spans the river, so the river flows under it.
 fn is_water(game: &Game, map: MapId, tx: i32, ty: i32) -> bool {
     let t = game.get_tile(map, tx, ty);
-    t == 3 || (map == MapId::Town && t == 5 && (38..=42).contains(&tx))
+    t == tiles::WATER || (map == MapId::Town && t == tiles::WOOD_FLOOR && (38..=42).contains(&tx))
 }
 
 pub struct HeightField {

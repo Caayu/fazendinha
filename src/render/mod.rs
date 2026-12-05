@@ -2,6 +2,7 @@ use crate::npcs::*;
 
 mod frame;
 use crate::types::*;
+use crate::tiles::{self, obstacle};
 
 #[inline(always)]
 pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
@@ -129,30 +130,7 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
     h ^ (h >> 16)
 }
 
-// Tile types:
-// 0 = Grass
-// 1 = Dirt Path
-// 2 = Cobblestone (Town)
-// 3 = Water
-// 4 = Wood Fence
-// 5 = Wood Floor (Indoor/Bridge)
-// 6 = Wall / Solid Interior Wall
-// 7 = Door Mat / Warp Tile
-// 8 = Shop Counter
-// 9 = Flowerbed
-// 10 = Shipping Bin (2x1 or 1x1)
-// 11 = Well / Water Refill
-// 12 = Feed Trough (Cocho)
-// 13 = Bed
-// 14 = Streetlamp
-// 15 = Tree Trunk / Orchard Tree
-// 16 = Fountain Center
-// 17 = Straw Barn/Coop Floor
-// 18 = Coop Nesting Box
-// 19 = Berry Bush; 20 = Barrel; 21 = Hay Bale; 22 = Crate
-// 23 = Table; 24 = Bookshelf; 25 = Potted Plant; 26 = Rug
-// 27 = Garden Bench; 28 = Log Pile; 29 = Rose Square Inlay
-// 30 = Raised Planter; 31..33 = farm structures; 34..39 = player decorations
+// Tile ids: see the catalog in `crate::tiles`.
 
 pub fn draw_tile(
     cv: &mut Canvas,
@@ -175,7 +153,7 @@ pub fn draw_tile(
     };
 
     match tile {
-        0 | 4 | 9 | 10 | 11 | 12 | 14 | 15 | 19 | 27 | 28 | 31 | 32 | 33 | 35 => {
+        tiles::GRASS | tiles::FENCE | tiles::FLOWERBED | tiles::SHIPPING_BIN | tiles::WELL | tiles::TROUGH | tiles::STREETLAMP | tiles::TREE | tiles::BERRY_BUSH | tiles::BENCH | tiles::LOG_PILE | tiles::SCARECROW | tiles::SPRINKLER | tiles::SPRINKLER_PLUS | tiles::DECOR_FENCE => {
             cv.rect(sx, sy, 16, 16, grass_base);
             // Richer lush pixel grass tufts & clover details
             let gx = ((h & 11) + 2) as i32;
@@ -199,7 +177,7 @@ pub fn draw_tile(
                 cv.pset(sx + 6, sy + 10, hex(0xFFFFFF));
                 cv.pset(sx + 5, sy + 11, grass_lo);
             }
-            if tile == 0 {
+            if tile == tiles::GRASS {
                 if (h % 5) == 0 {
                     let x = 2 + ((h >> 5) & 5) as i32;
                     let y = 5 + ((h >> 12) & 5) as i32;
@@ -226,7 +204,7 @@ pub fn draw_tile(
                 }
             }
         }
-        34 => {
+        tiles::DECOR_PATH => {
             cv.rect(sx, sy, 16, 16, grass_base);
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x9A9D91));
             cv.rect(sx + 2, sy + 2, 6, 5, hex(0xC9C8B5));
@@ -235,7 +213,7 @@ pub fn draw_tile(
             cv.rect(sx + 8, sy + 8, 6, 6, hex(0xD1CEB9));
             cv.pset(sx + 4, sy + 3, hex(0xE5DDC6));
         }
-        1 => {
+        tiles::DIRT_PATH => {
             // Auto-tiled warm sandy dirt road with organic grassy borders!
             let base = hex(0xC99A63);
             let hi = hex(0xDBAF79);
@@ -276,7 +254,7 @@ pub fn draw_tile(
             if (neighbors & 12) == 0 { cv.rect(sx, sy + 12, 4, 4, grass_base); }
             if (neighbors & 6) == 0 { cv.rect(sx + 12, sy + 12, 4, 4, grass_base); }
         }
-        2 | 16 | 29 | 30 => {
+        tiles::COBBLESTONE | tiles::FOUNTAIN | tiles::ROSE_INLAY | tiles::RAISED_PLANTER => {
             // Mineral Town cobblestone with auto-tiled stone curb along grass!
             cv.rect(sx, sy, 16, 16, hex(0x828691));
             let c1 = if (h & 1) == 0 { hex(0xAEB3BF) } else { hex(0xA4ABB8) };
@@ -300,14 +278,14 @@ pub fn draw_tile(
                 cv.rect(sx + 10, sy + 3, 2, 1, dark);
                 cv.pset(sx + 5, sy + 11, hi);
             }
-            if tile == 2 {
+            if tile == tiles::COBBLESTONE {
                 if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, dark); cv.rect(sx, sy, 16, 1, grass_lo); }
                 if (neighbors & 4) == 0 { cv.rect(sx, sy + 14, 16, 2, dark); cv.rect(sx, sy + 15, 16, 1, grass_lo); }
                 if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, dark); cv.rect(sx, sy, 1, 16, grass_lo); }
                 if (neighbors & 2) == 0 { cv.rect(sx + 14, sy, 2, 16, dark); cv.rect(sx + 15, sy, 1, 16, grass_lo); }
             }
         }
-        3 => {
+        tiles::WATER => {
             // Auto-tiled shimmering pixel water with shoreline banks & animated foam!
             let w0 = hex(0x2E7BC2);
             let w1 = hex(0x4CA2E6);
@@ -348,9 +326,9 @@ pub fn draw_tile(
                 cv.rect(sx + 6, sy - 1, 1, 4, hex(0x68AE67));
             }
         }
-        5 | 7 | 8 | 13 | 20 | 22 | 23 | 24 | 25 | 26 | 36..=39 | 54 => {
+        tiles::WOOD_FLOOR | tiles::DOOR_MAT | tiles::COUNTER | tiles::BED | tiles::BARREL | tiles::CRATE | tiles::TABLE | tiles::BOOKSHELF | tiles::POTTED_PLANT | tiles::RUG | tiles::DECOR_RUG..=tiles::DECOR_LAMP | tiles::STOVE => {
             // Warm wooden planks
-            if map == MapId::Blacksmith && matches!(tile, 5 | 20 | 22) {
+            if map == MapId::Blacksmith && matches!(tile, tiles::WOOD_FLOOR | tiles::BARREL | tiles::CRATE) {
                 cv.rect(sx, sy, 16, 16, hex(0x77767A));
                 cv.rect(sx + 1, sy + 1, 7, 7, hex(0x969397));
                 cv.rect(sx + 9, sy + 1, 6, 7, hex(0x858388));
@@ -382,7 +360,7 @@ pub fn draw_tile(
             cv.pset(sx + 13, sy + 13, hex(0x73502D));
             }
         }
-        6 => {
+        tiles::WALL => {
             // Cozy interior timber/plaster wall
             cv.rect(sx, sy, 16, 16, hex(0x5E402B));
             cv.rect(sx, sy + 2, 16, 10, hex(0xE8D8BE));
@@ -409,7 +387,7 @@ pub fn draw_tile(
                 cv.pset(sx + 8, sy + 3, hex(0xFFF1A3));
             }
         }
-        17 | 18 | 21 => {
+        tiles::STRAW_FLOOR | tiles::NESTING_BOX | tiles::HAY_BALE => {
             // Warm golden straw Barn / Coop floor!
             cv.rect(sx, sy, 16, 16, hex(0xC9984B));
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0xDEC068));
@@ -426,7 +404,7 @@ pub fn draw_tile(
 
     // Tile overlay props
     match tile {
-        54 => {
+        tiles::STOVE => {
             // Two-tile iron stove with brass knobs and an animated ember.
             cv.rect(sx, sy + 3, 16, 11, hex(0x3D4247));
             cv.rect(sx, sy + 2, 16, 3, hex(0x6E7476));
@@ -442,7 +420,7 @@ pub fn draw_tile(
             cv.rect(sx + 2, sy + 13, 3, 2, hex(0x26292A));
             cv.rect(sx + 11, sy + 13, 3, 2, hex(0x26292A));
         }
-        52 => {
+        tiles::CLIFF => {
             // Weathered rock face around the mine mouth.
             cv.rect(sx, sy, 16, 16, hex(0x444B52));
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x636B6D));
@@ -454,7 +432,7 @@ pub fn draw_tile(
             if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, hex(0x303942)); }
             if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, hex(0x9A9B8F)); }
         }
-        53 => {
+        tiles::SIGN => {
             // A small pickaxe sign marks the trail before the bridge ends.
             cv.rect(sx + 7, sy + 7, 2, 9, hex(0x513729));
             cv.rect(sx + 2, sy + 2, 12, 8, hex(0x4D3223));
@@ -464,7 +442,7 @@ pub fn draw_tile(
             cv.rect(sx + 5, sy + 5, 5, 1, hex(0xD3D8C8));
             cv.pset(sx + 5, sy + 6, hex(0xE7E7CE));
         }
-        40 => {
+        tiles::CAVE_ENTRANCE => {
             // Town cave entrance: dark arch framed by weathered stone.
             cv.rect(sx, sy, 16, 16, hex(0x736B62));
             cv.rect(sx + 2, sy + 3, 12, 13, hex(0x302D39));
@@ -475,7 +453,7 @@ pub fn draw_tile(
             cv.pset(sx + 7, sy + 9, hex(0x88D7CE));
             cv.pset(sx + 8, sy + 8, hex(0xC8FFFF));
         }
-        4 => {
+        tiles::FENCE => {
             // Auto-connected wooden fence rails + outlined post!
             let out = hex(0x3B2110);
             let rail_hi = hex(0xBD7E48);
@@ -501,7 +479,7 @@ pub fn draw_tile(
             cv.rect(sx + 6, sy + 3, 4, 11, rail_hi);
             cv.rect(sx + 6, sy + 2, 4, 2, hex(0xDFB07A));
         }
-        18 => {
+        tiles::NESTING_BOX => {
             // Cozy Chicken Nesting Box (inside Galinheiro!)
             cv.rect(sx + 1, sy + 2, 14, 12, hex(0x5C361B));
             cv.rect(sx + 2, sy + 3, 12, 10, hex(0x8C5630));
@@ -509,12 +487,12 @@ pub fn draw_tile(
             cv.pset(sx + 5, sy + 8, hex(0xFFF3A8));
             cv.pset(sx + 10, sy + 9, hex(0xFFF3A8));
         }
-        7 => {
+        tiles::DOOR_MAT => {
             // Welcome mat / doorway warp
             cv.rect(sx + 2, sy + 3, 12, 10, hex(0xC44747));
             cv.rect_outline(sx + 2, sy + 3, 12, 10, hex(0xF0C665));
         }
-        8 => {
+        tiles::COUNTER => {
             // Polished shop counter
             cv.rect(sx, sy + 2, 16, 12, hex(0x6E4223));
             cv.rect(sx, sy + 2, 16, 5, hex(0xCFA06B));
@@ -548,7 +526,7 @@ pub fn draw_tile(
                 }
             }
         }
-        9 => {
+        tiles::FLOWERBED => {
             // Lush flowerbed
             cv.rect(sx + 1, sy + 2, 14, 12, hex(0x3B8236));
             let c_a = hex(0xFF6B97);
@@ -559,7 +537,7 @@ pub fn draw_tile(
             cv.rect(sx + 5, sy + 9, 3, 3, c_c);
             cv.rect(sx + 11, sy + 9, 3, 3, c_a);
         }
-        10 => {
+        tiles::SHIPPING_BIN => {
             // Stardew-style Shipping Bin!
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 1, sy + 4, 14, 11, hex(0x7A4924));
@@ -570,7 +548,7 @@ pub fn draw_tile(
             cv.rect(sx + 3, sy + 2, 2, 12, hex(0x525866));
             cv.rect(sx + 11, sy + 2, 2, 12, hex(0x525866));
         }
-        11 => {
+        tiles::WELL => {
             // Stone water well
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 3);
             cv.rect(sx + 2, sy + 6, 12, 8, hex(0x7C828D));
@@ -580,21 +558,21 @@ pub fn draw_tile(
             cv.rect(sx + 12, sy + 1, 2, 7, hex(0x6E4223));
             cv.rect(sx + 1, sy, 14, 3, hex(0xB84A39));
         }
-        12 => {
+        tiles::TROUGH => {
             // Animal feed trough (Cocho)
             cv.rect(sx + 1, sy + 5, 14, 8, hex(0x754724));
             cv.rect(sx + 2, sy + 6, 12, 5, hex(0xE8C252)); // Golden hay!
             cv.pset(sx + 5, sy + 7, hex(0xFFF099));
             cv.pset(sx + 10, sy + 8, hex(0xCCA033));
         }
-        13 => {
+        tiles::BED => {
             // Cozy Farmhouse Bed
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x6E4223));
             cv.rect(sx + 2, sy + 2, 12, 4, hex(0xFFF7EB)); // Pillow
             cv.rect(sx + 2, sy + 6, 12, 8, hex(0xD94E5A)); // Warm quilt
             cv.rect(sx + 2, sy + 6, 12, 2, hex(0xF59AA2));
         }
-        14 => {
+        tiles::STREETLAMP => {
             // Iron streetlamp
             cv.ellipse_shadow(sx + 8, sy + 14, 4, 2);
             cv.rect(sx + 7, sy + 3, 2, 12, hex(0x303642));
@@ -602,10 +580,10 @@ pub fn draw_tile(
             cv.rect(sx + 5, sy, 6, 4, hex(0xFFE07D));
             cv.rect_outline(sx + 4, sy - 1, 8, 5, hex(0x303642));
         }
-        16 => {
+        tiles::FOUNTAIN => {
             // Fountain base tile (full fountain drawn in building/prop pass so neighbor tiles never clip it!)
         }
-        19 => {
+        tiles::BERRY_BUSH => {
             // Rounded berry bush with two leaf tones and seasonal fruit.
             cv.ellipse_shadow(sx + 8, sy + 13, 7, 2);
             cv.rect(sx + 3, sy + 7, 11, 7, hex(0x245E2E));
@@ -618,7 +596,7 @@ pub fn draw_tile(
             cv.pset(sx + 11, sy + 5, berry);
             cv.pset(sx + 8, sy + 10, berry);
         }
-        20 => {
+        tiles::BARREL => {
             cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
             cv.rect(sx + 3, sy + 3, 10, 11, hex(0x57371F));
             cv.rect(sx + 4, sy + 4, 8, 9, hex(0x9C6335));
@@ -626,7 +604,7 @@ pub fn draw_tile(
             for y in [5, 10] { cv.rect(sx + 3, sy + y, 10, 2, hex(0x656C72)); }
             cv.rect(sx + 4, sy + 2, 8, 2, hex(0xC38B55));
         }
-        21 => {
+        tiles::HAY_BALE => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 2, sy + 4, 12, 10, hex(0x9D672C));
             cv.rect(sx + 3, sy + 3, 10, 9, hex(0xE5B84F));
@@ -635,7 +613,7 @@ pub fn draw_tile(
             cv.rect(sx + 10, sy + 3, 2, 10, hex(0xA47A39));
             cv.pset(sx + 8, sy + 8, hex(0xFFF09B));
         }
-        22 => {
+        tiles::CRATE => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 2, sy + 3, 12, 11, hex(0x5B351D));
             cv.rect(sx + 3, sy + 4, 10, 8, hex(0xB77B43));
@@ -644,7 +622,7 @@ pub fn draw_tile(
             cv.rect(sx + 3, sy + 7, 10, 2, hex(0x86532C));
             cv.pset(sx + 7, sy + 6, hex(0xE8BF79));
         }
-        23 => {
+        tiles::TABLE => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 3, sy + 8, 2, 6, hex(0x60391F));
             cv.rect(sx + 11, sy + 8, 2, 6, hex(0x60391F));
@@ -653,7 +631,7 @@ pub fn draw_tile(
             cv.rect(sx + 3, sy + 4, 10, 1, hex(0xE5B47A));
             cv.rect(sx + 6, sy + 3, 4, 3, hex(0xEEE2B9));
         }
-        24 => {
+        tiles::BOOKSHELF => {
             cv.rect(sx + 1, sy, 14, 15, hex(0x5C371D));
             cv.rect(sx + 2, sy + 1, 12, 12, hex(0x9A6237));
             for y in [5, 10] { cv.rect(sx + 2, sy + y, 12, 2, hex(0x5C371D)); }
@@ -662,7 +640,7 @@ pub fn draw_tile(
                 cv.rect(sx + x, sy + 7, 2, 3, hex(col));
             }
         }
-        25 => {
+        tiles::POTTED_PLANT => {
             cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
             cv.rect(sx + 4, sy + 9, 8, 5, hex(0xA75B3A));
             cv.rect(sx + 3, sy + 8, 10, 2, hex(0xD88658));
@@ -671,7 +649,7 @@ pub fn draw_tile(
             cv.rect(sx + 8, sy + 5, 5, 3, hex(0x4E9A47));
             cv.pset(sx + 5, sy + 3, hex(0xEF7996));
         }
-        26 => {
+        tiles::RUG => {
             let red = hex(0xA84550);
             cv.rect(sx, sy, 16, 16, red);
             cv.rect(sx + 2, sy + 2, 12, 12, hex(0xCB7A5E));
@@ -683,7 +661,7 @@ pub fn draw_tile(
             if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, hex(0xE4BD79)); }
             if (neighbors & 2) == 0 { cv.rect(sx + 14, sy, 2, 16, hex(0xE4BD79)); }
         }
-        27 => {
+        tiles::BENCH => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 2, sy + 3, 2, 11, hex(0x573A25));
             cv.rect(sx + 12, sy + 3, 2, 11, hex(0x573A25));
@@ -692,7 +670,7 @@ pub fn draw_tile(
             cv.rect(sx + 2, sy + 10, 12, 3, hex(0x75462A));
             cv.rect(sx + 3, sy + 10, 10, 1, hex(0xD39A62));
         }
-        28 => {
+        tiles::LOG_PILE => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             for y in [5, 9] {
                 cv.rect(sx + 2, sy + y, 12, 4, hex(0x6A3F25));
@@ -702,7 +680,7 @@ pub fn draw_tile(
             }
             cv.rect(sx + 3, sy + 4, 2, 10, hex(0x4B3225));
         }
-        29 => {
+        tiles::ROSE_INLAY => {
             let stone = hex(0xD6C598);
             cv.rect(sx + 5, sy + 2, 6, 1, stone);
             cv.rect(sx + 3, sy + 4, 2, 7, stone);
@@ -713,7 +691,7 @@ pub fn draw_tile(
             cv.pset(sx + 5, sy + 9, hex(0x62A96D));
             cv.pset(sx + 10, sy + 9, hex(0x62A96D));
         }
-        30 => {
+        tiles::RAISED_PLANTER => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 1, sy + 7, 14, 7, hex(0x565D68));
             cv.rect(sx + 2, sy + 6, 12, 6, hex(0xA6ADB7));
@@ -725,7 +703,7 @@ pub fn draw_tile(
                 cv.pset(sx + x, sy + y + 2, hex(0xFFF0B9));
             }
         }
-        31 => {
+        tiles::SCARECROW => {
             cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
             cv.rect(sx + 7, sy + 3, 2, 12, hex(0x684529));
             cv.rect(sx + 1, sy + 5, 14, 2, hex(0x684529));
@@ -738,7 +716,7 @@ pub fn draw_tile(
             cv.pset(sx + 10, sy + 4, hex(0x4E3927));
             cv.rect(sx + 7, sy + 10, 3, 2, hex(0xE29C62));
         }
-        35 => {
+        tiles::DECOR_FENCE => {
             let rail = hex(0xAB7744);
             let shade = hex(0x6B4429);
             if neighbors & 8 != 0 { cv.rect(sx, sy + 5, 8, 2, rail); cv.rect(sx, sy + 10, 8, 2, shade); }
@@ -747,14 +725,14 @@ pub fn draw_tile(
             cv.rect(sx + 6, sy + 2, 3, 11, hex(0xD5A36A));
             cv.rect(sx + 5, sy + 1, 5, 2, hex(0xE6C18B));
         }
-        36 => {
+        tiles::DECOR_RUG => {
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x6D4250));
             cv.rect(sx + 2, sy + 2, 12, 12, hex(0xC76775));
             cv.rect(sx + 4, sy + 4, 8, 8, hex(0xEAA4A7));
             cv.rect(sx + 7, sy + 4, 2, 8, hex(0xF2D09A));
             cv.rect(sx + 4, sy + 7, 8, 2, hex(0xF2D09A));
         }
-        37 => {
+        tiles::DECOR_TABLE => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 3, sy + 9, 2, 5, hex(0x684127));
             cv.rect(sx + 11, sy + 9, 2, 5, hex(0x684127));
@@ -762,7 +740,7 @@ pub fn draw_tile(
             cv.rect(sx + 2, sy + 4, 12, 4, hex(0xC18A54));
             cv.rect(sx + 4, sy + 5, 8, 1, hex(0xE7B77F));
         }
-        38 => {
+        tiles::DECOR_FLOWERPOT => {
             cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
             cv.rect(sx + 4, sy + 9, 8, 5, hex(0xA96946));
             cv.rect(sx + 5, sy + 7, 6, 3, hex(0x7C4B31));
@@ -771,15 +749,15 @@ pub fn draw_tile(
             cv.rect(sx + 9, sy + 2, 3, 3, hex(0xF5D179));
             cv.pset(sx + 5, sy + 5, hex(0xFFF0B0));
         }
-        39 => {
+        tiles::DECOR_LAMP => {
             cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
             cv.rect(sx + 7, sy + 5, 2, 9, hex(0x6A4A36));
             cv.rect(sx + 4, sy + 3, 8, 5, hex(0xE2B86C));
             cv.rect(sx + 5, sy + 4, 6, 3, hex(0xFFE5A0));
             cv.rect(sx + 5, sy + 13, 6, 2, hex(0x6A4A36));
         }
-        32 | 33 => {
-            let advanced = tile == 33;
+        tiles::SPRINKLER | tiles::SPRINKLER_PLUS => {
+            let advanced = tile == tiles::SPRINKLER_PLUS;
             let metal = if advanced { hex(0xD0B15D) } else { hex(0x9AAEB8) };
             cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
             cv.rect(sx + 5, sy + 7, 6, 7, hex(0x45556B));
@@ -859,7 +837,7 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
     }
 
     match tile {
-        42 => {
+        tiles::CAVE_WALL => {
             cv.rect(sx, sy, 16, 16, hex(wall));
             cv.rect(sx + 1, sy + 1, 13, 6, hex(wall_hi));
             cv.rect(sx + 3, sy + 8, 13, 6, hex(ground));
@@ -867,14 +845,14 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
             cv.rect(sx, sy + 14, 16, 2, hex(ground_hi));
             if (h & 3) == 0 { cv.pset(sx + 11, sy + 4, hex(glow)); }
         }
-        43..=46 => {
-            let ore = match tile { 44 => 0xE5A560, 45 => 0xF37AB8, 46 => 0x75E7F4, _ => wall_hi };
+        tiles::ROCK..=tiles::CRYSTAL_VEIN => {
+            let ore = match tile { tiles::ORE_VEIN => 0xE5A560, tiles::GEM_VEIN => 0xF37AB8, tiles::CRYSTAL_VEIN => 0x75E7F4, _ => wall_hi };
             cv.rect(sx + 2, sy + 12, 13, 3, hex(ground));
             cv.rect(sx + 2, sy + 6, 12, 7, hex(wall));
             cv.rect(sx + 4, sy + 3, 8, 10, hex(wall_hi));
             cv.rect(sx + 5, sy + 4, 5, 2, hex(0xB6B5B3));
             cv.rect(sx + 2, sy + 10, 4, 3, hex(ground_hi));
-            if tile != 43 {
+            if tile != tiles::ROCK {
                 cv.rect(sx + 5, sy + 6, 3, 3, hex(ore));
                 cv.rect(sx + 10, sy + 9, 3, 2, hex(ore));
                 cv.pset(sx + 7, sy + 5, hex(0xFFF5DA));
@@ -885,28 +863,28 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
                 cv.rect(sx + 8, sy + 9, 3, 1, hex(ground));
             }
         }
-        47 => {
+        tiles::LIFT => {
             cv.rect(sx + 2, sy + 2, 12, 12, hex(0x171A24));
             cv.rect_outline(sx + 2, sy + 2, 12, 12, hex(wall_hi));
             cv.rect(sx + 5, sy + 3, 2, 11, hex(0xBFA76E));
             cv.rect(sx + 10, sy + 3, 2, 11, hex(0xBFA76E));
             for row in [5, 8, 11] { cv.rect(sx + 5, sy + row, 7, 2, hex(0xD7BC7C)); }
         }
-        48 | 50 => {
-            let open = tile == 48;
+        tiles::STAIRS_OPEN | tiles::STAIRS_SEALED => {
+            let open = tile == tiles::STAIRS_OPEN;
             cv.rect(sx + 1, sy + 2, 14, 12, hex(if open { 0x171A24 } else { wall }));
             cv.rect_outline(sx + 1, sy + 2, 14, 12, hex(if open { glow } else { wall_hi }));
             for i in 0..3 { cv.rect(sx + 4 + i * 2, sy + 5 + i * 3, 9 - i * 2, 2, hex(if open { 0x8C8390 } else { 0x716A72 })); }
             if !open { cv.rect(sx + 4, sy + 3, 8, 2, hex(0xD1876C)); }
         }
-        49 => {
+        tiles::CHEST => {
             cv.rect(sx + 2, sy + 6, 12, 8, hex(0x3A241F));
             cv.rect(sx + 3, sy + 7, 10, 6, hex(0xB27A43));
             cv.rect(sx + 3, sy + 4, 10, 3, hex(0xDFB66A));
             cv.rect(sx + 7, sy + 5, 3, 8, hex(glow));
             cv.pset(sx + 8, sy + 2, hex(0xFFF5C5));
         }
-        51 => {
+        tiles::MUSHROOM => {
             cv.rect(sx + 7, sy + 8, 3, 6, hex(0xECE4CC));
             cv.rect(sx + 4, sy + 6, 9, 4, hex(glow));
             cv.rect(sx + 6, sy + 4, 5, 3, hex(glow));
@@ -1000,27 +978,27 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
 
     // Obstacles
     match plot.obstacle {
-        1 => {
+        obstacle::WEED => {
             // Weed
             cv.rect(sx + 4, sy + 8, 8, 6, hex(0x3E8A34));
             cv.rect(sx + 3, sy + 6, 3, 4, hex(0x59B548));
             cv.rect(sx + 9, sy + 5, 4, 5, hex(0x59B548));
             cv.pset(sx + 6, sy + 5, hex(0x7CE065));
         }
-        2 => {
+        obstacle::STONE => {
             // Stone
             cv.ellipse_shadow(sx + 8, sy + 13, 6, 2);
             cv.rect(sx + 3, sy + 6, 10, 7, hex(0x6D7380));
             cv.rect(sx + 4, sy + 5, 8, 6, hex(0x949BA8));
             cv.rect(sx + 5, sy + 6, 4, 2, hex(0xB9C0CC));
         }
-        3 => {
+        obstacle::BRANCH => {
             // Wood branch / stump
             cv.rect(sx + 2, sy + 8, 12, 5, hex(0x6E4223));
             cv.rect(sx + 3, sy + 7, 10, 3, hex(0x966038));
             cv.rect(sx + 11, sy + 8, 2, 3, hex(0xCFA06B));
         }
-        4 => {
+        obstacle::ORE_ROCK => {
             // Copper/Gold Ore Rock
             cv.ellipse_shadow(sx + 8, sy + 13, 6, 2);
             cv.rect(sx + 3, sy + 5, 10, 8, hex(0x585E6B));
@@ -1029,13 +1007,13 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
             cv.rect(sx + 9, sy + 8, 2, 2, hex(0xFFD24D));
             cv.pset(sx + 7, sy + 5, hex(0xFFAE52));
         }
-        5 => {
+        obstacle::WILDFLOWER => {
             // Wildflower
             cv.rect(sx + 7, sy + 8, 2, 6, hex(0x3D9436));
             cv.rect(sx + 5, sy + 4, 6, 5, hex(0xFF75A0));
             cv.rect(sx + 7, sy + 6, 2, 2, hex(0xFFE45E));
         }
-        6 => {
+        obstacle::TALL_GRASS => {
             // Swaying tall fodder grass
             let sw = (((tick / 20) as i32 + sx) & 1) - 1;
             for gx in [3, 6, 9, 12] {
@@ -1043,7 +1021,7 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
                 cv.rect(sx + gx + sw, sy + 2, 2, 5, hex(0x6FD156));
             }
         }
-        7 => {
+        obstacle::EGG => {
             // Fresh Egg laid in pasture!
             cv.ellipse_shadow(sx + 8, sy + 13, 4, 2);
             cv.rect(sx + 5, sy + 6, 6, 7, hex(0xF5EFE0));

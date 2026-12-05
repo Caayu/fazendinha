@@ -7,6 +7,7 @@ use fazendinha_wasm::{
     types::{MapId, Season},
     world::{Game, FARM_H, FARM_W},
 };
+use fazendinha_wasm::tiles;
 
 use super::{
     ground::{build_terrain_mesh, build_water_mesh, HeightField},
@@ -49,7 +50,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     }
     for ty in 0..FARM_H as i32 {
         for tx in 0..FARM_W as i32 {
-            if game.get_tile(MapId::Farm, tx, ty) == 15 {
+            if game.get_tile(MapId::Farm, tx, ty) == tiles::TREE {
                 let c = Vec3::new(tx as f32 + 0.5, 0.0, ty as f32 + 0.5);
                 out.occluders.push(Occluder { min: c - Vec3::new(1.0, 0.0, 0.9), max: c + Vec3::new(1.0, 4.0, 0.9), group: None });
             }
@@ -465,7 +466,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
             let cx = tx as f32 + 0.5;
             let cz = ty as f32 + 0.5;
 
-            if t == 4 {
+            if t == tiles::FENCE {
                 // Sturdy tapered oak fence post + cap
                 oak.push_box(
                     Vec3::new(cx - 0.09, 0.0, cz - 0.09),
@@ -479,7 +480,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                 );
                 // Connect rails to East (+X) and South (+Z) fence/building neighbors
                 let east = game.get_tile(MapId::Farm, tx + 1, ty);
-                if east == 4 || east == 6 {
+                if east == tiles::FENCE || east == tiles::WALL {
                     for &ry in &[0.32f32, 0.66f32] {
                         oak.push_box(
                             Vec3::new(cx, ry - 0.045, cz - 0.035),
@@ -489,7 +490,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                     }
                 }
                 let south = game.get_tile(MapId::Farm, tx, ty + 1);
-                if south == 4 || south == 6 {
+                if south == tiles::FENCE || south == tiles::WALL {
                     for &ry in &[0.32f32, 0.66f32] {
                         oak.push_box(
                             Vec3::new(cx - 0.035, ry - 0.045, cz),
@@ -498,7 +499,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                         );
                     }
                 }
-            } else if t == 14 {
+            } else if t == tiles::STREETLAMP {
                 // Cozy wrought-iron & timber streetlamp ((10,14) and (41,14))
                 stone.push_tapered_cylinder(
                     Vec3::new(cx, 0.0, cz),
@@ -539,7 +540,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                     white,
                 );
                 out.light(Vec3::new(cx, 1.85, cz + 0.35), Color::srgb(1.0, 0.80, 0.46), 18_500.0, 8.5, true);
-            } else if t == 27 {
+            } else if t == tiles::BENCH {
                 // Wooden signpost at (13, 7)
                 walnut.push_box(
                     Vec3::new(cx - 0.06, 0.0, cz - 0.06),
@@ -551,7 +552,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                     Vec3::new(cx + 0.42, 1.14, cz + 0.09),
                     white,
                 );
-            } else if t == 21 {
+            } else if t == tiles::HAY_BALE {
                 // Golden hay bale / wooden barrel landmark
                 oak.push_tapered_cylinder(
                     Vec3::new(cx, 0.0, cz),
@@ -562,11 +563,11 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                     srgb_lin(0.76, 0.56, 0.28),
                     srgb_lin(0.95, 0.78, 0.36),
                 );
-            } else if t == 19 {
+            } else if t == tiles::BERRY_BUSH {
                 let mut bush = Kit::default();
                 push_bush(&mut bush, cx, cz, game.season);
                 bush.flush("FarmBushes", &mut b, shared, None);
-            } else if t == 28 {
+            } else if t == tiles::LOG_PILE {
                 push_boulder(&mut farm_kit, cx, cz, 1.0, game.season);
             }
         }
@@ -620,7 +621,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     let mut tree_coords: Vec<(f32, f32, bool, bool)> = Vec::new();
     for ty in 0..FARM_H as i32 {
         for tx in 0..FARM_W as i32 {
-            if game.get_tile(MapId::Farm, tx, ty) == 15 {
+            if game.get_tile(MapId::Farm, tx, ty) == tiles::TREE {
                 // Thin border trees slightly to natural staggered rhythm while keeping all interior trees!
                 let is_border =
                     tx == 0 || ty == 0 || tx == FARM_W as i32 - 1 || ty == FARM_H as i32 - 1;

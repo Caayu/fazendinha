@@ -11,6 +11,7 @@ use fazendinha_wasm::{
     types::{MapId, Season},
     world::Game,
 };
+use fazendinha_wasm::tiles;
 
 use super::{ground::HeightField, Batches, SceneMat};
 use crate::{
@@ -280,10 +281,10 @@ pub fn push_bush(kit: &mut Kit, x: f32, z: f32, season: Season) {
 pub fn push_meadow_tile(m: &mut MeshBuilder, game: &Game, map: MapId, field: &HeightField, tx: i32, ty: i32, tufts: u32, season: Season) {
     let (w, h) = game.map_dims(map);
     let in_bounds = tx >= 0 && ty >= 0 && tx < w as i32 && ty < h as i32;
-    let bush_tile = in_bounds && game.get_tile(map, tx, ty) == 19;
+    let bush_tile = in_bounds && game.get_tile(map, tx, ty) == tiles::BERRY_BUSH;
     if in_bounds {
         let t = game.get_tile(map, tx, ty);
-        if t != 0 && t != 19 {
+        if t != tiles::GRASS && t != tiles::BERRY_BUSH {
             return;
         }
         if map == MapId::Farm {
@@ -809,7 +810,7 @@ pub fn push_outdoor_tiles(kit: &mut Kit, out: &mut super::SceneBuild, game: &Gam
             let cx = tx as f32 + 0.5;
             let cz = ty as f32 + 0.5;
             match t {
-                15 => {
+                tiles::TREE => {
                     let border = tx == 0 || ty == 0 || tx == w - 1 || ty == h - 1;
                     if border && (tx + ty * 3) % 2 != 0 {
                         continue;
@@ -821,17 +822,17 @@ pub fn push_outdoor_tiles(kit: &mut Kit, out: &mut super::SceneBuild, game: &Gam
                     }
                     out.occluders.push(super::Occluder { min: Vec3::new(cx - 1.0, 0.0, cz - 0.9), max: Vec3::new(cx + 1.0, 4.0, cz + 0.9), group: None });
                 }
-                19 => push_bush(kit, cx, cz, season),
-                14 => {
+                tiles::BERRY_BUSH => push_bush(kit, cx, cz, season),
+                tiles::STREETLAMP => {
                     let bulb = push_streetlamp(kit, cx, cz);
                     out.light(bulb, Color::srgb(1.0, 0.80, 0.46), 18_500.0, 8.5, true);
                 }
-                27 => push_bench(kit, cx, cz),
-                28 => push_log_pile(kit, cx, cz),
-                9 => push_flowerbed(kit, cx, cz, season, (tx * 3 + ty) as u32),
-                29 => push_inlay(kit, cx, cz),
-                30 => push_planter(kit, cx, cz, season),
-                53 => push_signpost(kit, cx, cz, true),
+                tiles::BENCH => push_bench(kit, cx, cz),
+                tiles::LOG_PILE => push_log_pile(kit, cx, cz),
+                tiles::FLOWERBED => push_flowerbed(kit, cx, cz, season, (tx * 3 + ty) as u32),
+                tiles::ROSE_INLAY => push_inlay(kit, cx, cz),
+                tiles::RAISED_PLANTER => push_planter(kit, cx, cz, season),
+                tiles::SIGN => push_signpost(kit, cx, cz, true),
                 _ => {}
             }
         }
@@ -905,7 +906,7 @@ pub fn push_shore(kit: &mut Kit, field: &HeightField, game: &Game, map: MapId, s
     };
     for ty in 0..h as i32 {
         for tx in 0..w as i32 {
-            if field.water_at(tx, ty) || game.get_tile(map, tx, ty) != 0 {
+            if field.water_at(tx, ty) || game.get_tile(map, tx, ty) != tiles::GRASS {
                 continue;
             }
             for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {

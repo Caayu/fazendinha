@@ -345,6 +345,10 @@ fn milking_shearing_and_petting_give_one_product_and_show_on_impact() {
     let frames = run_action(&mut rig, WorldCommand::Action);
     assert!(frames.iter().all(|f| f.obs.started.is_none()), "no milking motion without milk");
     assert_eq!(rig.game.item_count(ITEM_MILK), milk + 1, "one milk per cow per day");
+    // Petting (E) with the milker still in hand: a pat, not a milking stroke.
+    let frames = run_action(&mut rig, WorldCommand::Interact);
+    assert_eq!(frames[0].obs.started, Some(Clip::Care), "petting with the milker in hand is a pat");
+    assert_eq!(rig.game.item_count(ITEM_MILK), milk + 1);
 
     // Shearing.
     let mut game = Game::new();
@@ -359,6 +363,8 @@ fn milking_shearing_and_petting_give_one_product_and_show_on_impact() {
     assert_eq!(frames[0].obs.started, Some(Clip::Shear));
     run_action(&mut rig, WorldCommand::Action);
     assert_eq!(rig.game.item_count(ITEM_WOOL), 1, "one fleece per sheep until it grows back");
+    let frames = run_action(&mut rig, WorldCommand::Interact);
+    assert_eq!(frames[0].obs.started, Some(Clip::Care), "petting with the shears in hand is a pat");
 
     // Petting: a happy reaction every time, affection once a day.
     let mut game = Game::new();

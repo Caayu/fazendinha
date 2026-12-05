@@ -160,17 +160,17 @@ impl PlayerAnim {
         // While fishing, the clips come from the fishing state alone: its sounds (the splash of
         // the cast, the bite's chime, the hook) are not tool work, care or harvests.
         let fishing = game.fishing.mode > 0 || self.prev_fish > 0;
+        let swung = game.swing_timer > self.prev_swing + 0.05;
         let mut best: Option<(Clip, u8)> = None;
         let mut i = if fishing { game.sfx_tail } else { game.sfx_head };
         while i != game.sfx_tail {
-            if let Some(c) = clip_for_sfx(game.sfx_queue[i], held) {
+            if let Some(c) = clip_for_sfx(game.sfx_queue[i], held, swung) {
                 if best.is_none_or(|b| c.1 > b.1) {
                     best = Some(c);
                 }
             }
             i = (i + 1) % game.sfx_queue.len();
         }
-        let swung = game.swing_timer > self.prev_swing + 0.05;
         if best.is_none() && swung && !fishing {
             best = Some((clip_for_item(held), 1));
         }
@@ -378,8 +378,10 @@ fn clip_for_item(item: u16) -> Clip {
     }
 }
 
-/// Clip for a sound event, with its priority (tool work beats the coin of a sale).
-fn clip_for_sfx(sfx: u8, held: u16) -> Option<(Clip, u8)> {
+/// Clip for a sound event, with its priority (tool work beats the coin of a sale). A cow's moo
+/// or a sheep's bleat is a milking or shearing only when the core made a stroke (`swung`):
+/// petting with the milker or the shears in hand makes the same sound and is a pat.
+fn clip_for_sfx(sfx: u8, held: u16, swung: bool) -> Option<(Clip, u8)> {
     Some(match sfx {
         SFX_HOE => (Clip::Hoe, 9),
         SFX_WATER => (Clip::Water, 9),
@@ -388,8 +390,8 @@ fn clip_for_sfx(sfx: u8, held: u16) -> Option<(Clip, u8)> {
         SFX_SCYTHE => (Clip::Scythe, 9),
         SFX_PLANT => (Clip::Plant, 8),
         SFX_HARVEST => (Clip::Harvest, 8),
-        SFX_COW if held == ITEM_MILKER => (Clip::Milk, 7),
-        SFX_SHEEP if held == ITEM_SHEARS => (Clip::Shear, 7),
+        SFX_COW if held == ITEM_MILKER && swung => (Clip::Milk, 7),
+        SFX_SHEEP if held == ITEM_SHEARS && swung => (Clip::Shear, 7),
         SFX_COW | SFX_SHEEP | SFX_CHICKEN | SFX_HEART => (Clip::Care, 6),
         SFX_EAT => (Clip::Eat, 5),
         SFX_DOOR | SFX_COIN => (Clip::Interact, 2),

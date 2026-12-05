@@ -18,9 +18,11 @@
 //   * itens de teste (`#[cfg(test)] mod …` e arquivos `*_tests.rs`) são contados à parte.
 // WGSL/WESL e JS usam heurísticas mais simples (funções, structs e campos com comentário acima).
 //
-// Também lista arquivos com mais de 800 linhas e funções Rust com mais de 80 linhas, os dois
-// sinais de "arquivo/função grande demais" usados na auditoria. Números são medidas, não metas:
-// quantidade de comentário não substitui a qualidade do que está escrito.
+// Também lista arquivos com mais de 800 linhas de código e funções Rust com mais de 80 linhas de
+// código, os dois sinais de "arquivo/função grande demais" usados na auditoria. "Linha de código"
+// é uma linha com pelo menos um token de código (comentários e linhas em branco não contam), para
+// que documentar um arquivo não o faça parecer maior. Números são medidas, não metas: quantidade
+// de comentário não substitui a qualidade do que está escrito.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -136,7 +138,9 @@ function analyzeRust(path, src) {
       const ctx = stack.pop();
       if (ctx && ctx.kind === 'fn' && ctx.line && !ctx.isTest) {
         const len = tl[k] - ctx.line + 1;
-        if (len > 80) longFns.push({ name: ctx.name, line: ctx.line, len });
+        // Linhas de código: linhas distintas com tokens entre o `fn` e o `}` final.
+        const code = new Set(tl.slice(ctx.tokStart, k + 1)).size;
+        if (code > 80) longFns.push({ name: ctx.name, line: ctx.line, len, code });
       }
       continue;
     }
@@ -168,7 +172,7 @@ function analyzeRust(path, src) {
     const testMod = tok === 'mod' && /cfg \( test \)/.test(attrs);
     const info = record(kind, k, inTest() || testMod);
     if (['fn', 'struct', 'enum', 'trait', 'mod'].includes(tok)) {
-      pending = { kind: tok === 'mod' ? 'mod' : tok, name, line: info.line, isTest: info.isTest, test: info.isTest };
+      pending = { kind: tok === 'mod' ? 'mod' : tok, name, line: info.line, isTest: info.isTest, test: info.isTest, tokStart: k };
     }
     if (tok === 'impl') pending = { kind: 'impl' };
   }
@@ -222,8 +226,10 @@ for (const f of files) {
   }
   const lang = languageOf(f);
   const lines = src.split('\n').length;
+  // Linhas com pelo menos um token de código.
+  const codeLines = new Set(tokenize(lang, src).tokenLines).size;
   const r = lang === 'rust' ? analyzeRust(f, src) : analyzeSimple(lang, src);
-  report.push({ file: f, lang, lines, ...r });
+  report.push({ file: f, lang, lines, codeLines, ...r });
 }
 
 const totals = {};
@@ -241,15 +247,17 @@ if (json) {
   console.log(JSON.stringify({ rev: rev ?? 'working-tree', files: report, totals }, null, 2));
 } else {
   const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '—');
-  console.log(`Revisão: ${rev ?? 'cópia de trabalho'} · ${report.length} arquivos · ${report.reduce((s, r) => s + r.lines, 0)} linhas`);
+  console.log(`Revisão: ${rev ?? 'cópia de trabalho'} · ${report.length} arquivos · ${report.reduce((s, r) => s + r.lines, 0)} linhas (${report.reduce((s, r) => s + r.codeLines, 0)} de código)`);
   console.log(`Arquivos com documentação de módulo: ${report.filter((r) => r.moduleDoc).length}/${report.length}`);
   console.log('\nCategoria                total   doc (///)   comentado');
   for (const [k, v] of Object.entries(totals).sort()) {
     console.log(`${k.padEnd(24)} ${String(v.total).padStart(5)}   ${pct(v.doc, v.total).padStart(9)}   ${pct(v.commented, v.total).padStart(9)}`);
   }
-  console.log('\nArquivos com mais de 800 linhas:');
-  for (const r of report.filter((r) => r.lines > 800).sort((a, b) => b.lines - a.lines)) console.log(`  ${String(r.lines).padStart(5)}  ${r.file}`);
-  console.log('\nFunções Rust (fora de testes) com mais de 80 linhas:');
-  const longFns = report.flatMap((r) => r.longFns.map((f) => ({ ...f, file: r.file }))).sort((a, b) => b.len - a.len);
-  for (const f of longFns) console.log(`  ${String(f.len).padStart(5)}  ${f.file}:${f.line} ${f.name}`);
+  console.log('\nArquivos com mais de 800 linhas de código (código / total):');
+  for (const r of report.filter((r) => r.codeLines > 800).sort((a, b) => b.codeLines - a.codeLines)) {
+    console.log(`  ${String(r.codeLines).padStart(5)} / ${String(r.lines).padStart(5)}  ${r.file}`);
+  }
+  console.log('\nFunções Rust (fora de testes) com mais de 80 linhas de código (código / total):');
+  const longFns = report.flatMap((r) => r.longFns.map((f) => ({ ...f, file: r.file }))).sort((a, b) => b.code - a.code);
+  for (const f of longFns) console.log(`  ${String(f.code).padStart(5)} / ${String(f.len).padStart(5)}  ${f.file}:${f.line} ${f.name}`);
 }

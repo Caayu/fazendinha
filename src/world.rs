@@ -1,3 +1,4 @@
+use crate::traffic::{keep_clear_at, sidesteps, Blocker, Yield, YIELD_SECS, YIELD_SPEED_LARGE, YIELD_SPEED_SMALL, YIELD_SPEED_VILLAGER};
 use crate::npcs::*;
 use crate::cooking::*;
 use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
@@ -35,6 +36,8 @@ pub const SFX_ERROR: u8 = 16;
 pub struct Game {
     pub rng: u32,
     pub tick_count: u32,
+    /// Shared-space rules: keep-clear zones, yielding, deterministic wander (not saved).
+    pub traffic: crate::traffic::Traffic,
 
     // Calendar & Clock
     pub day: u32,          // 1..=14 per season
@@ -279,6 +282,10 @@ mod collision_tests {
 }
 
 #[cfg(test)]
+#[path = "world_traffic_tests.rs"]
+mod traffic_tests;
+
+#[cfg(test)]
 mod progression_tests {
     use super::*;
 
@@ -305,6 +312,7 @@ impl Game {
         let mut g = Self {
             rng: 0xC0FFEE42,
             tick_count: 0,
+            traffic: Default::default(),
             day: 1,
             season: Season::Primavera,
             year: 1,
@@ -1230,129 +1238,16 @@ impl Game {
             }
         }
 
-        // Update Livestock AI (Outdoors in Pasture OR Indoors in Barn/Coop!)
+        // Livestock AI (pasture, barn and coop) and villager routes. Shared-space rules: `traffic.rs`.
+        self.traffic.fit(self.animals.len(), self.npcs.len());
+        let bump = self.traffic.player_bump.take();
         for i in 0..self.animals.len() {
-            let a = &mut self.animals[i];
-            if a.emote_timer > 0.0 {
-                a.emote_timer = (a.emote_timer - dt).max(0.0);
-            }
-            a.move_timer -= dt;
-            if a.move_timer <= 0.0 {
-                let mut h = (a.x as u32).wrapping_mul(73856093) ^ self.tick_count.wrapping_mul(19349663);
-                h ^= h >> 11;
-                a.move_timer = 1.2 + ((h % 20) as f32) * 0.12;
-                if (h & 3) == 0 {
-                    a.vx = 0.0;
-                    a.vy = 0.0;
-                } else {
-                    let ang = ((h % 8) as f32) * 0.785;
-                    let spd = if a.kind == AnimalKind::Chicken { 22.0 } else { 14.0 };
-                    a.vx = ang.cos() * spd;
-                    a.vy = ang.sin() * spd;
-                    a.dir = if a.vx >= 0.0 { 3 } else { 2 };
-                }
-            }
-            let (min_x, max_x, min_y, max_y) = if a.map == MapId::Farm {
-                (27.3 * 16.0, 38.8 * 16.0, 7.2 * 16.0, 12.0 * 16.0)
-            } else {
-                (2.5 * 16.0, 12.5 * 16.0, 4.2 * 16.0, 8.6 * 16.0)
-            };
-            let map = a.map;
-            let radius = Self::animal_radius(a.kind);
-            let body = Self::animal_body(a.kind);
-            let next_x = (a.x + a.vx * dt).clamp(min_x, max_x);
-            let from = (a.x + 8.0, a.y + 8.0);
-            if self.actor_can_move(map, from, (next_x + 8.0, from.1), radius, body, Some(i), None, true) {
-                self.animals[i].x = next_x;
-            } else if self.animals[i].vx != 0.0 {
-                self.animals[i].vx = 0.0;
-                self.animals[i].move_timer = self.animals[i].move_timer.min(0.25);
-            }
-            let a = &self.animals[i];
-            let next_y = (a.y + a.vy * dt).clamp(min_y, max_y);
-            let from = (a.x + 8.0, a.y + 8.0);
-            if self.actor_can_move(map, from, (from.0, next_y + 8.0), radius, body, Some(i), None, true) {
-                self.animals[i].y = next_y;
-            } else if self.animals[i].vy != 0.0 {
-                self.animals[i].vy = 0.0;
-                self.animals[i].move_timer = self.animals[i].move_timer.min(0.25);
-            }
-            if self.animals[i].vx.abs() + self.animals[i].vy.abs() > 0.1 {
-                self.animals[i].anim_phase += dt * 7.0;
-            }
+            self.tick_animal(i, dt, bump);
         }
-
-        // Real-time NPC walking routes in Vila Mineral!
-        let p_map = self.map;
-        let px = self.px;
-        let py = self.py;
         for i in 0..ROMANCE_COUNT {
-            self.npcs[i].anim_phase += dt * 2.0;
-            if self.npcs[i].map == MapId::Town {
-                let n = &self.npcs[i];
-                let dx_p = px - n.x;
-                let dy_p = py - n.y;
-                if p_map == MapId::Town && (dx_p * dx_p + dy_p * dy_p) < 30.0 * 30.0 {
-                    // Pause politely & face the player!
-                    let n = &mut self.npcs[i];
-                    n.walk_anim = 0.0;
-                    if dx_p.abs() > dy_p.abs() {
-                        n.dir = if dx_p > 0.0 { 3 } else { 2 };
-                    } else {
-                        n.dir = if dy_p > 0.0 { 0 } else { 1 };
-                    }
-                    continue;
-                }
-                let n = &mut self.npcs[i];
-                if n.wait_timer > 0.0 {
-                    n.wait_timer -= dt;
-                    n.walk_anim = 0.0;
-                    continue;
-                }
-                let dx = n.target_x - n.x;
-                let dy = n.target_y - n.y;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist < 3.0 {
-                    let route = Self::npc_town_route(i);
-                    n.route_step = (n.route_step + 1) % (route.len() as u8);
-                    let (nx, ny) = route[n.route_step as usize];
-                    n.target_x = nx * 16.0;
-                    n.target_y = ny * 16.0;
-                    n.wait_timer = 2.6 + ((i as f32) * 0.6);
-                    n.walk_anim = 0.0;
-                } else {
-                    let spd = 28.0;
-                    let step = (spd * dt).min(dist);
-                    let mx = (dx / dist) * step;
-                    let my = (dy / dist) * step;
-                    let from = (n.x, n.y);
-                    let to = (n.x + mx, n.y + my);
-                    let moved_to = if self.actor_can_move(MapId::Town, from, to, 6.0, (7.0, 6.0), None, Some(i), true) {
-                        Some(to)
-                    } else {
-                        // Walk around another villager instead of locking both routes.
-                        let side = if i & 1 == 0 { (-my, mx) } else { (my, -mx) };
-                        let next = (from.0 + side.0, from.1 + side.1);
-                        self.actor_can_move(MapId::Town, from, next, 6.0, (7.0, 6.0), None, Some(i), true).then_some(next)
-                    };
-                    let n = &mut self.npcs[i];
-                    if let Some((nx, ny)) = moved_to {
-                        n.x = nx;
-                        n.y = ny;
-                        n.walk_anim += dt * 6.5;
-                    } else {
-                        n.walk_anim = 0.0;
-                    }
-                    if dx.abs() > dy.abs() {
-                        n.dir = if dx > 0.0 { 3 } else { 2 };
-                    } else {
-                        n.dir = if dy > 0.0 { 0 } else { 1 };
-                    }
-                }
-            } else {
-                self.npcs[i].walk_anim = 0.0;
-            }
+            self.tick_villager(i, dt, bump);
         }
+        let (p_map, px, py) = (self.map, self.px, self.py);
 
         // Update Butterflies & Sparrows!
         for i in 0..self.critters.len() {
@@ -1494,6 +1389,265 @@ impl Game {
         if kind == AnimalKind::Chicken { 5.0 } else { 8.0 }
     }
 
+    /// Roaming box of an animal's top-left corner on its map.
+    fn animal_bounds(map: MapId) -> (f32, f32, f32, f32) {
+        if map == MapId::Farm {
+            (27.3 * 16.0, 38.8 * 16.0, 7.2 * 16.0, 12.0 * 16.0)
+        } else {
+            (2.5 * 16.0, 12.5 * 16.0, 4.2 * 16.0, 8.6 * 16.0)
+        }
+    }
+
+    /// One animal for one tick: step aside if the player bumped into it, walk out of a
+    /// keep-clear zone, or wander (never into a keep-clear zone).
+    fn tick_animal(&mut self, i: usize, dt: f32, bump: Option<(Blocker, f32, f32)>) {
+        if self.animals[i].emote_timer > 0.0 {
+            self.animals[i].emote_timer = (self.animals[i].emote_timer - dt).max(0.0);
+        }
+        let (kind, map) = (self.animals[i].kind, self.animals[i].map);
+        let radius = Self::animal_radius(kind);
+        let body = Self::animal_body(kind);
+        let center = (self.animals[i].x + 8.0, self.animals[i].y + 8.0);
+        let yield_speed = if kind == AnimalKind::Chicken { YIELD_SPEED_SMALL } else { YIELD_SPEED_LARGE };
+
+        if let Some((Blocker::Animal(b), push_x, push_y)) = bump {
+            if b == i && map == self.map {
+                if self.traffic.animal_yield[i].timer > 0.0 {
+                    // Still pushed: keep going the same way (no jitter).
+                    self.traffic.animal_yield[i].timer = YIELD_SECS;
+                } else {
+                    let d = self.pick_sidestep(map, center, (push_x, push_y), radius, body, Some(i), None);
+                    self.traffic.animal_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * yield_speed, vy: d.1 * yield_speed };
+                }
+            }
+        }
+
+        enum Mode { Yield, Leave, Wander }
+        let (mode, vx, vy) = if self.traffic.animal_yield[i].timer > 0.0 {
+            let y = &mut self.traffic.animal_yield[i];
+            y.timer -= dt;
+            (Mode::Yield, y.vx, y.vy)
+        } else if let Some(zone) = keep_clear_at(map, center.0, center.1) {
+            let d = self.zone_exit_direction(map, center, zone, radius, body, i);
+            (Mode::Leave, d.0 * yield_speed, d.1 * yield_speed)
+        } else {
+            self.animals[i].move_timer -= dt;
+            if self.animals[i].move_timer <= 0.0 {
+                let h = self.traffic.next_decision(i);
+                let (wx, wy, timer) = self.wander_choice(i, h);
+                let a = &mut self.animals[i];
+                a.move_timer = timer;
+                a.vx = wx;
+                a.vy = wy;
+            }
+            (Mode::Wander, self.animals[i].vx, self.animals[i].vy)
+        };
+        let wandering = matches!(mode, Mode::Wander);
+
+        // Move one axis at a time against solids, the player, villagers and other animals.
+        let (min_x, max_x, min_y, max_y) = Self::animal_bounds(map);
+        let mut blocked_x = false;
+        let mut blocked_y = false;
+        let a = &self.animals[i];
+        let next_x = (a.x + vx * dt).clamp(min_x, max_x);
+        let from = (a.x + 8.0, a.y + 8.0);
+        let to = (next_x + 8.0, from.1);
+        let into_zone = wandering && keep_clear_at(map, to.0, to.1).is_some();
+        if !into_zone && self.actor_can_move(map, from, to, radius, body, Some(i), None, true) {
+            self.animals[i].x = next_x;
+        } else if vx != 0.0 {
+            blocked_x = true;
+        }
+        let a = &self.animals[i];
+        let next_y = (a.y + vy * dt).clamp(min_y, max_y);
+        let from = (a.x + 8.0, a.y + 8.0);
+        let to = (from.0, next_y + 8.0);
+        let into_zone = wandering && keep_clear_at(map, to.0, to.1).is_some();
+        if !into_zone && self.actor_can_move(map, from, to, radius, body, Some(i), None, true) {
+            self.animals[i].y = next_y;
+        } else if vy != 0.0 {
+            blocked_y = true;
+        }
+
+        let a = &mut self.animals[i];
+        match mode {
+            Mode::Wander => {
+                if blocked_x {
+                    a.vx = 0.0;
+                }
+                if blocked_y {
+                    a.vy = 0.0;
+                }
+                if blocked_x || blocked_y {
+                    a.move_timer = a.move_timer.min(0.25);
+                }
+            }
+            Mode::Yield | Mode::Leave => {
+                if matches!(mode, Mode::Yield) && blocked_x && blocked_y {
+                    // Nowhere to go this way: the next bump picks another side.
+                    self.traffic.animal_yield[i].timer = 0.0;
+                }
+                // Shown as walking; a fresh wander decision follows once it is done.
+                a.vx = if blocked_x { 0.0 } else { vx };
+                a.vy = if blocked_y { 0.0 } else { vy };
+                a.move_timer = 0.0;
+            }
+        }
+        if a.vx.abs() > 0.05 {
+            a.dir = if a.vx >= 0.0 { 3 } else { 2 };
+        }
+        if a.vx.abs() + a.vy.abs() > 0.1 {
+            a.anim_phase += dt * 7.0;
+        }
+    }
+
+    /// A wander decision from hash `h`: (vx, vy, seconds). Directions whose next few steps lead
+    /// into a keep-clear zone are skipped.
+    fn wander_choice(&self, i: usize, h: u32) -> (f32, f32, f32) {
+        let a = &self.animals[i];
+        let timer = 1.2 + ((h % 20) as f32) * 0.12;
+        if (h & 3) == 0 {
+            return (0.0, 0.0, timer);
+        }
+        let speed = if a.kind == AnimalKind::Chicken { 22.0 } else { 14.0 };
+        let center = (a.x + 8.0, a.y + 8.0);
+        let first = (h >> 8) % 8;
+        for k in 0..8 {
+            let ang = (((first + k) % 8) as f32) * std::f32::consts::FRAC_PI_4;
+            let (dx, dy) = (ang.cos(), ang.sin());
+            if keep_clear_at(a.map, center.0 + dx * 24.0, center.1 + dy * 24.0).is_none() {
+                return (dx * speed, dy * speed, timer);
+            }
+        }
+        (0.0, 0.0, timer)
+    }
+
+    /// Which way an animal standing in `zone` walks out: the zone's exit direction, or the
+    /// nearest free direction around it.
+    fn zone_exit_direction(&self, map: MapId, center: (f32, f32), zone: &crate::traffic::Zone, radius: f32, body: (f32, f32), i: usize) -> (f32, f32) {
+        let mut out = zone.leave;
+        if out == (0.0, 0.0) {
+            let mid = ((zone.x0 + zone.x1) * 8.0, (zone.y0 + zone.y1) * 8.0);
+            let d = (center.0 - mid.0, center.1 - mid.1);
+            let l = (d.0 * d.0 + d.1 * d.1).sqrt();
+            out = if l > 1e-3 { (d.0 / l, d.1 / l) } else { (0.0, 1.0) };
+        }
+        let turn = |d: (f32, f32), ang: f32| (d.0 * ang.cos() - d.1 * ang.sin(), d.0 * ang.sin() + d.1 * ang.cos());
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+        for ang in [0.0, FRAC_PI_4, -FRAC_PI_4, FRAC_PI_2, -FRAC_PI_2] {
+            let d = turn(out, ang);
+            let probe = (center.0 + d.0 * 10.0, center.1 + d.1 * 10.0);
+            if self.actor_can_move(map, center, probe, radius, body, Some(i), None, true) {
+                return d;
+            }
+        }
+        (0.0, 0.0)
+    }
+
+    /// One villager for one tick on their town route. Villagers step aside when bumped, and
+    /// never stop (to wait at a waypoint or greet the player) inside a keep-clear zone.
+    fn tick_villager(&mut self, i: usize, dt: f32, bump: Option<(Blocker, f32, f32)>) {
+        self.npcs[i].anim_phase += dt * 2.0;
+        if self.npcs[i].map != MapId::Town {
+            self.npcs[i].walk_anim = 0.0;
+            self.traffic.npc_yield[i] = Yield::default();
+            return;
+        }
+        let center = (self.npcs[i].x, self.npcs[i].y);
+        let body = (7.0, 6.0);
+        if let Some((Blocker::Npc(b), push_x, push_y)) = bump {
+            if b == i && self.map == MapId::Town {
+                if self.traffic.npc_yield[i].timer > 0.0 {
+                    self.traffic.npc_yield[i].timer = YIELD_SECS;
+                } else {
+                    let d = self.pick_sidestep(MapId::Town, center, (push_x, push_y), 6.0, body, None, Some(i));
+                    self.traffic.npc_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * YIELD_SPEED_VILLAGER, vy: d.1 * YIELD_SPEED_VILLAGER };
+                }
+            }
+        }
+        if self.traffic.npc_yield[i].timer > 0.0 {
+            let y = self.traffic.npc_yield[i];
+            self.traffic.npc_yield[i].timer -= dt;
+            let to = (center.0 + y.vx * dt, center.1 + y.vy * dt);
+            let moved = self.actor_can_move(MapId::Town, center, to, 6.0, body, None, Some(i), true);
+            let n = &mut self.npcs[i];
+            if moved {
+                n.x = to.0;
+                n.y = to.1;
+                n.walk_anim += dt * 6.5;
+                n.dir = if y.vx.abs() > y.vy.abs() { if y.vx > 0.0 { 3 } else { 2 } } else if y.vy > 0.0 { 0 } else { 1 };
+            } else {
+                n.walk_anim = 0.0;
+                self.traffic.npc_yield[i].timer = 0.0;
+            }
+            return;
+        }
+
+        let in_zone = keep_clear_at(MapId::Town, center.0, center.1).is_some();
+        let (dx_p, dy_p) = (self.px - center.0, self.py - center.1);
+        if self.map == MapId::Town && !in_zone && (dx_p * dx_p + dy_p * dy_p) < 30.0 * 30.0 {
+            // Pause politely & face the player (never in a doorway, on the bridge or at an exit).
+            let n = &mut self.npcs[i];
+            n.walk_anim = 0.0;
+            if dx_p.abs() > dy_p.abs() {
+                n.dir = if dx_p > 0.0 { 3 } else { 2 };
+            } else {
+                n.dir = if dy_p > 0.0 { 0 } else { 1 };
+            }
+            return;
+        }
+        let n = &mut self.npcs[i];
+        if n.wait_timer > 0.0 {
+            if in_zone {
+                n.wait_timer = 0.0;
+            } else {
+                n.wait_timer -= dt;
+                n.walk_anim = 0.0;
+                return;
+            }
+        }
+        let dx = n.target_x - n.x;
+        let dy = n.target_y - n.y;
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist < 3.0 {
+            let route = Self::npc_town_route(i);
+            n.route_step = (n.route_step + 1) % (route.len() as u8);
+            let (nx, ny) = route[n.route_step as usize];
+            n.target_x = nx * 16.0;
+            n.target_y = ny * 16.0;
+            // A waypoint at a door only turns the villager around: no waiting in the way.
+            n.wait_timer = if in_zone { 0.0 } else { 2.6 + (i as f32) * 0.6 };
+            n.walk_anim = 0.0;
+            return;
+        }
+        let step = (28.0 * dt).min(dist);
+        let mx = (dx / dist) * step;
+        let my = (dy / dist) * step;
+        let from = (n.x, n.y);
+        let to = (n.x + mx, n.y + my);
+        let moved_to = if self.actor_can_move(MapId::Town, from, to, 6.0, body, None, Some(i), true) {
+            Some(to)
+        } else {
+            // Walk around another villager instead of locking both routes.
+            let side = if i & 1 == 0 { (-my, mx) } else { (my, -mx) };
+            let next = (from.0 + side.0, from.1 + side.1);
+            self.actor_can_move(MapId::Town, from, next, 6.0, body, None, Some(i), true).then_some(next)
+        };
+        let n = &mut self.npcs[i];
+        if let Some((nx, ny)) = moved_to {
+            n.x = nx;
+            n.y = ny;
+            n.walk_anim += dt * 6.5;
+        } else {
+            n.walk_anim = 0.0;
+        }
+        if dx.abs() > dy.abs() {
+            n.dir = if dx > 0.0 { 3 } else { 2 };
+        } else {
+            n.dir = if dy > 0.0 { 0 } else { 1 };
+        }
+    }
+
     fn animal_body(kind: AnimalKind) -> (f32, f32) {
         if kind == AnimalKind::Chicken { (6.0, 6.0) } else { (9.0, 8.0) }
     }
@@ -1512,6 +1666,7 @@ impl Game {
         new_area > 0.0 && (old_area == 0.0 || new_area > old_area + 0.001)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn actor_can_move(
         &self,
         map: MapId,
@@ -1523,6 +1678,22 @@ impl Game {
         ignore_npc: Option<usize>,
         collide_player: bool,
     ) -> bool {
+        self.actor_blocker(map, from, to, radius, body, ignore_animal, ignore_npc, collide_player).is_none()
+    }
+
+    /// What would stop a character of `radius`/`body` stepping from `from` to `to`, if anything.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn actor_blocker(
+        &self,
+        map: MapId,
+        from: (f32, f32),
+        to: (f32, f32),
+        radius: f32,
+        body: (f32, f32),
+        ignore_animal: Option<usize>,
+        ignore_npc: Option<usize>,
+        collide_player: bool,
+    ) -> Option<Blocker> {
         let corners = [
             ((to.0 - radius).floor() as i32 >> 4, (to.1 - radius).floor() as i32 >> 4),
             ((to.0 + radius).floor() as i32 >> 4, (to.1 - radius).floor() as i32 >> 4),
@@ -1530,33 +1701,68 @@ impl Game {
             ((to.0 + radius).floor() as i32 >> 4, (to.1 + radius).floor() as i32 >> 4),
         ];
         if corners.iter().any(|&(tx, ty)| self.is_solid(map, tx, ty)) {
-            return false;
+            return Some(Blocker::Solid);
         }
         if collide_player && map == self.map && Self::deepens_overlap(from, to, (self.px, self.py), body.0 + 7.0, body.1 + 6.0) {
-            return false;
+            return Some(Blocker::Player);
         }
         for (i, n) in self.npcs.iter().enumerate() {
             if Some(i) != ignore_npc && n.map == map && Self::deepens_overlap(from, to, (n.x, n.y), body.0 + 7.0, body.1 + 6.0) {
-                return false;
+                return Some(Blocker::Npc(i));
             }
         }
         for (i, a) in self.animals.iter().enumerate() {
             let animal_body = Self::animal_body(a.kind);
             if Some(i) != ignore_animal && a.map == map
                 && Self::deepens_overlap(from, to, (a.x + 8.0, a.y + 8.0), body.0 + animal_body.0, body.1 + animal_body.1) {
-                return false;
+                return Some(Blocker::Animal(i));
             }
         }
-        true
+        None
     }
 
     fn try_move_player(&mut self, dx: f32, dy: f32) {
         let nx = self.px + dx;
         let ny = self.py + dy;
-        if self.actor_can_move(self.map, (self.px, self.py), (nx, ny), 5.0, (7.0, 6.0), None, None, false) {
-            self.px = nx;
-            self.py = ny;
+        match self.actor_blocker(self.map, (self.px, self.py), (nx, ny), 5.0, (7.0, 6.0), None, None, false) {
+            None => {
+                self.px = nx;
+                self.py = ny;
+            }
+            // Walking into a character asks it to step aside (see `traffic.rs`).
+            Some(b @ (Blocker::Animal(_) | Blocker::Npc(_))) => {
+                self.traffic.player_bump = match self.traffic.player_bump {
+                    Some((prev, x, y)) if prev == b => Some((b, x + dx, y + dy)),
+                    _ => Some((b, dx, dy)),
+                };
+            }
+            Some(_) => {}
         }
+    }
+
+    /// Picks the sideways walk of a character the player bumped into: away from the player's
+    /// line first, then the other side, then straight ahead; out of keep-clear zones if possible.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_sidestep(
+        &self,
+        map: MapId,
+        center: (f32, f32),
+        push: (f32, f32),
+        radius: f32,
+        body: (f32, f32),
+        me_animal: Option<usize>,
+        me_npc: Option<usize>,
+    ) -> (f32, f32) {
+        let rel = (center.0 - self.px, center.1 - self.py);
+        let [a, b] = sidesteps(push, rel);
+        let len = (push.0 * push.0 + push.1 * push.1).sqrt().max(1e-6);
+        let ahead = (push.0 / len, push.1 / len);
+        let free = |d: (f32, f32)| {
+            let probe = (center.0 + d.0 * 10.0, center.1 + d.1 * 10.0);
+            self.actor_can_move(map, center, probe, radius, body, me_animal, me_npc, true)
+        };
+        let clear = |d: (f32, f32)| keep_clear_at(map, center.0 + d.0 * 10.0, center.1 + d.1 * 10.0).is_none();
+        [a, b].into_iter().find(|&d| free(d) && clear(d)).or_else(|| [a, b, ahead].into_iter().find(|&d| free(d))).unwrap_or(a)
     }
 
     fn check_warps(&mut self) {

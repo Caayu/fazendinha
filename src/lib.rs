@@ -6,6 +6,7 @@ pub mod mine;
 pub mod progression;
 pub mod render;
 pub mod save;
+pub mod traffic;
 pub mod types;
 pub mod world;
 

@@ -1416,9 +1416,16 @@ impl Game {
                     // Still pushed: keep going the same way (no jitter).
                     self.traffic.animal_yield[i].timer = YIELD_SECS;
                 } else {
-                    let d = self.pick_sidestep(map, center, (push_x, push_y), radius, body, Some(i), None);
+                    let d = self.pick_sidestep(map, center, (push_x, push_y), (self.px, self.py), radius, body, Some(i), None);
                     self.traffic.animal_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * yield_speed, vy: d.1 * yield_speed };
                 }
+            }
+        }
+        // A neighbour that had to step aside but was boxed in by this animal asks it to make room.
+        if let Some((push_x, push_y, ox, oy)) = self.traffic.animal_push[i].take() {
+            if self.traffic.animal_yield[i].timer <= 0.0 {
+                let d = self.pick_sidestep(map, center, (push_x, push_y), (ox, oy), radius, body, Some(i), None);
+                self.traffic.animal_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * yield_speed, vy: d.1 * yield_speed };
             }
         }
 
@@ -1448,26 +1455,38 @@ impl Game {
         let (min_x, max_x, min_y, max_y) = Self::animal_bounds(map);
         let mut blocked_x = false;
         let mut blocked_y = false;
+        // The animal that blocked a step, for the chained yield below.
+        let mut in_the_way = None;
         let a = &self.animals[i];
         let next_x = (a.x + vx * dt).clamp(min_x, max_x);
         let from = (a.x + 8.0, a.y + 8.0);
         let to = (next_x + 8.0, from.1);
         let into_zone = wandering && keep_clear_at(map, to.0, to.1).is_some();
-        if !into_zone && self.actor_can_move(map, from, to, radius, body, Some(i), None, true) {
+        let blocker = if into_zone { Some(Blocker::Solid) } else { self.actor_blocker(map, from, to, radius, body, Some(i), None, true) };
+        if blocker.is_none() {
             self.animals[i].x = next_x;
         } else if vx != 0.0 {
             blocked_x = true;
+            if let Some(Blocker::Animal(j)) = blocker {
+                in_the_way = Some(j);
+            }
         }
         let a = &self.animals[i];
         let next_y = (a.y + vy * dt).clamp(min_y, max_y);
         let from = (a.x + 8.0, a.y + 8.0);
         let to = (from.0, next_y + 8.0);
         let into_zone = wandering && keep_clear_at(map, to.0, to.1).is_some();
-        if !into_zone && self.actor_can_move(map, from, to, radius, body, Some(i), None, true) {
+        let blocker = if into_zone { Some(Blocker::Solid) } else { self.actor_blocker(map, from, to, radius, body, Some(i), None, true) };
+        if blocker.is_none() {
             self.animals[i].y = next_y;
         } else if vy != 0.0 {
             blocked_y = true;
+            if let Some(Blocker::Animal(j)) = blocker {
+                in_the_way.get_or_insert(j);
+            }
         }
+        // Not moving at all on the axes it tried.
+        let stuck = (vx != 0.0 || vy != 0.0) && (vx == 0.0 || blocked_x) && (vy == 0.0 || blocked_y);
 
         let a = &mut self.animals[i];
         match mode {
@@ -1483,9 +1502,16 @@ impl Game {
                 }
             }
             Mode::Yield | Mode::Leave => {
-                if matches!(mode, Mode::Yield) && blocked_x && blocked_y {
-                    // Nowhere to go this way: the next bump picks another side.
-                    self.traffic.animal_yield[i].timer = 0.0;
+                if stuck {
+                    if matches!(mode, Mode::Yield) {
+                        // Nowhere to go this way: the next bump picks another side.
+                        self.traffic.animal_yield[i].timer = 0.0;
+                    }
+                    // Boxed in by another animal: ask it to make room (chained yield), so a
+                    // crowd standing still cannot hold a doorway or the player forever.
+                    if let Some(j) = in_the_way {
+                        self.traffic.animal_push[j] = Some((vx, vy, center.0, center.1));
+                    }
                 }
                 // Shown as walking; a fresh wander decision follows once it is done.
                 a.vx = if blocked_x { 0.0 } else { vx };
@@ -1560,7 +1586,7 @@ impl Game {
                 if self.traffic.npc_yield[i].timer > 0.0 {
                     self.traffic.npc_yield[i].timer = YIELD_SECS;
                 } else {
-                    let d = self.pick_sidestep(MapId::Town, center, (push_x, push_y), 6.0, body, None, Some(i));
+                    let d = self.pick_sidestep(MapId::Town, center, (push_x, push_y), (self.px, self.py), 6.0, body, None, Some(i));
                     self.traffic.npc_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * YIELD_SPEED_VILLAGER, vy: d.1 * YIELD_SPEED_VILLAGER };
                 }
             }
@@ -1740,20 +1766,22 @@ impl Game {
         }
     }
 
-    /// Picks the sideways walk of a character the player bumped into: away from the player's
-    /// line first, then the other side, then straight ahead; out of keep-clear zones if possible.
+    /// Picks the sideways walk of a character pushed from `pusher` (the player, or an animal
+    /// that was itself boxed in): away from the push line first, then the other side, then
+    /// straight ahead; out of keep-clear zones if possible.
     #[allow(clippy::too_many_arguments)]
     fn pick_sidestep(
         &self,
         map: MapId,
         center: (f32, f32),
         push: (f32, f32),
+        pusher: (f32, f32),
         radius: f32,
         body: (f32, f32),
         me_animal: Option<usize>,
         me_npc: Option<usize>,
     ) -> (f32, f32) {
-        let rel = (center.0 - self.px, center.1 - self.py);
+        let rel = (center.0 - pusher.0, center.1 - pusher.1);
         let [a, b] = sidesteps(push, rel);
         let len = (push.0 * push.0 + push.1 * push.1).sqrt().max(1e-6);
         let ahead = (push.0 / len, push.1 / len);

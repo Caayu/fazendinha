@@ -137,6 +137,41 @@ fn cow_and_sheep_parked_in_front_of_the_barn_let_the_player_in() {
 }
 
 #[test]
+fn a_cow_boxed_in_by_resting_animals_passes_the_push_on() {
+    // The recorded scene that jammed: the cow in front of the player has a resting cow on one
+    // side and a resting sheep on the other (both overlapping it a little), so it cannot step
+    // aside. It asks the animal in its way to make room instead of pushing the same blocked side
+    // for ever (chained yield).
+    let mut game = scene(
+        MapId::Farm,
+        (30.5, 11.2),
+        &[(AnimalKind::Cow, MapId::Farm, 31.0, 9.5), (AnimalKind::Cow, MapId::Farm, 30.5, 8.9), (AnimalKind::Sheep, MapId::Farm, 31.8, 8.9)],
+    );
+    let t = hold_until(&mut game, UP, 6.0, |g| g.map == MapId::Barn);
+    assert!(t.is_some(), "jammed at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(t.unwrap() < 4.5, "took {:.2}s", t.unwrap());
+}
+
+#[test]
+fn a_hen_boxed_in_by_resting_hens_in_front_of_the_coop_passes_the_push_on() {
+    // Same jam in front of the coop: resting hens on both sides of the one the player walks into
+    // (level with it, the wall is right above them) and one more in the doorway behind it.
+    let mut game = scene(
+        MapId::Farm,
+        (36.5, 10.8),
+        &[
+            (AnimalKind::Chicken, MapId::Farm, 36.5, 9.4),
+            (AnimalKind::Chicken, MapId::Farm, 35.8, 9.4),
+            (AnimalKind::Chicken, MapId::Farm, 37.2, 9.4),
+            (AnimalKind::Chicken, MapId::Farm, 36.5, 8.6),
+        ],
+    );
+    let t = hold_until(&mut game, UP, 6.0, |g| g.map == MapId::Coop);
+    assert!(t.is_some(), "jammed at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(t.unwrap() < 4.0, "took {:.2}s", t.unwrap());
+}
+
+#[test]
 fn animal_standing_in_a_doorway_walks_out_by_itself() {
     // Inside the strip in front of each door and inside the pasture gate, nobody around.
     for (kind, cx, cy) in [(AnimalKind::Chicken, 36.5, 7.8), (AnimalKind::Cow, 30.5, 7.9), (AnimalKind::Sheep, 28.5, 12.3)] {

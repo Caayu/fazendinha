@@ -102,6 +102,9 @@ pub struct Traffic {
     pub npc_yield: Vec<Yield>,
     /// The character that stopped the player's step this tick, and the direction pushed.
     pub player_bump: Option<(Blocker, f32, f32)>,
+    /// Chained yield: an animal that had to step aside but was boxed in by this one asks it to
+    /// make room (push direction, and the asking animal's centre).
+    pub animal_push: Vec<Option<(f32, f32, f32, f32)>>,
 }
 
 impl Traffic {
@@ -109,6 +112,7 @@ impl Traffic {
     pub fn fit(&mut self, animals: usize, npcs: usize) {
         self.animal_decisions.resize(animals, 0);
         self.animal_yield.resize(animals, Yield::default());
+        self.animal_push.resize(animals, None);
         self.npc_yield.resize(npcs, Yield::default());
     }
 
@@ -131,7 +135,7 @@ pub fn mix(a: u32, b: u32) -> u32 {
 }
 
 /// The two sideways directions to a push `(px, py)`, the one leading away from the pusher first.
-/// `rel` is the yielding character's position relative to the player.
+/// `rel` is the yielding character's position relative to whoever pushed it.
 pub fn sidesteps(push: (f32, f32), rel: (f32, f32)) -> [(f32, f32); 2] {
     let len = (push.0 * push.0 + push.1 * push.1).sqrt().max(1e-6);
     let (px, py) = (push.0 / len, push.1 / len);

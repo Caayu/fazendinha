@@ -10,7 +10,7 @@ use fazendinha_wasm::{
 
 use super::{
     ground::{build_terrain_mesh, build_water_mesh, HeightField},
-    kit::{c, grow_tree, push_boulder, push_bush, push_meadow_tile, push_shore, push_window_box, Kit, WHITE},
+    kit::{c, grow_pine, grow_tree, push_boulder, push_bush, push_meadow_tile, push_shore, push_window_box, Kit, WHITE},
     Batches, BuildCtx, LightingKind, Occluder, SceneBuild, SceneKey, SceneMat,
 };
 use crate::{
@@ -615,7 +615,9 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     // =========================================================================
     // 6. VOLUMETRIC MULTI-LOBE STYLIZED TREES (Map border + landmarks + scenic hills)
     // =========================================================================
-    let mut tree_coords: Vec<(f32, f32, bool)> = Vec::new();
+    // (x, z, blossom, pine): every third edge tree is an evergreen pine, so the woods around the
+    // farm keep some green under the winter snow while the broadleaf trees stand bare.
+    let mut tree_coords: Vec<(f32, f32, bool, bool)> = Vec::new();
     for ty in 0..FARM_H as i32 {
         for tx in 0..FARM_W as i32 {
             if game.get_tile(MapId::Farm, tx, ty) == 15 {
@@ -625,8 +627,9 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                 if is_border && ((tx + ty * 3) % 2 != 0) {
                     continue;
                 }
-                let is_blossom = (tx * 7 + ty * 13) % 9 == 0;
-                tree_coords.push((tx as f32 + 0.5, ty as f32 + 0.5, is_blossom));
+                let is_pine = is_border && (tx * 5 + ty * 7) % 3 == 0;
+                let is_blossom = !is_pine && (tx * 7 + ty * 13) % 9 == 0;
+                tree_coords.push((tx as f32 + 0.5, ty as f32 + 0.5, is_blossom, is_pine));
             }
         }
     }
@@ -645,11 +648,15 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         (47.0, 6.0, false),
         (47.5, 22.0, true),
     ] {
-        tree_coords.push((hx, hz, blossom));
+        tree_coords.push((hx, hz, blossom, false));
     }
 
-    for (tx, tz, is_blossom) in tree_coords {
+    for (tx, tz, is_blossom, is_pine) in tree_coords {
         let base_y = field.height(tx, tz);
+        if is_pine {
+            grow_pine(&mut tree_trunks, &mut tree_canopies, tx, tz, base_y, game.season);
+            continue;
+        }
         grow_tree(&mut tree_trunks, &mut tree_canopies, &mut farm_kit.gloss, tx, tz, base_y, game.season, tx * 3.7 + tz * 1.9, is_blossom);
     }
     // Reeds, cattails and pebbles around the pond and the river banks.

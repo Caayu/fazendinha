@@ -379,6 +379,68 @@ impl MeshBuilder {
         }
     }
 
+    /// A foliage puff that belongs to a larger tree crown. Each vertex blends the puff's own
+    /// roundness with the crown's overall volume (`crown_center`, `crown_radii`), for both its
+    /// normal and its colour gradient, so the puffs light and shade as one soft canopy with
+    /// gentle clumps instead of a pile of separate, faceted balls. Same vertex count as
+    /// [`Self::push_foliage_lobe`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_crown_puff(
+        &mut self,
+        center: Vec3,
+        radii: Vec3,
+        rings: usize,
+        sectors: usize,
+        crown_center: Vec3,
+        crown_radii: Vec3,
+        cols: ([f32; 4], [f32; 4], [f32; 4]),
+        seed: f32,
+    ) {
+        const VOLUME: f32 = 0.68;
+        let (bottom_col, mid_col, top_col) = cols;
+        let grad = |h: f32| -> [f32; 4] {
+            let (a, b, k) = if h > 0.5 { (mid_col, top_col, (h - 0.5) * 2.0) } else { (bottom_col, mid_col, h * 2.0) };
+            [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, 1.0]
+        };
+        let start = self.positions.len() as u32;
+        for r in 0..=rings {
+            let v = r as f32 / rings as f32;
+            let phi = v * PI;
+            let (sin_p, cos_p) = phi.sin_cos();
+            for s in 0..=sectors {
+                let u = s as f32 / sectors as f32;
+                let theta = u * TAU;
+                let (sin_t, cos_t) = theta.sin_cos();
+                let unit = Vec3::new(sin_p * cos_t, cos_p, sin_p * sin_t);
+                let lobe_bump = 1.0 + 0.09 * (theta * 3.0 + seed).sin() * sin_p + 0.05 * (phi * 4.0 + seed * 1.7).cos();
+                let pos = center + unit * radii * lobe_bump;
+                // Position inside the whole crown, in -1..1 per axis.
+                let rel = (pos - crown_center) / crown_radii;
+                // Ellipsoid normal of the crown at this point.
+                let crown_n = (rel / crown_radii).normalize_or_zero();
+                let n = (unit * (1.0 - VOLUME) + crown_n * VOLUME + Vec3::Y * 0.22).normalize_or_zero();
+                // Colour: mostly by height in the crown, a little by height in the puff.
+                let h_puff = cos_p * 0.5 + 0.5;
+                let h_crown = (rel.y * 0.5 + 0.5).clamp(0.0, 1.0);
+                let h = (h_puff * 0.35 + h_crown * 0.65).clamp(0.0, 1.0);
+                self.positions.push(pos.to_array());
+                self.normals.push(n.to_array());
+                self.uvs.push([u, v]);
+                self.colors.push(grad(h));
+            }
+        }
+        let stride = (sectors + 1) as u32;
+        for r in 0..rings as u32 {
+            for s in 0..sectors as u32 {
+                let i0 = start + r * stride + s;
+                let i1 = i0 + 1;
+                let i2 = i0 + stride;
+                let i3 = i2 + 1;
+                self.indices.extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
+            }
+        }
+    }
+
     pub fn into_mesh(self) -> Mesh {
         let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,

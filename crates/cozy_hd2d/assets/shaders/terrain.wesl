@@ -90,6 +90,8 @@ fn fragment(
     col = mix(col, cobble, stone_mask);
 
     // Tilled & Watered Farm Plots (exact tile alignment with rounded plot border!)
+    // `open_ground` is the share of this texel that is not soil: the grass rim around a bed.
+    var open_ground = 1.0;
     if splat_tile.g > 0.5 {
         let local = fract(wp);
         let edge_dist = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
@@ -104,6 +106,7 @@ fn fragment(
         let soil_col = mix(dry_soil, wet_soil, smoothstep(0.20, 0.80, is_wet));
 
         col = mix(col, soil_col, bed_mask);
+        open_ground = 1.0 - bed_mask;
         roughness = mix(roughness, mix(0.88, 0.22, is_wet), bed_mask);
 
         // Perturb world normal for genuine 3D sunlit furrow ridges!
@@ -111,12 +114,11 @@ fn fragment(
         pbr_input.N = normalize(mix(pbr_input.N, n_perturb, bed_mask));
     }
 
-    // Winter: soft snow settles on grass and roads but never on tilled beds or water banks.
-    let snow = terrain_params.grass_tint.w * (1.0 - stone_mask * 0.6) * smoothstep(0.15, 0.55, value_noise(wp * 1.7) + 0.35);
-    if splat_tile.g < 0.5 {
-        col = mix(col, vec3<f32>(0.86, 0.90, 0.97), clamp(snow, 0.0, 1.0));
-        roughness = mix(roughness, 0.62, clamp(snow, 0.0, 1.0));
-    }
+    // Winter: soft snow settles on grass, roads and the grass rim of a bed, never on the soil itself.
+    let snow = terrain_params.grass_tint.w * (1.0 - stone_mask * 0.6) * open_ground
+        * smoothstep(0.15, 0.55, value_noise(wp * 1.7) + 0.35);
+    col = mix(col, vec3<f32>(0.86, 0.90, 0.97), clamp(snow, 0.0, 1.0));
+    roughness = mix(roughness, 0.62, clamp(snow, 0.0, 1.0));
 
     // Gentle drifting cloud-dappled sunlight across the valley
     let cloud_uv = wp * 0.085 + vec2<f32>(globals.time * 0.018, globals.time * 0.011);

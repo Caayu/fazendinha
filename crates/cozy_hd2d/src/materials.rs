@@ -308,13 +308,14 @@ pub fn build_splat_bytes(game: &Game, map: MapId) -> Vec<u8> {
     bytes
 }
 
-/// Seasonal ground tint: rgb multiplies the grass palette, w blends in snow.
+/// Seasonal ground tint: rgb multiplies the grass palette, w blends in snow. Winter turns the
+/// grass that shows between snow patches into dormant straw instead of spring green.
 pub fn season_grass_tint(season: Season) -> Vec4 {
     match season {
         Season::Primavera => Vec4::new(1.0, 1.0, 1.0, 0.0),
         Season::Verao => Vec4::new(1.10, 1.02, 0.80, 0.0),
         Season::Outono => Vec4::new(1.55, 0.92, 0.52, 0.0),
-        Season::Inverno => Vec4::new(0.95, 1.0, 1.05, 0.72),
+        Season::Inverno => Vec4::new(1.85, 0.62, 1.0, 0.72),
     }
 }
 

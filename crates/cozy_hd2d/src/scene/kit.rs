@@ -131,6 +131,11 @@ pub fn grow_tree(trunk: &mut MeshBuilder, crown: &mut MeshBuilder, fruit: &mut M
         let a = i as f32 * 1.571 + hash2(x * 1.9, z) * 1.2;
         trunk.push_beam(Vec3::new(x, base_y + 0.2 * scale, z), Vec3::new(x + a.cos() * 0.4 * scale, base_y - 0.03, z + a.sin() * 0.34 * scale), 0.085 * scale, bark_dark);
     }
+    if season == Season::Inverno {
+        // Broadleaf trees are deciduous: bare limbs with snow in winter (D-29).
+        bare_crown(trunk, Vec3::new(x, base_y, z), trunk_h, scale, seed, bark_dark, bark_warm);
+        return;
+    }
     // Forked limbs reaching into the crown.
     for (dx, dz, k) in [(-0.46f32, -0.16f32, 0.70f32), (0.44, 0.2, 0.76), (0.06, -0.42, 0.82)] {
         trunk.push_beam(
@@ -148,16 +153,21 @@ pub fn grow_tree(trunk: &mut MeshBuilder, crown: &mut MeshBuilder, fruit: &mut M
     });
     let cy = base_y + trunk_h + 0.5 * scale;
     let center = Vec3::new(x, cy, z);
+    // The whole crown's volume: every puff is lit and shaded as part of it (soft canopy, no
+    // separate balls), with a little of its own roundness for clumpy detail.
+    let crown_c = center + Vec3::Y * 0.36 * scale;
+    let crown_r = Vec3::new(1.28, 0.92, 1.18) * scale;
     // Core mass (darker, mostly hidden).
-    crown.push_foliage_lobe(center + Vec3::Y * 0.12 * scale, Vec3::new(0.92, 0.74, 0.86) * scale, 7, 12, shade(cb, 0.85), shade(cm, 0.85), cm, seed);
+    crown.push_crown_puff(center + Vec3::Y * 0.12 * scale, Vec3::new(0.92, 0.74, 0.86) * scale, 6, 10, crown_c, crown_r, (shade(cb, 0.85), shade(cm, 0.85), cm), seed);
     // Rim puffs: a lower ring and an upper ring, offset so the silhouette is bumpy.
     // The sun stays south of the valley (towards the camera), drifting east to west.
     let sun = Vec3::new(0.12, 0.0, 1.0).normalize();
     let mut puff = |off: Vec3, r: f32, i: usize| {
         let dir = Vec3::new(off.x, 0.0, off.z).normalize_or_zero();
-        let lit = (0.95 + 0.08 * dir.dot(sun) + 0.10 * (off.y / scale).clamp(-0.4, 0.8)).clamp(0.84, 1.04);
+        // Small per-puff value shifts keep the clumps readable under the shared shading.
+        let lit = (0.97 + 0.04 * dir.dot(sun) + 0.05 * (off.y / scale).clamp(-0.4, 0.8) + (hash2(seed, i as f32) - 0.5) * 0.06).clamp(0.9, 1.04);
         let rr = Vec3::new(r, r * 0.84, r) * scale;
-        crown.push_foliage_lobe(center + off, rr, 6, 10, shade(cb, lit * 0.95), shade(cm, lit), shade(ct, lit), seed * 1.3 + i as f32 * 2.7);
+        crown.push_crown_puff(center + off, rr, 6, 10, crown_c, crown_r, (shade(cb, lit * 0.95), shade(cm, lit), shade(ct, lit)), seed * 1.3 + i as f32 * 2.7);
     };
     let n_low = 8;
     for i in 0..n_low {
@@ -187,19 +197,58 @@ pub fn grow_tree(trunk: &mut MeshBuilder, crown: &mut MeshBuilder, fruit: &mut M
     }
 }
 
+/// Winter crown of a deciduous tree: a leader and five limbs fanning up and out, each forking
+/// into twigs, with snow lying on the limbs and in the forks. Fewer triangles than a leafy crown.
+fn bare_crown(trunk: &mut MeshBuilder, base: Vec3, trunk_h: f32, scale: f32, seed: f32, bark_dark: [f32; 4], bark_warm: [f32; 4]) {
+    let snow = c(0.94, 0.96, 1.0);
+    let snow_shade = c(0.74, 0.80, 0.90);
+    let twig = shade(bark_dark, 1.25);
+    let top = base + Vec3::Y * trunk_h;
+    trunk.push_beam(top - Vec3::Y * 0.12, top + Vec3::new(0.04, 0.78, -0.02) * scale, 0.09 * scale, bark_warm);
+    trunk.push_foliage_lobe(top + Vec3::new(0.04, 0.80, -0.02) * scale, Vec3::new(0.10, 0.05, 0.10) * scale, 3, 6, snow_shade, snow, snow, seed);
+    let n = 5;
+    for i in 0..n {
+        let a = i as f32 / n as f32 * TAU + hash2(seed, base.x) * 1.3;
+        let k = 0.62 + 0.12 * (i % 3) as f32;
+        let start = base + Vec3::Y * (trunk_h * k);
+        let reach = (0.70 + hash2(a, seed) * 0.30) * scale;
+        let rise = (0.62 + hash2(seed, a) * 0.36) * scale;
+        let end = start + Vec3::new(a.cos() * reach, rise, a.sin() * reach * 0.9);
+        trunk.push_beam(start, end, 0.08 * scale, bark_warm);
+        // Snow along the upper side of the limb.
+        let lift = Vec3::Y * 0.045 * scale;
+        trunk.push_beam(start + lift + (end - start) * 0.25, end + lift, 0.05 * scale, snow);
+        // Twigs fanning out of the limb's end.
+        for j in 0..3 {
+            let b = a + (j as f32 - 1.0) * 0.62 + (hash2(a, j as f32) - 0.5) * 0.3;
+            let tip = end + Vec3::new(b.cos() * 0.34, 0.26 + 0.10 * j as f32, b.sin() * 0.30) * scale;
+            trunk.push_beam(end, tip, 0.032 * scale, twig);
+        }
+        // A tuft of snow caught in the fork.
+        trunk.push_foliage_lobe(end + Vec3::Y * 0.03 * scale, Vec3::new(0.11, 0.055, 0.11) * scale, 3, 6, snow_shade, snow, snow, seed + i as f32);
+    }
+}
+
 /// Mountain pine: stacked cones of foliage.
 pub fn push_pine(kit: &mut Kit, x: f32, z: f32, base_y: f32, season: Season) {
+    grow_pine(&mut kit.solid, &mut kit.canopy, x, z, base_y, season);
+}
+
+/// Pine into separate trunk and crown builders (the farm keeps its trees in their own meshes).
+/// Evergreen: the needles stay dark green in every season, only the snow load changes.
+pub fn grow_pine(trunk: &mut MeshBuilder, crown: &mut MeshBuilder, x: f32, z: f32, base_y: f32, season: Season) {
     let s = 0.9 + hash2(x, z) * 0.35;
-    kit.solid.push_tapered_cylinder(Vec3::new(x, base_y - 0.05, z), 1.0 * s, 0.17 * s, 0.10 * s, 6, c(0.30, 0.19, 0.12), c(0.42, 0.28, 0.18));
+    trunk.push_tapered_cylinder(Vec3::new(x, base_y - 0.05, z), 1.0 * s, 0.17 * s, 0.10 * s, 6, c(0.30, 0.19, 0.12), c(0.42, 0.28, 0.18));
     let (lo, hi) = match season {
-        Season::Inverno => (c(0.10, 0.24, 0.22), c(0.92, 0.95, 1.0)),
+        // Evergreen: dark needles under a snow load.
+        Season::Inverno => (c(0.05, 0.20, 0.12), c(0.92, 0.95, 1.0)),
         Season::Outono => (c(0.07, 0.22, 0.14), c(0.30, 0.50, 0.24)),
         _ => (c(0.05, 0.24, 0.14), c(0.22, 0.52, 0.26)),
     };
     for i in 0..4 {
         let y = base_y + 0.7 * s + i as f32 * 0.62 * s;
         let r = (1.05 - i as f32 * 0.22) * s;
-        kit.canopy.push_tapered_cylinder(Vec3::new(x, y, z), 0.95 * s, r, 0.04, 9, lo, shade(hi, 0.9 + i as f32 * 0.05));
+        crown.push_tapered_cylinder(Vec3::new(x, y, z), 0.95 * s, r, 0.04, 9, lo, shade(hi, 0.9 + i as f32 * 0.05));
     }
 }
 
@@ -207,7 +256,8 @@ pub fn push_pine(kit: &mut Kit, x: f32, z: f32, base_y: f32, season: Season) {
 pub fn push_bush(kit: &mut Kit, x: f32, z: f32, season: Season) {
     let (cb, cm, ct) = match season {
         Season::Outono => (c(0.32, 0.18, 0.06), c(0.70, 0.42, 0.12), c(0.95, 0.66, 0.22)),
-        Season::Inverno => (c(0.14, 0.22, 0.20), c(0.32, 0.42, 0.38), c(0.90, 0.94, 1.0)),
+        // Evergreen box shrubs: still green under the snow.
+        Season::Inverno => (c(0.05, 0.20, 0.11), c(0.14, 0.34, 0.18), c(0.90, 0.94, 1.0)),
         _ => (c(0.07, 0.28, 0.13), c(0.16, 0.50, 0.18), c(0.40, 0.74, 0.26)),
     };
     for (i, (ox, oz, r)) in [(0.0, 0.0, 0.46), (-0.26, 0.12, 0.32), (0.27, 0.10, 0.30)].into_iter().enumerate() {
@@ -378,7 +428,12 @@ pub fn push_planter(kit: &mut Kit, x: f32, z: f32, season: Season) {
     let stone = c(0.78, 0.74, 0.68);
     kit.solid.push_box(Vec3::new(x - 0.44, 0.0, z - 0.44), Vec3::new(x + 0.44, 0.52, z + 0.44), stone);
     kit.solid.push_box(Vec3::new(x - 0.48, 0.48, z - 0.48), Vec3::new(x + 0.48, 0.58, z + 0.48), shade(stone, 1.08));
-    let (cb, cm, ct) = seasonal_canopy(season, false, 0.02).unwrap_or((c(0.08, 0.30, 0.16), c(0.16, 0.52, 0.20), c(0.40, 0.76, 0.26)));
+    // Clipped evergreen: green all year, snow-capped in winter.
+    let (cb, cm, ct) = match season {
+        Season::Inverno => (c(0.05, 0.22, 0.12), c(0.14, 0.36, 0.18), c(0.90, 0.94, 1.0)),
+        Season::Outono => (c(0.07, 0.26, 0.14), c(0.16, 0.46, 0.20), c(0.40, 0.66, 0.26)),
+        _ => (c(0.08, 0.30, 0.16), c(0.16, 0.52, 0.20), c(0.40, 0.76, 0.26)),
+    };
     kit.canopy.push_foliage_lobe(Vec3::new(x, 0.92, z), Vec3::new(0.40, 0.40, 0.40), 5, 8, cb, cm, ct, x + z);
 }
 

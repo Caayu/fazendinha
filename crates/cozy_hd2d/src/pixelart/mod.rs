@@ -12,6 +12,7 @@ pub mod humanoid;
 pub mod looks;
 pub mod tools;
 
+use fazendinha_wasm::types::Season;
 use std::path::Path;
 
 pub use anim::{Clip, Extra};
@@ -131,7 +132,9 @@ pub fn export_sheets(dir: &Path) -> std::io::Result<Vec<String>> {
     written.push("animals.png".into());
     // Crops: one row per crop, four stages; then the obstacles.
     let mut field: Vec<Vec<Layer>> = (0..12u8).map(|k| (0..4u8).map(|s| crops::render_crop(k, s)).collect()).collect();
-    field.push((1..=7u8).map(crops::render_obstacle).collect());
+    for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+        field.push((1..=7u8).map(|o| crops::render_obstacle(o, season)).collect());
+    }
     let (w, h, px) = sheet(&field, 3);
     write_png(&dir.join("crops.png"), w, h, &px)?;
     written.push("crops.png".into());

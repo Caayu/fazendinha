@@ -16,7 +16,7 @@ use bevy::{
 use fazendinha_wasm::{
     mine::{MINE_H, MINE_W},
     npcs::{NPCS, NPC_COUNT},
-    types::{AnimalKind, CropKind, FarmPlot, MapId, Weather, CROP_COUNT},
+    types::{AnimalKind, CropKind, FarmPlot, MapId, Season, Weather, CROP_COUNT},
     world::{Game, FARM_W, INDOOR_W},
 };
 
@@ -127,8 +127,9 @@ type AnimalFrameKey = (Species, Act, u8, bool, bool, u8);
 pub struct SpriteAssets {
     pub(crate) player_image: Handle<Image>,
     crop_mats: Vec<[Handle<WindMaterial>; 4]>,
-    obstacle_wind: [Option<Handle<WindMaterial>>; 8],
-    obstacle_rigid: [Option<Handle<StandardMaterial>>; 8],
+    /// Field obstacle sprites per season (`Season as usize`) and kind.
+    obstacle_wind: [[Option<Handle<WindMaterial>>; 8]; 4],
+    obstacle_rigid: [[Option<Handle<StandardMaterial>>; 8]; 4],
     /// Animal frames, rendered on first use.
     animal_mats: HashMap<AnimalFrameKey, Handle<StandardMaterial>>,
     /// Quads per species: chicken, cow, sheep.
@@ -153,6 +154,7 @@ pub struct DynamicSync {
     plots: Vec<FarmPlot>,
     plot_entities: Vec<Option<Entity>>,
     plots_ready: bool,
+    plots_season: Option<Season>,
     splat_sig: u64,
     placed_sig: u64,
     placed_entities: Vec<Entity>,
@@ -249,15 +251,19 @@ pub fn setup_actors(
         });
         crop_mats.push(stages);
     }
-    let mut obstacle_wind: [Option<Handle<WindMaterial>>; 8] = Default::default();
-    let mut obstacle_rigid: [Option<Handle<StandardMaterial>>; 8] = Default::default();
-    for obs in 1..=7u8 {
-        let layer = render_obstacle(obs);
-        let img = images.add(make_pixel_art_image(OBST_W as u32, OBST_H as u32, layer.bytes()));
-        if matches!(obs, 1 | 5 | 6) {
-            obstacle_wind[obs as usize] = Some(wind_mats.add(wind_sprite(img, 0.05)));
-        } else {
-            obstacle_rigid[obs as usize] = Some(std_mats.add(sprite_material(img)));
+    let mut obstacle_wind: [[Option<Handle<WindMaterial>>; 8]; 4] = Default::default();
+    let mut obstacle_rigid: [[Option<Handle<StandardMaterial>>; 8]; 4] = Default::default();
+    for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+        let si = season as usize;
+        for obs in 1..=7u8 {
+            let layer = render_obstacle(obs, season);
+            let img = images.add(make_pixel_art_image(OBST_W as u32, OBST_H as u32, layer.bytes()));
+            if matches!(obs, 1 | 5 | 6) {
+                // Winter stalks are stiff with frost: barely any sway.
+                obstacle_wind[si][obs as usize] = Some(wind_mats.add(wind_sprite(img, if season == Season::Inverno { 0.015 } else { 0.05 })));
+            } else {
+                obstacle_rigid[si][obs as usize] = Some(std_mats.add(sprite_material(img)));
+            }
         }
     }
     let heart_mat = std_mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.42, 0.56), emissive: LinearRgba::rgb(0.9, 0.2, 0.35), unlit: true, ..Default::default() });
@@ -724,6 +730,14 @@ pub fn sync_plots(mut commands: Commands, sim: Res<SimResource>, sprites: Res<Sp
         return;
     }
     let n = game.farm_plots.len();
+    if ds.plots_season != Some(game.season) {
+        // Obstacles look different each season: redraw them all.
+        ds.plots_season = Some(game.season);
+        for e in ds.plot_entities.iter_mut().filter_map(|e| e.take()) {
+            commands.entity(e).despawn();
+        }
+        ds.plots_ready = false;
+    }
     if !ds.plots_ready {
         ds.plots = vec![FarmPlot::default(); n];
         ds.plot_entities = vec![None; n];
@@ -747,10 +761,11 @@ pub fn sync_plots(mut commands: Commands, sim: Res<SimResource>, sprites: Res<Sp
             Some(commands.spawn((SceneEntity, Mesh3d(sprites.crop_mesh.clone()), MeshMaterial3d(mat), tf)).id())
         } else if (1..=7).contains(&cur.obstacle) {
             let o = cur.obstacle as usize;
-            if let Some(m) = &sprites.obstacle_wind[o] {
+            let si = game.season as usize;
+            if let Some(m) = &sprites.obstacle_wind[si][o] {
                 Some(commands.spawn((SceneEntity, Mesh3d(sprites.obstacle_mesh.clone()), MeshMaterial3d(m.clone()), tf)).id())
             } else {
-                sprites.obstacle_rigid[o].as_ref().map(|m| commands.spawn((SceneEntity, Mesh3d(sprites.obstacle_mesh.clone()), MeshMaterial3d(m.clone()), tf)).id())
+                sprites.obstacle_rigid[si][o].as_ref().map(|m| commands.spawn((SceneEntity, Mesh3d(sprites.obstacle_mesh.clone()), MeshMaterial3d(m.clone()), tf)).id())
             }
         } else {
             None

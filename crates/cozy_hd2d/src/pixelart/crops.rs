@@ -3,6 +3,8 @@
 
 use bevy::math::{Vec2, Vec3};
 
+use fazendinha_wasm::types::Season;
+
 use super::canvas::{mix, noise, rgb, Layer, Px, Ramp};
 
 pub const CROP_W: i32 = 40;
@@ -355,23 +357,115 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
     finish(l, outline)
 }
 
-/// Field obstacles: 1 weed, 2 stone, 3 branch, 4 ore rock, 5 wildflower, 6 tall grass, 7 egg.
-pub fn render_obstacle(kind: u8) -> Layer {
+/// Colours of the plant obstacles in one season. Spring and summer are green and in flower;
+/// autumn turns them gold and rust; in winter they are dry, flowerless and capped with snow
+/// (D-29: only evergreens stay green in winter).
+struct Flora {
+    weed: [u32; 2],
+    weed_heads: u32,
+    grass: [u32; 3],
+    grass_heads: u32,
+    stems: u32,
+    petals: Option<[u32; 4]>,
+    twig_leaves: Option<[u32; 2]>,
+    /// Height multiplier: winter growth is flattened by frost and snow.
+    height: f32,
+    snow: bool,
+}
+
+fn flora(season: Season) -> Flora {
+    match season {
+        Season::Primavera => Flora {
+            weed: [0x4E8C3A, 0x6A9A3A],
+            weed_heads: 0xC8B866,
+            grass: [0x6AAE4A, 0x4E9440, 0x88BE58],
+            grass_heads: 0xD8C67A,
+            stems: 0x5E9A44,
+            petals: Some([0xF27CA4, 0xF6D547, 0xFFFFFF, 0xB98ADB]),
+            twig_leaves: Some([0x7AAA48, 0x9AB050]),
+            height: 1.0,
+            snow: false,
+        },
+        Season::Verao => Flora {
+            weed: [0x3E7E32, 0x5A8E30],
+            weed_heads: 0xD0BC62,
+            grass: [0x5AA040, 0x3E8438, 0x78B04A],
+            grass_heads: 0xE0CC70,
+            stems: 0x4E8A3A,
+            petals: Some([0xF25C7C, 0xF6C537, 0xFFFFFF, 0x8A7ADB]),
+            twig_leaves: Some([0x5E9A40, 0x7AA048]),
+            height: 1.08,
+            snow: false,
+        },
+        Season::Outono => Flora {
+            weed: [0x9A963A, 0xB08A36],
+            weed_heads: 0x9A7A4A,
+            grass: [0xC8A44A, 0xB08A3A, 0xD8BC66],
+            grass_heads: 0xA07A44,
+            stems: 0x8A8A3A,
+            petals: Some([0xE07A3A, 0xB98ADB, 0xF0B040, 0xC85A50]),
+            twig_leaves: Some([0xD08A30, 0xB8602A]),
+            height: 0.95,
+            snow: false,
+        },
+        Season::Inverno => Flora {
+            weed: [0x8A7A5E, 0x9E8C68],
+            weed_heads: 0x6E5A44,
+            grass: [0xC8B07A, 0xB49A66, 0xD8C690],
+            grass_heads: 0x8E7656,
+            stems: 0x7E6E56,
+            petals: None,
+            twig_leaves: None,
+            height: 0.72,
+            snow: true,
+        },
+    }
+}
+
+/// Dusts the top of every column of the sprite with snow, `depth` pixels deep.
+fn snow_cap(l: &mut Layer, depth: i32) {
+    let (snow, shade) = (rgb(0xF4F8FF), rgb(0xCFDCEC));
+    for x in 0..l.w {
+        if let Some(y0) = (0..l.h).find(|&y| l.opaque(x, y)) {
+            for d in 0..depth {
+                if l.opaque(x, y0 + d) {
+                    l.set(x, y0 + d, if d == depth - 1 && depth > 1 { shade } else { snow });
+                }
+            }
+        }
+    }
+}
+
+/// A low drift of snow around the base of a winter plant, so it sits in the snowy ground.
+fn snow_drift(l: &mut Layer, cx: f32, g: f32, rx: f32) {
+    l.ellipsoid(Vec2::new(cx, g - 1.6), Vec2::new(rx, 2.2), &Ramp::new(0xEEF3FA));
+}
+
+/// Renders field obstacle `kind` (1 weed, 2 stone, 3 branch, 4 ore rock, 5 wildflower, 6 tall
+/// grass, 7 egg) as it looks in `season`.
+pub fn render_obstacle(kind: u8, season: Season) -> Layer {
     let mut l = Layer::new(OBST_W, OBST_H);
     let g = OBST_H as f32;
     let cx = OBST_W as f32 * 0.5;
+    let f = flora(season);
     match kind {
         1 => {
-            let weed = Ramp::new(0x4E8C3A);
-            let weed2 = Ramp::new(0x6A9A3A);
+            if f.snow {
+                snow_drift(&mut l, cx, g, 9.0);
+            }
+            let weed = Ramp::new(f.weed[0]);
+            let weed2 = Ramp::new(f.weed[1]);
             for i in 0..9 {
                 let a = -std::f32::consts::PI + (i as f32 + 0.5) / 9.0 * std::f32::consts::PI;
-                let len = 8.0 + (noise(i, 1, 4) % 5) as f32;
+                let len = (8.0 + (noise(i, 1, 4) % 5) as f32) * f.height;
                 let tip = Vec2::new(cx + a.cos() * len, g - 2.0 + a.sin() * len * 1.1);
-                leaf(&mut l, Vec2::new(cx, g - 1.5), tip, 1.8, if i % 3 == 0 { &weed2 } else { &weed });
+                leaf(&mut l, Vec2::new(cx, g - 1.5), tip, if f.snow { 1.2 } else { 1.8 }, if i % 3 == 0 { &weed2 } else { &weed });
             }
             for (ox, oy) in [(-3.0f32, -13.0f32), (4.0, -11.0)] {
-                l.ellipsoid(Vec2::new(cx + ox, g + oy), Vec2::new(1.2, 1.6), &Ramp::new(0xC8B866));
+                l.ellipsoid(Vec2::new(cx + ox, g + oy * f.height), Vec2::new(1.2, 1.6), &Ramp::new(f.weed_heads));
+            }
+            if f.snow {
+                snow_cap(&mut l, 1);
             }
         }
         2 | 4 => {
@@ -400,9 +494,9 @@ pub fn render_obstacle(kind: u8) -> Layer {
                     l.ellipsoid(c + Vec2::new(ox, oy), Vec2::new(1.6, 1.3), &ore);
                     l.set((c.x + ox) as i32 - 1, (c.y + oy) as i32 - 1, rgb(0xFFF0C8));
                 }
-            } else {
-                // Moss on the shaded side.
-                let moss = Ramp::new(0x6E9A44);
+            } else if !f.snow {
+                // Moss on the shaded side (gold in autumn).
+                let moss = Ramp::new(if season == Season::Outono { 0x9A9A44 } else { 0x6E9A44 });
                 for y in 0..l.h {
                     for x in 0..l.w {
                         if l.opaque(x, y) && (x as f32) > c.x + 2.0 && (y as f32) < c.y && noise(x, y, 17).is_multiple_of(3) {
@@ -411,41 +505,67 @@ pub fn render_obstacle(kind: u8) -> Layer {
                     }
                 }
             }
+            if f.snow {
+                snow_cap(&mut l, 3);
+            }
         }
         3 => {
             let bark = Ramp::new(0x8A5E3A);
             l.capsule2(Vec2::new(cx - 13.0, g - 4.0), Vec2::new(cx + 12.0, g - 7.0), 2.4, 1.8, &bark);
             l.capsule2(Vec2::new(cx + 2.0, g - 5.5), Vec2::new(cx + 7.0, g - 12.0), 1.4, 0.8, &bark);
-            leaf(&mut l, Vec2::new(cx + 7.0, g - 12.0), Vec2::new(cx + 11.0, g - 15.0), 2.0, &Ramp::new(0x7AAA48));
-            leaf(&mut l, Vec2::new(cx - 9.0, g - 5.0), Vec2::new(cx - 12.0, g - 10.0), 1.8, &Ramp::new(0x9AB050));
+            if let Some([a, b]) = f.twig_leaves {
+                leaf(&mut l, Vec2::new(cx + 7.0, g - 12.0), Vec2::new(cx + 11.0, g - 15.0), 2.0, &Ramp::new(a));
+                leaf(&mut l, Vec2::new(cx - 9.0, g - 5.0), Vec2::new(cx - 12.0, g - 10.0), 1.8, &Ramp::new(b));
+            }
             // Bark rings at the cut end.
             l.ellipsoid(Vec2::new(cx + 12.0, g - 7.0), Vec2::new(1.4, 1.8), &Ramp::new(0xD8B07A));
+            if f.snow {
+                snow_cap(&mut l, 2);
+            }
         }
         5 => {
-            let stemr = Ramp::new(0x5E9A44);
-            let cols = [0xF27CA4, 0xF6D547, 0xFFFFFF, 0xB98ADB];
+            if f.snow {
+                snow_drift(&mut l, cx, g, 8.0);
+            }
+            let stemr = Ramp::new(f.stems);
             for (i, (ox, h)) in [(-6.0f32, 14.0f32), (-1.0, 19.0), (4.0, 15.0), (8.0, 11.0)].iter().enumerate() {
-                let top = Vec2::new(cx + ox, g - h);
+                let top = Vec2::new(cx + ox, g - h * f.height);
                 stem(&mut l, Vec2::new(cx + ox * 0.4, g - 1.0), top, &stemr);
-                leaf(&mut l, Vec2::new(cx + ox * 0.6, g - 5.0), Vec2::new(cx + ox * 0.6 + 4.0, g - 8.0), 1.4, &stemr);
-                let petal = Ramp::new(cols[i % 4]);
-                for k in 0..5 {
-                    let a = k as f32 / 5.0 * std::f32::consts::TAU;
-                    l.ellipsoid(top + Vec2::new(a.cos() * 2.0, a.sin() * 1.8), Vec2::splat(1.3), &petal);
+                match f.petals {
+                    Some(cols) => {
+                        leaf(&mut l, Vec2::new(cx + ox * 0.6, g - 5.0), Vec2::new(cx + ox * 0.6 + 4.0, g - 8.0), 1.4, &stemr);
+                        let petal = Ramp::new(cols[i % 4]);
+                        for k in 0..5 {
+                            let a = k as f32 / 5.0 * std::f32::consts::TAU;
+                            l.ellipsoid(top + Vec2::new(a.cos() * 2.0, a.sin() * 1.8), Vec2::splat(1.3), &petal);
+                        }
+                        l.set(top.x as i32, top.y as i32, rgb(0xF2B53A));
+                    }
+                    // Dried seed heads, no petals.
+                    None => l.ellipsoid(top, Vec2::new(1.5, 1.3), &Ramp::new(0x6E5440)),
                 }
-                l.set(top.x as i32, top.y as i32, rgb(0xF2B53A));
+            }
+            if f.snow {
+                snow_cap(&mut l, 1);
             }
         }
         6 => {
-            let greens = [Ramp::new(0x6AAE4A), Ramp::new(0x4E9440), Ramp::new(0x88BE58)];
+            if f.snow {
+                snow_drift(&mut l, cx, g, 11.0);
+            }
+            let blades = [Ramp::new(f.grass[0]), Ramp::new(f.grass[1]), Ramp::new(f.grass[2])];
             for i in 0..14 {
                 let x = cx - 10.0 + i as f32 * 1.5;
-                let h = 12.0 + (noise(i, 2, 9) % 9) as f32;
-                let lean = ((noise(i, 5, 9) % 7) as f32 - 3.0) * 0.9;
-                leaf(&mut l, Vec2::new(x, g), Vec2::new(x + lean, g - h), 1.1, &greens[i as usize % 3]);
+                let h = (12.0 + (noise(i, 2, 9) % 9) as f32) * f.height;
+                // Winter stalks are bent over by the snow.
+                let lean = ((noise(i, 5, 9) % 7) as f32 - 3.0) * if f.snow { 1.6 } else { 0.9 };
+                leaf(&mut l, Vec2::new(x, g), Vec2::new(x + lean, g - h), 1.1, &blades[i as usize % 3]);
                 if i % 4 == 1 {
-                    l.ellipsoid(Vec2::new(x + lean, g - h - 1.0), Vec2::new(0.9, 1.8), &Ramp::new(0xD8C67A));
+                    l.ellipsoid(Vec2::new(x + lean, g - h - 1.0), Vec2::new(0.9, 1.8), &Ramp::new(f.grass_heads));
                 }
+            }
+            if f.snow {
+                snow_cap(&mut l, 1);
             }
         }
         _ => {
@@ -480,8 +600,51 @@ mod tests {
                 }
             }
         }
-        for o in 1..=7u8 {
-            assert!(render_obstacle(o).opaque_count() > 40, "obstacle {o}");
+        for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+            for o in 1..=7u8 {
+                assert!(render_obstacle(o, season).opaque_count() > 40, "obstacle {o} in {season:?}");
+            }
+        }
+    }
+
+    /// Pixels a viewer reads as fresh green foliage or as a flower petal.
+    fn green_and_petals(l: &Layer) -> (usize, usize) {
+        let (mut green, mut petals) = (0, 0);
+        for y in 0..l.h {
+            for x in 0..l.w {
+                let [r, g, b, a] = l.get(x, y);
+                if a == 0 {
+                    continue;
+                }
+                let (r, g, b) = (r as i32, g as i32, b as i32);
+                if g > r + 24 && g > b + 24 {
+                    green += 1;
+                }
+                // Pink, magenta, violet and saturated yellow blooms.
+                if (r > 200 && b > 120 && g < 170) || (b > g + 40 && r > g + 20) || (r > 220 && g > 190 && b < 110) {
+                    petals += 1;
+                }
+            }
+        }
+        (green, petals)
+    }
+
+    #[test]
+    fn plants_are_green_in_spring_and_dry_without_flowers_in_winter() {
+        for o in [1u8, 3, 5, 6] {
+            let (spring_green, _) = green_and_petals(&render_obstacle(o, Season::Primavera));
+            let (winter_green, winter_petals) = green_and_petals(&render_obstacle(o, Season::Inverno));
+            assert!(spring_green > 10, "obstacle {o} should be green in spring");
+            assert_eq!(winter_green, 0, "obstacle {o} is still green in winter");
+            assert_eq!(winter_petals, 0, "obstacle {o} still flowers in winter");
+        }
+        let (_, spring_petals) = green_and_petals(&render_obstacle(5, Season::Primavera));
+        assert!(spring_petals > 10, "wildflowers bloom in spring");
+        // Autumn turns them: much less green than spring.
+        for o in [1u8, 6] {
+            let (spring, _) = green_and_petals(&render_obstacle(o, Season::Primavera));
+            let (autumn, _) = green_and_petals(&render_obstacle(o, Season::Outono));
+            assert!(autumn * 4 < spring, "obstacle {o}: autumn {autumn} vs spring {spring}");
         }
     }
 }

@@ -10,24 +10,32 @@ jogando** — este documento resume só o que foi verificado automaticamente e c
 andares em 4 biomas, as estações, o clima e o calendário — sobre a mesma simulação do jogo 2D, no
 Windows (Vulkan) e no navegador (WebGPU).
 
-* **Jornada no executável real:** 57/57 passos por toques e teclas (release, 1600×900). Vai do
-  título ao Verão e passa por todos os mapas, todas as ligações entre eles, lojas, animais, pesca,
-  cozinha, habilidades, decoração, reforma, mina, saves, redimensionamento, importação de save
-  antigo e exclusão.
-* **Navegador:** Chromium 156 com WebGPU em hardware, 12/12 verificações: novo jogo, cliques,
-  salvar, gravação ao ocultar e ao sair, Continuar, importação do 2D com os originais intactos,
-  redimensionamento.
-* **Testes:** núcleo 24/24, HD-2D 21/21 (inclui os 100 andares), jogo 2D 7/7 sobre o núcleo
-  alterado; clippy sem erros (27 avisos de estilo anteriores, nenhum no código desta etapa).
+* **Jornada no executável real:** 58/58 passos por toques, arrastes e teclas (release,
+  1600×900). Vai do título ao Verão e passa por todos os mapas, todas as ligações entre eles,
+  lojas (com a lista rolada pelo dedo), animais, pesca, cozinha, habilidades, decoração, reforma,
+  mina, saves, redimensionamento, importação de save antigo e exclusão.
+* **Navegador:** Chromium 156 e Chrome 158 com WebGPU em hardware, 14/14 verificações: novo jogo,
+  cliques, salvar, gravação ao ocultar e ao sair, Continuar, importação do 2D com os originais
+  intactos, redimensionamento, importar `.faz` pelo seletor de arquivo (a escolha do arquivo foi
+  simulada), pré-aquecimento. Arrastar o dedo não foi verificado no navegador.
+* **Testes:** núcleo 24/24, HD-2D 27/27 (inclui os 100 andares e os novos de toque e seletor),
+  jogo 2D 7/7 sobre o núcleo alterado; clippy sem erros (27 avisos de estilo anteriores, nenhum no
+  código desta etapa).
 * **Desempenho:** desktop muito acima das metas (1440p 164–503 FPS por cena, 4K 274–325);
-  navegador 120 FPS (teto da tela) a 1920×1080.
+  navegador 120 FPS (teto da tela) a 1920×1080. Com o pré-aquecimento, nenhum quadro > 50 ms no
+  desktop depois do painel de carregamento, e a entrada no jogo no Chrome passou de 2,2 s
+  travado para 42 ms — ao custo de um painel de 7,8 s no navegador (1,2–2,0 s no desktop).
 * **Estabilidade:** nenhum travamento ou fechamento em ~20 min de soak (Vulkan e DX12) e na jornada.
   Transições sem vazamento (contagens de assets constantes).
 * **Em aberto, sem esconder:**
   * OPEN-04: memória do processo sobe por quadro no Vulkan com FPS sem limite; estável com vsync.
-  * OPEN-05: 2,1 s de compilação de shaders no primeiro quadro do navegador.
-  * OPEN-02/03: importar `.faz` no navegador usa `prompt()`; não há rolagem por arrastar o dedo.
+  * OBS-02: quadros isolados de ~1 s no Chrome, com e sem pré-aquecimento (provável limitação da
+    aba sem foco; não comprovado).
+  * Painel de carregamento de 7,8 s no navegador.
   * OBS-01: Karen parando na porta do Armazém.
+  * Resolvidos nesta rodada: OPEN-02 (seletor de arquivo), OPEN-03 (rolar arrastando o dedo),
+    OPEN-05 (travada de shaders ao entrar no jogo) — BUG-28, 30, 31; e o BUG-29, um toque perdido
+    que a própria mudança do toque trouxe e a jornada pegou.
   * Hardware modesto não foi medido.
 
 ## Portões
@@ -54,14 +62,14 @@ Evidência de cada portão em TEST_REPORT.md §3. Nenhum BLOCKED.
 
 | Categoria | Máx. | Nota | Por quê (evidência / o que tira ponto) |
 |---|---|---|---|
-| Paridade de jogabilidade | 25 | **23** | Tudo pela UI na jornada e no navegador. Tiram ponto: importar `.faz` no navegador por `prompt()` (OPEN-02), sem rolagem por arrastar (OPEN-03) e “Carregar outro save” pela pausa sem verificação automática |
+| Paridade de jogabilidade | 25 | **24** | Tudo pela UI na jornada e no navegador; importar `.faz` pelo seletor e rolar arrastando o dedo agora existem. Tira ponto: “Carregar outro save” pela pausa sem verificação automática; arrastar o dedo verificado no executável, não no navegador |
 | Mapas | 20 | **18** | 11/11, todas as ligações percorridas, 100 andares no teste. Tira ponto: no executável real só o bioma 1 da mina foi jogado; os outros 3 foram jogados pela API do núcleo no teste e vistos em capturas |
 | Qualidade visual | 20 | **17** | HD-2D em todos os mapas, estações, horários, chuva e biomas (desktop e navegador). Falta o julgamento do usuário; a mina precisou de correção de luz nesta etapa (BUG-22) |
-| Estabilidade | 15 | **13** | 0 travamentos, 57/57, transições sem vazamento. Tiram ponto: OPEN-04 (memória por quadro no Vulkan sem limite de FPS) e a travada de 2,1 s no início no navegador (OPEN-05) |
-| Desempenho | 10 | **9** | Todas as metas com folga. Tiram ponto: travadas de aquecimento (desktop 168–218 ms no início; navegador 2,1 s) e hardware modesto não medido |
-| Arquitetura | 5 | **5** | Uma simulação só; as correções do núcleo valem para o 2D (7/7 verdes); o HD-2D só desenha e envia comandos |
-| Persistência multiplataforma | 5 | **5** | Desktop atômico com backup; navegador com gravação ao ocultar e ao sair; importação do 2D sem tocar nos originais; saves antigos |
-| **Total** | **100** | **90** | **Abaixo da meta de 95.** Nenhuma regra de corte se aplica: todos os mapas presentes, nenhum recurso removido, nenhuma perda de save, nenhum travamento, nenhum teste obrigatório falho ou bloqueado, desktop e web executados |
+| Estabilidade | 15 | **14** | 0 travamentos, 58/58, transições sem vazamento, travada de entrada no navegador eliminada. Tira ponto: OPEN-04 (memória por quadro no Vulkan sem limite de FPS) |
+| Desempenho | 10 | **9** | Todas as metas com folga; 0 quadros > 50 ms no desktop depois do carregamento. Tiram ponto: painel de 7,8 s no navegador, OBS-02 sem explicação e hardware modesto não medido |
+| Arquitetura | 5 | **5** | Uma simulação só; as correções do núcleo valem para o 2D (7/7 verdes); o HD-2D só desenha e envia comandos; o pré-aquecimento usa uma fazenda descartável e não toca em saves |
+| Persistência multiplataforma | 5 | **5** | Desktop atômico com backup; navegador com gravação ao ocultar e ao sair; importação do 2D sem tocar nos originais; `.faz` pelo seletor no navegador; saves antigos |
+| **Total** | **100** | **92** | **Abaixo da meta de 95** (era 90). Nenhuma regra de corte se aplica: todos os mapas presentes, nenhum recurso removido, nenhuma perda de save, nenhum travamento, nenhum teste obrigatório falho ou bloqueado, desktop e web executados |
 
 ## Onde está cada coisa
 

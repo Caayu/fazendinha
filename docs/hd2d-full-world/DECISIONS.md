@@ -102,3 +102,40 @@ abrir o jogo. Decisão a rever com o NEXT_TASKS #9.
 O soak (`--soak-seconds`) registra a cada 30 s entidades, malhas, imagens e materiais
 (`soak_probe`). A memória do processo sozinha não separa vazamento do jogo de comportamento do
 alocador/driver; as contagens separam. Só roda com `--benchmark --soak-seconds`.
+
+### D-18 · Toque dispara ao levantar o dedo; arrastar rola (OPEN-03)
+Antes o toque disparava o botão no instante em que o dedo encostava, como o clique do mouse. Isso
+impedia rolar uma lista arrastando: o dedo que começa em cima de “x1 (20g)” compraria o item.
+Agora (`ui/mod.rs`, `TouchGesture`) o toque só dispara quando o dedo levanta sem ter andado mais
+que 10 px; se andou, a coluna rolável (`UiScroll`) sob o ponto inicial acompanha o dedo
+(`drag_scroll_offset`, em unidades da UI) e nada é acionado. O mouse continua clicando ao
+pressionar, sem mudança. Cliques de mouse “fantasmas” que alguns sistemas geram a partir do toque
+(enquanto o dedo está na tela ou até 0,5 s depois) são ignorados, para não acionar duas vezes.
+Efeito colateral aceito: um toque rápido em sequência (levantar e tocar outro botão no mesmo
+quadro) agora vê a tela já atualizada pelo primeiro toque — é o que o jogador vê.
+
+### D-19 · Seletor de arquivo no navegador para importar `.faz` (OPEN-02)
+“Importar save” no navegador abre o seletor do sistema (`<input type=file>` criado pelo jogo,
+`persistence.rs::browser_pick_save_file`) em vez do `prompt()` com o texto colado. O arquivo é
+lido por `FileReader` fora do loop do jogo e entregue por uma fila global
+(`queue_picked_save`/`take_picked_saves`, um `Mutex`, porque o Bevy roda sistemas em outras
+threads no desktop e nos testes); `import_picked_saves` importa no quadro seguinte com o mesmo
+código do desktop (`import_name_from_file` dá o nome a partir do arquivo). Features novas do
+`web-sys` (`HtmlElement`, `HtmlInputElement`, `Node`, `File`, `FileList`, `FileReader`): são
+do mesmo crate já usado, sem nova dependência e sem mudar o `Cargo.lock`.
+
+### D-20 · Pré-aquecimento das pipelines atrás da tela de carregamento (OPEN-05)
+O renderizador só compila uma pipeline quando algo é desenhado com ela. No navegador a compilação
+acontece no próprio quadro (2,1 s no primeiro quadro, e de novo na primeira noite, interior ou
+bioma); no desktop ela roda em segundo plano, mas o início ainda engasgava. Agora (`warmup.rs`) o
+jogo mostra um painel “Preparando os gráficos” e, por trás, mostra 28 visuais (Fazenda de dia,
+noite, chuva, vento, pesca, zoom; Vila; Montanha; os 7 interiores; os 4 biomas da mina; as
+estações) numa fazenda de demonstração descartável, até o `PipelineCache` do mundo de
+renderização informar que não há nada compilando (lido no `Render`, depois do `Cleanup`, e
+passado ao mundo principal por atômicos). Depois o estado real volta exatamente como estava. Os
+saves não podem ser tocados nesse tempo: a tela fica no menu principal, onde o autosave, a
+gravação de saída do navegador e a gravação ao fechar estão desligados; a jornada e a automação
+do benchmark esperam o fim. A página do navegador mantém a tela de carregamento até
+`hd2d_ready()` (com limite de 60 s) e mostra o progresso. `--no-warmup` (desktop) e
+`?warmup=0` (navegador) desligam, para medir a diferença; o relatório sai em
+`hd2d_warmup_json()` e no JSON do benchmark (`warmup`, `after_warmup_*`).

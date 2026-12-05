@@ -6,9 +6,10 @@ verificado automaticamente nesta entrega.
 | # | Tarefa | Por quê | Onde |
 |---|---|---|---|
 | 1 | **Validação manual do usuário** jogando o executável e o navegador (lista em HANDOFF.md) | Critério de aprovação final da especificação | — |
-| 2 | Rolagem de painéis por arrastar o dedo (OPEN-03) | Em telas de toque pequenas, conteúdo abaixo da dobra (mochila 24 espaços em 1024×640, listas longas) só rola com roda do mouse | `ui/mod.rs::ui_scroll_system` |
-| 3 | Importar `.faz` no navegador com `<input type=file>` (OPEN-02) | Hoje é `prompt()` com o texto colado | `web/index.html` + `persistence.rs` |
-| 4 | Pré-aquecer pipelines/shaders no carregamento | No navegador o primeiro quadro leva até 2,1 s (OPEN-05); no desktop, o início e a primeira combinação nova (primeira noite) levam 60–220 ms (PERFORMANCE.md, “aquecimento”) | `materials.rs`/`lighting.rs`: renderizar um quadro fora da tela com noite+chuva durante o título |
+| 2 | ~~Rolagem de painéis por arrastar o dedo (OPEN-03)~~ | Feito (BUG-28). Falta só conferir numa tela de toque real e no navegador | — |
+| 3 | ~~Importar `.faz` no navegador com `<input type=file>` (OPEN-02)~~ | Feito (BUG-30) | — |
+| 4 | ~~Pré-aquecer pipelines/shaders~~ — feito (BUG-31). Resta: encurtar o painel no navegador (7,8 s) | Compilar primeiro só o que o título e a primeira cena usam e o resto em segundo plano; investigar por que `farm_zoomed_out` leva 1,9 s sem pipeline nova | `warmup.rs` |
+| 4b | Confirmar OBS-02 (quadros de ~1 s no Chrome) com a janela em primeiro plano, sem automação | Separar limitação da aba de travada do jogo | `?bench=1` |
 | 5 | Reduzir o `.wasm` (63,7 MB) | Tempo do primeiro carregamento no navegador | `opt-level = "z"`/`wasm-opt -Oz` só no perfil web; `strip` faz o `wasm-bindgen` avisar que remove a seção `target_features` (inofensivo, mas convém usar `strip = "debuginfo"` no perfil web) |
 | 6 | Decidir a parada educada dos moradores numa porta (OBS-01) | Karen para na frente do Armazém; se o jogador esperar colado, ninguém anda | Núcleo (`world.rs`), afeta também o 2D — decisão de design do usuário |
 | 7 | Medir em hardware modesto (GPU integrada, notebook) | A especificação proíbe declarar compatibilidade sem medir; só a RX 7700 XT foi medida | `--benchmark` + `bench.ps1` / `?bench=1` |

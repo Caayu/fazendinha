@@ -152,6 +152,38 @@ thread_local! {
     static STAGED_EXIT_SAVE: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// A picked save file: `(file name, text)`, or why it could not be read.
+type PickedSave = Result<(String, String), String>;
+
+/// Browser: `.faz` files the player picked, read outside the game loop and waiting for it.
+static PICKED_SAVES: std::sync::Mutex<Vec<PickedSave>> = std::sync::Mutex::new(Vec::new());
+
+/// Hands a picked save file to the game loop (see [`take_picked_saves`]).
+#[cfg(any(test, target_arch = "wasm32"))]
+pub fn queue_picked_save(file: PickedSave) {
+    PICKED_SAVES.lock().unwrap_or_else(|e| e.into_inner()).push(file);
+}
+
+/// Save files picked since the last call (always empty on desktop, which imports a folder).
+pub fn take_picked_saves() -> Vec<PickedSave> {
+    std::mem::take(&mut *PICKED_SAVES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Farm name for an imported file: the file name without its extension, `_`/`-` as spaces and
+/// without the time stamp an export adds (`minha-fazenda-1733312345.faz` → `minha fazenda`).
+pub fn import_name_from_file(file: &str) -> String {
+    let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let stem = match file.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 4 => stem,
+        _ => file,
+    };
+    let mut words: Vec<&str> = stem.split(['_', '-', ' ']).filter(|w| !w.is_empty()).collect();
+    if words.len() > 1 && words.last().is_some_and(|w| w.len() >= 9 && w.chars().all(|c| c.is_ascii_digit())) {
+        words.pop();
+    }
+    words.join(" ")
+}
+
 pub fn discard_staged_exit_save() {
     STAGED_EXIT_SAVE.with(|s| s.borrow_mut().clear());
 }
@@ -575,7 +607,7 @@ impl SaveStore {
         let mut imported = 0;
         let mut last_err = None;
         for f in files {
-            let name = f.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
+            let name = import_name_from_file(&f.file_name().unwrap_or_default().to_string_lossy());
             match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|t| self.import_text(&name, &t)) {
                 Ok(_) => {
                     imported += 1;
@@ -646,14 +678,55 @@ fn browser_download(file: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Browser: asks the player to paste a `FAZ1` save (import without a file dialog).
+/// Browser: opens the system file picker for a `.faz` save. The file is read in the background
+/// and reaches the game loop through [`take_picked_saves`] (the import happens there).
 #[cfg(target_arch = "wasm32")]
-pub fn browser_prompt_save() -> Option<String> {
-    web_sys::window()?
-        .prompt_with_message("Cole aqui o texto do save (começa com FAZ1|):")
+pub fn browser_pick_save_file() -> Result<(), String> {
+    use wasm_bindgen::{closure::Closure, JsCast};
+    let unreadable = || "Não foi possível ler o arquivo escolhido.".to_string();
+    let document = web_sys::window().and_then(|w| w.document()).ok_or("Documento indisponível.")?;
+    let input: web_sys::HtmlInputElement = document
+        .create_element("input")
         .ok()
-        .flatten()
-        .filter(|s| !s.trim().is_empty())
+        .and_then(|e| e.dyn_into().ok())
+        .ok_or("O navegador não abriu o seletor de arquivos.")?;
+    input.set_type("file");
+    input.set_accept(".faz,.txt,text/plain");
+    input.set_hidden(true);
+    // Kept in the page while the picker is open (some browsers need that), removed after.
+    if let Some(body) = document.body() {
+        let _ = body.append_child(&input);
+    }
+    let picked = input.clone();
+    let on_change = Closure::once_into_js(move || {
+        let file = picked.files().and_then(|list| list.get(0));
+        picked.remove();
+        let Some(file) = file else { return };
+        let Ok(reader) = web_sys::FileReader::new() else {
+            queue_picked_save(Err(unreadable()));
+            return;
+        };
+        let done = reader.clone();
+        let name = file.name();
+        let on_load = Closure::once_into_js(move || {
+            queue_picked_save(done.result().ok().and_then(|text| text.as_string()).map(|text| (name, text)).ok_or_else(unreadable));
+        });
+        reader.set_onload(Some(on_load.unchecked_ref()));
+        let on_error = Closure::once_into_js(move || queue_picked_save(Err(unreadable())));
+        reader.set_onerror(Some(on_error.unchecked_ref()));
+        if reader.read_as_text(&file).is_err() {
+            queue_picked_save(Err(unreadable()));
+        }
+    });
+    input.set_onchange(Some(on_change.unchecked_ref()));
+    let cancelled = input.clone();
+    let on_cancel = Closure::once_into_js(move || {
+        cancelled.remove();
+        queue_picked_save(Err("Nenhum arquivo escolhido.".into()));
+    });
+    input.set_oncancel(Some(on_cancel.unchecked_ref()));
+    input.click();
+    Ok(())
 }
 
 /// Reads the 2D game's profiles (`fazendinha_profiles_v2`) and legacy single save.

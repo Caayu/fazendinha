@@ -123,6 +123,46 @@ Separação pedida pela especificação:
 | **Jogo em regime** (andar, chuva, noite, UI, mina) | P99/máx das cenas | Nenhum quadro > 33 ms em nenhuma cena de nenhuma execução; o pior P99 foi 16,6 ms (4K, `farm_day_walk`, logo após o início) |
 | **Aba suspensa** (navegador) | — | Não se aplica ao desktop; no navegador o rastreador rAF zera o delta ao ocultar a aba (o tempo oculto não vira “travada”) |
 
+## Pré-aquecimento de shaders (OPEN-05, D-20)
+
+Desde esta etapa o jogo prepara as pipelines atrás do painel “Preparando os gráficos” antes do
+título (28 visuais numa fazenda descartável, até o renderizador não ter nada compilando). As
+tabelas por cena acima são de antes dele; esta seção compara com e sem (`--no-warmup` /
+`?warmup=0`), mesmo binário, mesma máquina.
+
+**Desktop, 1440p release** (`evidence/performance/bench_1440_*`):
+
+| Execução | Painel de carregamento | Quadros > 50 ms depois do painel | Pior quadro depois do painel | Início do jogo (`farm_day_walk`, janela de troca) |
+|---|---|---|---|---|
+| Com pré-aquecimento (A) | 1,42 s, 59 pipelines (2 quadros > 50 ms, pior 203 ms, atrás do painel) | **0** | 36,1 ms | 22,8 ms |
+| Com pré-aquecimento (B) | 1,20 s, 59 pipelines (2 quadros > 50 ms, pior 219 ms, atrás do painel) | **0** | 28,0 ms | 28,0 ms |
+| Sem (`--no-warmup`) | — | 3 | 125,7 ms | **125,7 ms, 3 quadros > 50 ms** |
+
+Na jornada (1600×900) o painel durou 1,7–2,0 s. A execução A ficou travada em exatamente 60 FPS
+da terceira cena em diante (`farm_rain` até o fim), o que não se repetiu na B com o mesmo binário
+nem em nenhuma outra execução; parece limite de quadros externo (driver/sistema), **não
+explicado**. A B tem 297–494 FPS por cena, na faixa das execuções anteriores.
+
+**Navegador** — Chrome 158 do usuário (Claude in Chrome), WebGPU na RX 7700 XT, janela 1920×945
+CSS, DPR 2, **superfície 3840×1890** (não é a mesma de 1920×1080 da tabela anterior, que usou o
+painel do app; os números não se comparam diretamente com ela). `evidence/web/web_bench_warmup_ab_chrome.json`:
+
+| Execução | Painel de carregamento | Início do jogo (`farm_day_walk`, janela de troca) | Quadros > 50 ms depois do painel |
+|---|---|---|---|
+| `?bench=1` (com) | **7,8 s**, 42 pipelines, 8 quadros > 50 ms (pior 3,07 s) atrás do painel; `farm_day` 4,3 s, `farm_zoomed_out` 1,9 s | **42,3 ms, 0 quadros > 50 ms** | 16 — todos de ~1 s (1001–1008 ms), ver abaixo |
+| `?bench=1&warmup=0` (sem) | 0,45 s | **2213,9 ms, 6 quadros > 50 ms** (+ um de 307 ms logo depois) | 12 — 7 do início + 5 de ~1 s |
+
+* **O que melhorou:** a travada de 2,2 s ao entrar no jogo (e a de 307 ms logo depois) saiu da
+  tela de jogo e foi para trás do painel, com o progresso “Preparando os gráficos: N de 28 cenas”.
+* **O custo:** o painel fica **7,8 s** no navegador (5,0 s numa recarga seguinte com o código em
+  cache), mais que a travada que ele substitui, porque também compila o que só seria usado depois
+  (noite, interiores, mina). `?warmup=0` continua disponível.
+* **Quadros de ~1 s, nas duas execuções:** 1001–1008 ms, em cenas diferentes a cada execução
+  (com: noite, Casa, Taverna, loja; sem: Vila à noite, Mina), inclusive no meio de cenas já
+  estáveis. O valor quase constante de 1 s é típico de o navegador limitar a aba a 1 quadro/s
+  (janela sem foco ou coberta); numa amostra de 6 s com a janela em primeiro plano houve 720
+  quadros e nenhum > 50 ms. **Não comprovado** — fica como OBS-02, sem ser descontado das contagens.
+
 ## Memória do processo
 
 Duas medidas por amostra (`bench.ps1`, a cada 0,5 s): **conjunto de trabalho** (RAM física em
@@ -220,7 +260,10 @@ ilimitado não foi medida. CSVs e JSONs em `evidence/performance/` (`soak_*`, `c
 
 * Desktop: janela visível 934 ms após o início do processo (execução A, medida por `bench.ps1`);
   o título aparece no primeiro quadro.
-* Navegador: 3,6 s até o título estável numa recarga com cache; ver “Navegador”.
+* Desktop com pré-aquecimento: painel “Preparando os gráficos” por 1,2–2,0 s antes do título.
+* Navegador: 3,6 s até o título estável numa recarga com cache (antes do pré-aquecimento); com
+  ele, o painel fica 7,8 s na primeira carga e 5,0 s numa recarga (Chrome 158, superfície
+  3840×1890); ver “Pré-aquecimento”.
 
 ## Navegador
 

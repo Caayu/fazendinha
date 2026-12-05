@@ -5,7 +5,8 @@
 //! messages at the button's on-screen centre, so the tap goes through Bevy UI focus,
 //! [`crate::ui::ui_pointer_system`], the action queue and the simulation exactly like a click.
 //! World tools are used by tapping the tile, animal or villager on screen (camera projection →
-//! `update_hover` → `gameplay_input` → `Game::click_world`). Walking, `E`, `Esc`, `Space`
+//! `update_hover` → `gameplay_input` → `Game::click_world`). Long lists are scrolled by dragging
+//! a finger over them (touch down, moves, lift). Walking, `E`, `Esc`, `Space`
 //! (reeling a fish) and the farm name are injected key presses. Nothing moves the real mouse
 //! pointer and nothing writes gameplay state: the only shortcut is one teleport inside the town
 //! (already crossed on foot earlier), listed in the report like the other test set-ups (a
@@ -30,7 +31,7 @@ use bevy::{
     },
     platform::time::Instant,
     prelude::*,
-    ui::{CalculatedClip, UiGlobalTransform},
+    ui::{CalculatedClip, ComputedNode, ScrollPosition, UiGlobalTransform},
     window::PrimaryWindow,
 };
 use fazendinha_wasm::{
@@ -50,7 +51,7 @@ use crate::{
     sim::{Hover, Panel, Screen, SimResource, UiState},
     ui::{
         screens::{MenuPage, MenuState},
-        Action, UiButton,
+        Action, UiButton, UiScroll,
     },
 };
 
@@ -103,6 +104,13 @@ pub struct Memory {
     cursor_at_tap: Option<(f32, f32)>,
     finger_at: Option<Vec2>,
     tap_error: Option<String>,
+    /// A finger drag to make: down on a button, slide by this many logical pixels, lift.
+    drag: Option<(Action, Vec2)>,
+    /// True from the finger coming down until it lifts.
+    dragging: bool,
+    /// A button the current step is after (e.g. one that a drag should bring into view).
+    target: Option<Action>,
+    scroll_start: f32,
     resize: Option<Vec2>,
     /// Map the current step started on: a walk “to X” that began in X proves nothing.
     from: Option<MapId>,
@@ -122,6 +130,10 @@ struct View {
     ui_scale: f32,
     scene_key: Option<SceneKey>,
     window: Vec2,
+    /// The visible scrollable column: (scroll offset, largest offset), in UI pixels.
+    scroll: Option<(f32, f32)>,
+    /// Enabled buttons on screen that their panel clips away (scrolled out of view).
+    clipped: Vec<Action>,
 }
 
 pub struct Ctx<'a> {
@@ -164,11 +176,22 @@ pub struct Journey {
     held_mask: u8,
     touch_down: bool,
     touch_id: u64,
+    /// The drag in progress: where the finger came down, how far it goes, frames so far.
+    drag: Option<(Vec2, Vec2, u32)>,
+    /// Frames the pending button tap or drag has waited for its button to be on screen.
+    tap_waits: u32,
 }
+
+/// Frames a tap waits for its button (a panel that just changed is rebuilt and its new buttons
+/// are only laid out and visible on the next frame, as for a player's eye).
+const TAP_WAIT_FRAMES: u32 = 30;
+
+/// Frames a journey drag takes from touch-down to lift (about 0.1 s, like a quick flick).
+const DRAG_FRAMES: u32 = 12;
 
 impl Journey {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Self { dir, steps: steps(), index: 0, started: None, entered: false, mem: Memory::default(), results: Vec::new(), exit_at: None, held_mask: 0, touch_down: false, touch_id: 0 }
+        Self { dir, steps: steps(), index: 0, started: None, entered: false, mem: Memory::default(), results: Vec::new(), exit_at: None, held_mask: 0, touch_down: false, touch_id: 0, drag: None, tap_waits: 0 }
     }
 }
 
@@ -297,6 +320,12 @@ impl Ctx<'_> {
 
     fn tap_sim(&mut self, x: f32, y: f32) {
         self.mem.tap = Some(Tap::Sim(x, y));
+    }
+
+    /// Puts a finger on a button and slides it by `by` (logical pixels) before lifting it.
+    fn drag(&mut self, from: Action, by: Vec2) {
+        self.mem.drag = Some((from, by));
+        self.mem.dragging = true;
     }
 
     fn key(&mut self, code: KeyCode, key: Key) {
@@ -861,15 +890,25 @@ fn steps() -> Vec<JStep> {
         }
         if c.in_stage(1) {
             match c.go(&move |g, x, y| neighbours(egg).contains(&(x, y)) && !g.is_solid(g.map, x, y)) {
-                Walk::Arrived => {
-                    c.tap_tile(egg);
-                    c.next_stage();
-                }
+                Walk::Arrived => c.next_stage(),
                 Walk::NoPath | Walk::Stuck => return fail(format!("não chegou ao ovo a partir de {}", pos(c.g()))),
                 Walk::Walking => {}
             }
         }
-        if c.after(2, 0.7) {
+        if c.in_stage(2) {
+            // A tap lands on an animal within 14 px before the tile: wait for it to walk off.
+            let at = (egg.0 as f32 * 16.0 + 8.0, egg.1 as f32 * 16.0 + 8.0);
+            let busy = c.g().animals.iter().any(|a| a.map == MapId::Farm && ((a.x + 8.0 - at.0).powi(2) + (a.y + 8.0 - at.1).powi(2)).sqrt() <= 18.0);
+            if busy {
+                if c.mem.notes.is_empty() {
+                    c.mem.notes.push("esperou um animal sair de cima do ovo".into());
+                }
+                return None;
+            }
+            c.tap_tile(egg);
+            c.next_stage();
+        }
+        if c.after(3, 0.7) {
             let now = count(c.g(), ITEM_EGG);
             return if now == c.mem.count + 1 && plot(c.g(), egg).obstacle == 0 { ok(format!("Andou até o ovo no pasto e o tocou: ovos {} → {now}", c.mem.count)) } else { fail(format!("ovos {} → {now}", c.mem.count)) };
         }
@@ -1083,6 +1122,76 @@ fn steps() -> Vec<JStep> {
                 ok(format!("E no balcão abriu a loja (que continua aberta); toque em “x1 (20g)” comprou: ouro {} → {}, sementes {} → {now}; S pressionado não moveu o jogador", c.mem.gold, g.gold, c.mem.count))
             } else {
                 fail(format!("ouro {} → {}, sementes {} → {now}, loja {}, moveu {moved}", c.mem.gold, g.gold, c.mem.count, g.active_shop))
+            };
+        }
+        None
+    }));
+    s.push(step("23b_drag_shop_list_with_finger", 14.0, noop, |c| {
+        // The shop's list is taller than the window. A finger that comes down on “x1 (20g)” and
+        // slides up scrolls the list (it does not buy); a tap then buys an item that was out of
+        // view; sliding back down returns to the top, again without buying.
+        let seed_x1 = Action::BuyItem(ITEM_SEED_BASE, 1);
+        if c.in_stage(0) {
+            let Some((y, max)) = c.view.scroll else { return fail("loja aberta sem coluna rolável na tela") };
+            if max < 120.0 {
+                return fail(format!("a lista da loja cabe na janela (rolagem máxima {max:.0}); nada para arrastar"));
+            }
+            let Some(target) = c.view.clipped.iter().find(|a| matches!(a, Action::BuyItem(_, 1))).cloned() else {
+                return fail(format!("nenhum “x1” fora da área visível antes de arrastar ({} botões cortados)", c.view.clipped.len()));
+            };
+            c.mem.target = Some(target);
+            c.mem.scroll_start = y;
+            c.mem.gold = c.g().gold;
+            c.mem.count = seeds(c.g());
+            c.drag(seed_x1, Vec2::new(0.0, -340.0));
+            c.next_stage();
+            return None;
+        }
+        if c.in_stage(1) && !c.mem.dragging && c.stage_time() > 0.5 {
+            let g = c.g();
+            let y = c.view.scroll.map_or(0.0, |s| s.0);
+            let target = c.mem.target.clone().unwrap();
+            if g.gold != c.mem.gold || seeds(g) != c.mem.count || g.active_shop != 1 {
+                return fail(format!("arrastar a partir de “x1 (20g)” comprou ou fechou: ouro {} → {}, sementes {} → {}, loja {}", c.mem.gold, g.gold, c.mem.count, seeds(g), g.active_shop));
+            }
+            if y < c.mem.scroll_start + 150.0 {
+                return fail(format!("o dedo subiu 340 px e a lista rolou de {:.0} para {y:.0}", c.mem.scroll_start));
+            }
+            if c.view.clipped.contains(&target) {
+                return fail(format!("depois de rolar até {y:.0}, {target:?} continua fora da área visível"));
+            }
+            let held = if let Action::BuyItem(item, _) = target { (item, count(g, item) as i32) } else { (0, 0) };
+            let note = format!("lista rolada {:.0} → {y:.0} pelo dedo", c.mem.scroll_start);
+            c.mem.notes.push(note);
+            c.mem.scroll_start = y;
+            (c.mem.variant, c.mem.energy) = held;
+            c.tap(target);
+            c.next_stage();
+            return None;
+        }
+        if c.after(2, 0.8) {
+            let g = c.g();
+            let item = c.mem.variant;
+            if count(g, item) as i32 != c.mem.energy + 1 || g.gold >= c.mem.gold {
+                return fail(format!("toque em {:?} depois de rolar: item {item} {} → {}, ouro {} → {}", c.mem.target, c.mem.energy, count(g, item), c.mem.gold, g.gold));
+            }
+            let (gold, held) = (g.gold, count(g, item) as i32);
+            c.mem.gold = gold;
+            c.mem.energy = held;
+            let target = c.mem.target.clone().unwrap();
+            c.drag(target, Vec2::new(0.0, 900.0));
+        }
+        if c.in_stage(3) && !c.mem.dragging && c.stage_time() > 0.5 {
+            let g = c.g();
+            let y = c.view.scroll.map_or(-1.0, |s| s.0);
+            let item = c.mem.variant;
+            return if y.abs() < 0.5 && g.gold == c.mem.gold && count(g, item) as i32 == c.mem.energy {
+                ok(format!(
+                    "Dedo sobre “x1 (20g)” arrastado 340 px para cima: a lista rolou e nada foi comprado (ouro {} igual); toque em {:?}, antes fora da vista, comprou o item {item}; arrasto para baixo começando nesse botão voltou ao topo (rolagem {y:.0}) sem comprar",
+                    g.gold, c.mem.target
+                ))
+            } else {
+                fail(format!("arrasto para baixo: rolagem {y:.0} (esperado 0), ouro {} → {}, item {item} {} → {}", c.mem.gold, g.gold, c.mem.energy, count(g, item)))
             };
         }
         None
@@ -1773,14 +1882,22 @@ pub fn drive_journey(
     cam_q: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     buttons: Query<(&UiButton, &UiGlobalTransform, &InheritedVisibility, Option<&CalculatedClip>)>,
     animals: Query<(&AnimalSprite, &GlobalTransform, &InheritedVisibility)>,
+    columns: Query<(&ScrollPosition, &ComputedNode, &InheritedVisibility), With<UiScroll>>,
     (mut touch_out, mut key_out, mut exit): (MessageWriter<TouchInput>, MessageWriter<KeyboardInput>, MessageWriter<AppExit>),
 ) {
     let Some(dir) = journey.dir.clone() else { return };
+    // The journey starts on the title screen, after the shader warm-up.
+    if ui.loading.is_some() {
+        return;
+    }
     let Ok((window_entity, mut window)) = windows.single_mut() else { return };
     let now = Instant::now();
     let j = &mut *journey;
 
-    // Read the reticle on the frame the previous tap was processed, then lift the finger.
+    // Read the reticle on the frame the previous tap was processed, then lift the finger. A tap
+    // fires when the finger lifts, so the next touch waits a frame for the screen to answer it
+    // (a finger cannot lift and land again in the same instant).
+    let mut lifted = false;
     if j.touch_down {
         if j.mem.reticle_at_tap.is_none() {
             j.mem.reticle_at_tap = hover.tile;
@@ -1788,6 +1905,7 @@ pub fn drive_journey(
         }
         touch_out.write(TouchInput { phase: TouchPhase::Ended, position: Vec2::ZERO, window: window_entity, force: None, id: j.touch_id });
         j.touch_down = false;
+        lifted = true;
     }
 
     if let Some(at) = j.exit_at {
@@ -1809,6 +1927,12 @@ pub fn drive_journey(
         ui_scale: ui_scale.0,
         scene_key: active.key,
         window: Vec2::new(window.width(), window.height()),
+        scroll: columns.iter().find(|(_, _, v)| v.get()).map(|(pos, node, _)| (pos.0.y, ((node.content_size.y - node.size.y) * node.inverse_scale_factor).max(0.0))),
+        clipped: buttons
+            .iter()
+            .filter(|(b, tf, vis, clip)| vis.get() && b.enabled && clip.is_some_and(|c| !c.contains_point(tf.translation)))
+            .map(|(b, _, _, _)| b.action.clone())
+            .collect(),
     };
     let elapsed = j.started.map(|s| now.duration_since(s).as_secs_f32()).unwrap_or(0.0);
     let mut cx = Ctx { sim: &mut sim, ui: &mut ui, menu: &mut menu, store: &mut store, mem: &mut j.mem, view: &view, dir: &dir, dt: time.delta_secs(), t: elapsed };
@@ -1858,30 +1982,67 @@ pub fn drive_journey(
     }
 
     // Taps: put a finger on the target's on-screen position (logical pixels).
-    if let Some(tap) = j.mem.tap.take() {
-        let scale = window.scale_factor();
+    let scale = window.scale_factor();
+    let button_point = |action: &Action| {
+        buttons
+            .iter()
+            .filter(|(b, _, vis, _)| vis.get() && b.enabled && &b.action == action)
+            .max_by_key(|(b, _, _, _)| b.layer)
+            .ok_or_else(|| {
+                if buttons.iter().any(|(b, _, vis, _)| vis.get() && &b.action == action) {
+                    format!("botão {action:?} está na tela, mas desabilitado")
+                } else {
+                    format!("botão {action:?} não está visível na tela")
+                }
+            })
+            .and_then(|(_, tf, _, clip)| match clip {
+                Some(c) if !c.contains_point(tf.translation) => Err(format!("botão {action:?} está fora da área visível do painel (precisa rolar)")),
+                _ => Ok(tf.translation / scale),
+            })
+    };
+    // Drags: finger down on a button, slides over DRAG_FRAMES frames, lifts where it ended.
+    let pending_drag = if lifted { None } else { j.mem.drag.take() };
+    if let Some((from, by)) = pending_drag {
+        match button_point(&from) {
+            Ok(p) => {
+                j.tap_waits = 0;
+                j.touch_id += 1;
+                j.mem.finger_at = Some(p);
+                touch_out.write(TouchInput { phase: TouchPhase::Started, position: p, window: window_entity, force: None, id: j.touch_id });
+                j.drag = Some((p, by, 0));
+            }
+            Err(_) if j.tap_waits < TAP_WAIT_FRAMES => {
+                j.tap_waits += 1;
+                j.mem.drag = Some((from, by));
+            }
+            Err(e) => {
+                j.tap_waits = 0;
+                j.mem.dragging = false;
+                j.mem.tap_error = Some(e);
+            }
+        }
+    } else if let Some((start, by, frame)) = j.drag.as_mut() {
+        *frame += 1;
+        let at = *start + *by * (*frame).min(DRAG_FRAMES) as f32 / DRAG_FRAMES as f32;
+        let phase = if *frame > DRAG_FRAMES { TouchPhase::Ended } else { TouchPhase::Moved };
+        touch_out.write(TouchInput { phase, position: at, window: window_entity, force: None, id: j.touch_id });
+        if phase == TouchPhase::Ended {
+            j.drag = None;
+            j.mem.dragging = false;
+            lifted = true;
+        }
+    }
+    let pending_tap = if lifted { None } else { j.mem.tap.take() };
+    if let Some(tap) = pending_tap {
         let ground = |x: f32, y: f32| cam_q.single().ok().and_then(|(cam, cam_tf)| cam.world_to_viewport(cam_tf, sim_to_world(x, y)).ok());
         let point = match &tap {
-            Tap::Button(action) => buttons
-                .iter()
-                .filter(|(b, _, vis, _)| vis.get() && b.enabled && &b.action == action)
-                .max_by_key(|(b, _, _, _)| b.layer)
-                .ok_or_else(|| {
-                    if buttons.iter().any(|(b, _, vis, _)| vis.get() && &b.action == action) {
-                        format!("botão {action:?} está na tela, mas desabilitado")
-                    } else {
-                        format!("botão {action:?} não está visível na tela")
-                    }
-                })
-                .and_then(|(_, tf, _, clip)| match clip {
-                    Some(c) if !c.contains_point(tf.translation) => Err(format!("botão {action:?} está fora da área visível do painel (precisa rolar)")),
-                    _ => Ok(tf.translation / scale),
-                }),
+            Tap::Button(action) => button_point(action),
             Tap::Tile(x, y) => ground(*x as f32 * 16.0 + 8.0, *y as f32 * 16.0 + 8.0).ok_or_else(|| format!("tile ({x}, {y}) fora da tela")),
             Tap::Sim(x, y) => ground(*x, *y).ok_or_else(|| format!("ponto ({x:.0}, {y:.0}) fora da tela")),
         };
         match point {
             Ok(p) if p.x >= 0.0 && p.y >= 0.0 && p.x <= window.width() && p.y <= window.height() => {
+                j.tap_waits = 0;
                 j.touch_id += 1;
                 j.mem.finger_at = Some(p);
                 touch_out.write(TouchInput { phase: TouchPhase::Started, position: p, window: window_entity, force: None, id: j.touch_id });
@@ -1891,7 +2052,14 @@ pub fn drive_journey(
                 }
             }
             Ok(p) => j.mem.tap_error = Some(format!("{tap:?} cairia fora da janela em {p:?}")),
-            Err(e) => j.mem.tap_error = Some(e),
+            Err(_) if matches!(tap, Tap::Button(_)) && j.tap_waits < TAP_WAIT_FRAMES => {
+                j.tap_waits += 1;
+                j.mem.tap = Some(tap);
+            }
+            Err(e) => {
+                j.tap_waits = 0;
+                j.mem.tap_error = Some(e);
+            }
         }
     }
 

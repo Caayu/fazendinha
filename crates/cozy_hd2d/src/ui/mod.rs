@@ -167,9 +167,42 @@ pub struct UiButton {
 #[derive(Component, Clone, Copy)]
 pub struct UiBlocker(pub u8);
 
-/// A scrollable column (mouse wheel scrolls it while hovered).
+/// A scrollable column (the mouse wheel or a finger drag scrolls it while over it).
 #[derive(Component)]
 pub struct UiScroll;
+
+/// The finger currently on the UI. A touch fires its button when the finger lifts without having
+/// dragged, so a drag that starts on a button (a shop's “x1 (20g)”) scrolls the list instead of
+/// buying; a drag over a [`UiScroll`] column scrolls it. The mouse keeps clicking on press.
+#[derive(Resource, Default)]
+pub struct TouchGesture {
+    finger: Option<FingerOnUi>,
+    /// Real time the last finger lifted: a mouse click the system makes up from that tap right
+    /// after it is not a second click.
+    last_lift: Option<f32>,
+}
+
+struct FingerOnUi {
+    id: u64,
+    /// What the button under the finger does. The action, not the node: a panel may be rebuilt
+    /// while the finger is down (its text or state changed), and the tap still belongs to the
+    /// same button in the new panel.
+    button: Option<Action>,
+    /// Column under the finger and its scroll offset when the finger came down.
+    scroll: Option<(Entity, f32)>,
+    dragging: bool,
+}
+
+/// Logical pixels a finger travels before a touch counts as a drag instead of a tap.
+pub const DRAG_START_PX: f32 = 10.0;
+/// A mouse click this soon after a finger lifts is the system's copy of that tap.
+const GHOST_CLICK_SECS: f32 = 0.5;
+
+/// Scroll offset for a finger that moved `finger_dy` logical window pixels since it came down
+/// (content follows the finger; the UI scale converts window pixels to UI pixels).
+pub fn drag_scroll_offset(start: f32, finger_dy: f32, ui_scale: f32, max: f32) -> f32 {
+    (start - finger_dy / ui_scale.max(0.01)).clamp(0.0, max.max(0.0))
+}
 
 /// Actions clicked this frame, applied by [`screens::apply_actions`].
 #[derive(Resource, Default)]
@@ -419,45 +452,105 @@ pub fn ui_scale_system(windows: Query<&Window, With<PrimaryWindow>>, mut scale: 
 }
 
 /// Finds what the pointer is over, highlights buttons and queues clicked actions.
-#[allow(clippy::type_complexity)]
+///
+/// The mouse clicks on press. A finger clicks when it lifts without dragging; dragging scrolls
+/// the column it came down on (see [`TouchGesture`]).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn ui_pointer_system(
     mouse: Res<ButtonInput<MouseButton>>,
     touches: Res<Touches>,
+    time: Res<Time<Real>>,
+    ui_scale: Res<UiScale>,
+    mut gesture: ResMut<TouchGesture>,
     mut ui: ResMut<UiState>,
     mut pending: ResMut<PendingActions>,
     blockers: Query<(&UiBlocker, &RelativeCursorPosition, &InheritedVisibility)>,
-    mut buttons: Query<(&UiButton, &RelativeCursorPosition, &InheritedVisibility, &mut BackgroundColor)>,
+    mut buttons: Query<(Entity, &UiButton, &RelativeCursorPosition, &InheritedVisibility, &mut BackgroundColor)>,
+    mut columns: Query<(Entity, &RelativeCursorPosition, &ComputedNode, &mut ScrollPosition), With<UiScroll>>,
 ) {
+    let now = time.elapsed_secs();
     let mut top: Option<u8> = None;
     for (b, rel, vis) in &blockers {
         if vis.get() && rel.cursor_over() {
             top = Some(top.map_or(b.0, |t| t.max(b.0)));
         }
     }
-    for (b, rel, vis, _) in &buttons {
+    for (_, b, rel, vis, _) in &buttons {
         if vis.get() && rel.cursor_over() {
             top = Some(top.map_or(b.layer, |t| t.max(b.layer)));
         }
     }
     ui.cursor_over_ui = top.is_some();
     ui.click_consumed = false;
-    // A tap on a touch screen clicks like the left button (Bevy UI places the pointer at the finger).
-    let clicked = mouse.just_pressed(MouseButton::Left) || touches.any_just_pressed();
+    // A touch screen may also send a mouse click for a tap: ignore it while a finger is down
+    // and right after one lifted, here and in the world.
+    let mouse_press = mouse.just_pressed(MouseButton::Left);
+    let ghost = mouse_press && (touches.iter().next().is_some() || gesture.last_lift.is_some_and(|t| now - t < GHOST_CLICK_SECS));
+    let mouse_click = mouse_press && !ghost;
+    let finger_down = touches.iter_just_pressed().next().map(|t| t.id());
+    let dragging = gesture.finger.as_ref().is_some_and(|f| f.dragging);
     let mut fired: Option<Action> = None;
-    for (b, rel, vis, mut bg) in &mut buttons {
+    let mut pressed_button: Option<Action> = None;
+    for (_, b, rel, vis, mut bg) in &mut buttons {
         let hovered = vis.get() && rel.cursor_over() && Some(b.layer) == top;
         let (base, hover, _) = b.kind.colors(b.enabled);
-        let want = if hovered && b.enabled { hover } else { base };
+        let want = if hovered && b.enabled && !dragging { hover } else { base };
         if bg.0 != want {
             bg.0 = want;
         }
-        if hovered && clicked && b.enabled && fired.is_none() {
-            fired = Some(b.action.clone());
+        if hovered && b.enabled {
+            if mouse_click && fired.is_none() {
+                fired = Some(b.action.clone());
+            }
+            if finger_down.is_some() && pressed_button.is_none() {
+                pressed_button = Some(b.action.clone());
+            }
         }
     }
-    if clicked && top.is_some() {
+    if ghost || ((mouse_click || finger_down.is_some()) && top.is_some()) {
         // A click on the UI never reaches the world, even on a disabled button or a card.
         ui.click_consumed = true;
+    }
+
+    // The finger already on the UI: drag-scroll while it moves, fire its button when it lifts.
+    if let Some(finger) = gesture.finger.as_mut() {
+        if let Some(t) = touches.get_pressed(finger.id) {
+            let moved = t.distance();
+            if !finger.dragging && moved.length() > DRAG_START_PX {
+                finger.dragging = true;
+            }
+            if let (true, Some((col, start))) = (finger.dragging, finger.scroll) {
+                if let Ok((_, _, node, mut pos)) = columns.get_mut(col) {
+                    let max = (node.content_size.y - node.size.y) * node.inverse_scale_factor;
+                    let y = drag_scroll_offset(start, moved.y, ui_scale.0, max);
+                    if pos.0.y != y {
+                        pos.0.y = y;
+                    }
+                }
+            }
+            // The whole gesture belongs to the UI, even if the finger slides over the world.
+            ui.cursor_over_ui = true;
+        } else if let Some(finger) = gesture.finger.take() {
+            if touches.just_released(finger.id) && !finger.dragging && fired.is_none() {
+                // Still on screen and enabled (a node rebuilt this frame is not visible yet, so
+                // visibility is not required: the finger came down on a visible button).
+                if let Some(action) = finger.button {
+                    if buttons.iter().any(|(_, b, _, _, _)| b.enabled && b.action == action) {
+                        fired = Some(action);
+                    }
+                }
+            }
+        }
+    }
+    // A new finger: remember what it came down on (fired on lift unless it drags).
+    if let Some(id) = finger_down {
+        if gesture.finger.is_none() && top.is_some() {
+            let scroll = columns.iter().find(|(_, rel, _, _)| rel.cursor_over()).map(|(e, _, _, pos)| (e, pos.0.y));
+            gesture.finger = Some(FingerOnUi { id, button: pressed_button, scroll, dragging: false });
+        }
+    }
+    if touches.any_just_released() || touches.any_just_canceled() {
+        gesture.last_lift = Some(now);
     }
     if let Some(a) = fired {
         pending.0.push(a);
@@ -500,13 +593,17 @@ pub struct FrameTelemetry {
     pub total_frames: u64,
     pub stutters_50ms: u64,
     pub worst_ms: f32,
+    /// Frames, stutters and the worst frame since [`FrameTelemetry::mark`] (the warm-up's end).
+    pub mark_frames: u64,
+    pub mark_stutters: u64,
+    pub mark_worst_ms: f32,
 }
 
 const TELEMETRY_WINDOW: usize = 600;
 
 impl Default for FrameTelemetry {
     fn default() -> Self {
-        Self { samples_ms: Vec::with_capacity(TELEMETRY_WINDOW), cursor: 0, show_overlay: false, total_frames: 0, stutters_50ms: 0, worst_ms: 0.0 }
+        Self { samples_ms: Vec::with_capacity(TELEMETRY_WINDOW), cursor: 0, show_overlay: false, total_frames: 0, stutters_50ms: 0, worst_ms: 0.0, mark_frames: 0, mark_stutters: 0, mark_worst_ms: 0.0 }
     }
 }
 
@@ -525,16 +622,26 @@ impl FrameTelemetry {
             return;
         }
         self.total_frames += 1;
+        self.mark_frames += 1;
         if ms > 50.0 {
             self.stutters_50ms += 1;
+            self.mark_stutters += 1;
         }
         self.worst_ms = self.worst_ms.max(ms);
+        self.mark_worst_ms = self.mark_worst_ms.max(ms);
         if self.samples_ms.len() < TELEMETRY_WINDOW {
             self.samples_ms.push(ms);
         } else {
             self.samples_ms[self.cursor % TELEMETRY_WINDOW] = ms;
         }
         self.cursor = self.cursor.wrapping_add(1);
+    }
+
+    /// Starts the `mark_*` counters again (the session counters keep every frame).
+    pub fn mark(&mut self) {
+        self.mark_frames = 0;
+        self.mark_stutters = 0;
+        self.mark_worst_ms = 0.0;
     }
 
     pub fn stats(&self) -> FrameStats {
@@ -763,6 +870,124 @@ fn point_in_poly(x: f32, y: f32, pts: &[(f32, f32)]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::{
+        mouse::MouseButtonInput,
+        touch::{TouchInput, TouchPhase},
+        ButtonState, InputPlugin,
+    };
+
+    /// A column taller than its window, with a button inside it under the finger.
+    fn pointer_app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputPlugin));
+        app.init_resource::<UiState>().init_resource::<PendingActions>().init_resource::<TouchGesture>().insert_resource(UiScale(1.0));
+        app.add_systems(Update, ui_pointer_system);
+        let over = RelativeCursorPosition { cursor_over: true, normalized: Some(Vec2::splat(0.5)) };
+        let node = ComputedNode { size: Vec2::new(400.0, 300.0), content_size: Vec2::new(400.0, 1000.0), inverse_scale_factor: 1.0, ..Default::default() };
+        let column = app.world_mut().spawn((UiScroll, over, node, ScrollPosition::default())).id();
+        app.world_mut().spawn((UiButton { action: Action::CloseAll, layer: 2, enabled: true, kind: BtnKind::Primary }, over, InheritedVisibility::VISIBLE, BackgroundColor::default()));
+        (app, column)
+    }
+
+    fn finger(app: &mut App, phase: TouchPhase, x: f32, y: f32) {
+        app.world_mut().write_message(TouchInput { phase, position: Vec2::new(x, y), window: Entity::PLACEHOLDER, force: None, id: 7 });
+        app.update();
+    }
+
+    fn mouse_click(app: &mut App) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(MouseButtonInput { button: MouseButton::Left, state, window: Entity::PLACEHOLDER });
+            app.update();
+        }
+    }
+
+    fn fired(app: &mut App) -> Vec<Action> {
+        std::mem::take(&mut app.world_mut().resource_mut::<PendingActions>().0)
+    }
+
+    fn scroll(app: &App, column: Entity) -> f32 {
+        app.world().get::<ScrollPosition>(column).unwrap().0.y
+    }
+
+    #[test]
+    fn a_tap_fires_when_the_finger_lifts() {
+        let (mut app, column) = pointer_app();
+        finger(&mut app, TouchPhase::Started, 100.0, 100.0);
+        assert!(fired(&mut app).is_empty(), "nothing fires while the finger is down");
+        assert!(app.world().resource::<UiState>().click_consumed, "the press never reaches the world");
+        finger(&mut app, TouchPhase::Moved, 104.0, 97.0); // a shaky tap is still a tap
+        finger(&mut app, TouchPhase::Ended, 104.0, 97.0);
+        assert_eq!(fired(&mut app), vec![Action::CloseAll]);
+        assert_eq!(scroll(&app, column), 0.0);
+    }
+
+    #[test]
+    fn a_drag_scrolls_the_column_and_never_clicks_the_button_it_started_on() {
+        let (mut app, column) = pointer_app();
+        finger(&mut app, TouchPhase::Started, 100.0, 250.0);
+        finger(&mut app, TouchPhase::Moved, 100.0, 230.0);
+        finger(&mut app, TouchPhase::Moved, 100.0, 100.0);
+        assert_eq!(scroll(&app, column), 150.0, "the content follows the finger");
+        finger(&mut app, TouchPhase::Moved, 100.0, -2000.0);
+        assert_eq!(scroll(&app, column), 700.0, "clamped at the end of the content (1000 − 300)");
+        finger(&mut app, TouchPhase::Ended, 100.0, -2000.0);
+        assert!(fired(&mut app).is_empty(), "a drag is not a tap");
+
+        // Dragging down scrolls back, clamped at the top; UI scale converts window pixels.
+        app.insert_resource(UiScale(2.0));
+        finger(&mut app, TouchPhase::Started, 100.0, 100.0);
+        finger(&mut app, TouchPhase::Moved, 100.0, 300.0);
+        assert_eq!(scroll(&app, column), 600.0, "200 window pixels are 100 UI pixels at 2×");
+        finger(&mut app, TouchPhase::Moved, 100.0, 5000.0);
+        finger(&mut app, TouchPhase::Ended, 100.0, 5000.0);
+        assert_eq!(scroll(&app, column), 0.0);
+        assert!(fired(&mut app).is_empty());
+    }
+
+    #[test]
+    fn a_tap_survives_its_panel_being_rebuilt_while_the_finger_is_down() {
+        let (mut app, _) = pointer_app();
+        finger(&mut app, TouchPhase::Started, 100.0, 100.0);
+        // The panel is rebuilt (its text changed): the old button goes, an identical one comes
+        // back, not yet visible on this frame.
+        let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<UiButton>>().iter(app.world()).collect();
+        for e in old {
+            app.world_mut().despawn(e);
+        }
+        let over = RelativeCursorPosition { cursor_over: true, normalized: Some(Vec2::splat(0.5)) };
+        app.world_mut().spawn((UiButton { action: Action::CloseAll, layer: 2, enabled: true, kind: BtnKind::Primary }, over, InheritedVisibility::HIDDEN, BackgroundColor::default()));
+        finger(&mut app, TouchPhase::Ended, 100.0, 100.0);
+        assert_eq!(fired(&mut app), vec![Action::CloseAll]);
+
+        // A button that is gone (the panel closed) does not fire.
+        finger(&mut app, TouchPhase::Started, 100.0, 100.0);
+        let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<UiButton>>().iter(app.world()).collect();
+        for e in old {
+            app.world_mut().despawn(e);
+        }
+        app.world_mut().resource_mut::<TouchGesture>().last_lift = None;
+        finger(&mut app, TouchPhase::Ended, 100.0, 100.0);
+        assert!(fired(&mut app).is_empty());
+    }
+
+    #[test]
+    fn the_mouse_clicks_on_press_but_a_click_copied_from_a_tap_is_ignored() {
+        let (mut app, _) = pointer_app();
+        finger(&mut app, TouchPhase::Started, 100.0, 100.0);
+        finger(&mut app, TouchPhase::Ended, 100.0, 100.0);
+        assert_eq!(fired(&mut app), vec![Action::CloseAll]);
+        // Right after the lift the system's own mouse copy of that tap arrives: not a 2nd click.
+        app.world_mut().write_message(MouseButtonInput { button: MouseButton::Left, state: ButtonState::Pressed, window: Entity::PLACEHOLDER });
+        app.update();
+        assert!(fired(&mut app).is_empty());
+        assert!(app.world().resource::<UiState>().click_consumed, "and it does not reach the world either");
+        app.world_mut().write_message(MouseButtonInput { button: MouseButton::Left, state: ButtonState::Released, window: Entity::PLACEHOLDER });
+        app.update();
+        // A real mouse click later fires on press.
+        app.world_mut().resource_mut::<TouchGesture>().last_lift = Some(-10.0);
+        mouse_click(&mut app);
+        assert_eq!(fired(&mut app), vec![Action::CloseAll]);
+    }
 
     #[test]
     fn clean_strips_emoji_but_keeps_portuguese() {

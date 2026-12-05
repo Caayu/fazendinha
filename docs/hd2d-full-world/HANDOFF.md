@@ -34,6 +34,11 @@ node serve-web.mjs 8090
 e abrir `http://localhost:8090/`. (`build-web.ps1` faz os dois primeiros passos, mas aborta no
 Windows PowerShell 5.1 porque o `cargo` escreve progresso no stderr — NEXT_TASKS #10.)
 
+Ao abrir, o jogo prepara os gráficos atrás do painel “Preparando os gráficos” (cerca de 1,5 s no
+desktop; no navegador, ver PERFORMANCE.md) e só então mostra o título. `--no-warmup` (desktop) ou
+`?warmup=0` (navegador) pulam essa etapa — só para comparar; o jogo volta a engasgar nos
+primeiros quadros.
+
 Verificações automáticas:
 
 ```powershell
@@ -52,7 +57,7 @@ npm test
 cargo run --release -- --journey target/journey --width 1600 --height 900
 ```
 
-(jornada de 57 passos por toques e teclas; relatório em `target/journey/journey.json`)
+(jornada de 58 passos por toques, arrastes e teclas; relatório em `target/journey/journey.json`)
 
 ```powershell
 cargo run --release -- --benchmark target/bench.json --width 2560 --height 1440 --bench-seconds 10
@@ -92,6 +97,13 @@ A aprovação final é sua, jogando. Pontos que a automação **não** substitui
    desempenho, e o resultado sai em `window.__hd2dModule.hd2d_bench_json()` no console.
 9. **Sessão longa**: jogar 1 h ou mais com o overlay F3 ligado e olhar a memória no Gerenciador de
    Tarefas (OPEN-04 só foi medido em sessões de 5–10 min).
+10. **Novidades desta rodada**: numa tela de toque (ou no navegador do celular/tablet), arrastar a
+    lista de uma loja deve rolar sem comprar, e um toque simples deve comprar; no navegador,
+    título → “Importar save (.faz)” abre o seletor de arquivos (a escolha do arquivo só foi
+    simulada na automação); a tela “Preparando os gráficos” ao abrir — veja se o tempo dela é
+    aceitável para você (no Chrome levou ~8 s; `?warmup=0` desliga para comparar).
+11. **Quadros de ~1 s no navegador (OBS-02)**: com a janela do Chrome em primeiro plano, rode
+    `?bench=1` e veja se `after_warmup_stutters_over_50ms` fica em 0.
 
 ## Estado
 

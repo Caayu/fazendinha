@@ -218,6 +218,32 @@
       canvas.addEventListener("contextmenu", (e) => e.preventDefault());
       canvas.addEventListener("pointerdown", () => canvas.focus());
 
+      // The game first prepares its shaders behind this card (the browser compiles them on the
+      // frame they are first used, which used to freeze the first seconds of play). The card goes
+      // away when the game says it is ready; after 60 s it goes away regardless.
+      const detailEl = document.getElementById("loading-detail");
+      function waitForWarmUp(mod) {
+        const started = performance.now();
+        const tick = () => {
+          let ready = false;
+          try {
+            ready = !!mod.hd2d_ready();
+            const [done, all] = mod.hd2d_loading_progress().split("/").map(Number);
+            if (all > 0) detailEl.textContent = `Preparando os gráficos: ${done} de ${all} cenas…`;
+          } catch (e) {
+            // The module is still starting.
+          }
+          if (ready || performance.now() - started > 60000) {
+            loadingEl.hidden = true;
+            window.__HD2D_STATUS = { ok: true, ready, loadMs: Math.round(performance.now() - started) };
+            canvas.focus();
+            return;
+          }
+          setTimeout(tick, 100);
+        };
+        tick();
+      }
+
       async function boot() {
         if (!("gpu" in navigator) || !navigator.gpu) {
           showWebGpuError(
@@ -245,19 +271,13 @@
           const mod = await import("./pkg/cozy_hd2d.js");
           window.__hd2dModule = mod;
           requestAnimationFrame(trackFrame);
-          // Hide loading overlay right as Bevy enters its winit event loop
-          setTimeout(() => {
-            loadingEl.hidden = true;
-            window.__HD2D_STATUS = { ok: true };
-            canvas.focus();
-          }, 900);
+          waitForWarmUp(mod);
           await mod.default();
         } catch (err) {
           const msg = String(err?.message || err || "");
-          // winit 0.30 control-flow exception string in wasm-bindgen is normal on loop handoff
+          // winit 0.30 control-flow exception string in wasm-bindgen is normal on loop handoff:
+          // the game keeps running and waitForWarmUp hides the loading card when it is ready.
           if (msg.includes("Using exceptions for control flow")) {
-            loadingEl.hidden = true;
-            window.__HD2D_STATUS = { ok: true };
             return;
           }
           showWebGpuError(`Erro ao inicializar módulo WebAssembly/WebGPU: ${msg}`);

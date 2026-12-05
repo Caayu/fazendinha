@@ -67,6 +67,8 @@ pub struct MenuState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
     None,
+    /// Shader warm-up (an opaque loading panel over the looks being prepared).
+    Loading,
     Title,
     Slots,
     Create,
@@ -80,6 +82,9 @@ pub enum View {
 
 /// What the overlay shows right now (modal priority follows the 2D game).
 pub fn current_view(ui: &UiState, menu: &MenuState, game: &Game) -> View {
+    if ui.loading.is_some() {
+        return View::Loading;
+    }
     match ui.screen {
         Screen::MainMenu => match menu.page {
             MenuPage::Title => View::Title,
@@ -112,12 +117,13 @@ pub fn current_view(ui: &UiState, menu: &MenuState, game: &Game) -> View {
 fn signature(view: View, ui: &UiState, menu: &MenuState, store: &SaveStore, g: &Game) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     view.hash(&mut h);
+    ui.loading.hash(&mut h);
     ui.confirm.as_ref().map(|c| (c.title.clone(), c.body.clone())).hash(&mut h);
     (menu.page, menu.slots_load, menu.from_pause, &menu.name_input, menu.create_slot, &menu.message).hash(&mut h);
     (menu.shop_sell, menu.bag_tab, menu.skill_tab, menu.swap_source, ui.muted, (ui.volume * 10.0) as i32).hash(&mut h);
     store.revision.hash(&mut h);
     match view {
-        View::None | View::Title | View::Slots | View::Create | View::Pause => {}
+        View::None | View::Loading | View::Title | View::Slots | View::Create | View::Pause => {}
         _ => {
             (g.gold, g.map as u8, g.selected_slot, g.tool_levels, g.house_level, g.house_style, g.recipe_unlocks, g.skill_points, g.skill_xp).hash(&mut h);
             (g.trough_feed, g.mine_floor, g.mine_deepest, g.mine_broken, g.active_dialogue_npc, g.active_shop, g.kitchen_open, g.fish_caught).hash(&mut h);
@@ -317,9 +323,14 @@ pub fn refresh_overlay(
     let mut cx = Cx { fonts: &fonts, icons: &mut icons, images: &mut images, game: &sim.game, menu, store: &store, ui: &ui, scroll_y: menu.scroll_y };
     commands.entity(root).with_children(|p| {
         if view != View::None {
-            let dim = if view == View::Title { Color::srgba(0.08, 0.10, 0.12, 0.18) } else { BACKDROP };
+            let dim = match view {
+                View::Title => Color::srgba(0.08, 0.10, 0.12, 0.18),
+                // Opaque: the looks being prepared behind it are not for the player.
+                View::Loading => LOADING_BG,
+                _ => BACKDROP,
+            };
             // In-game windows sit between the toolbar and the hotbar, leaving both uncovered.
-            let in_game = !matches!(view, View::Title | View::Slots | View::Create | View::Pause);
+            let in_game = !matches!(view, View::Loading | View::Title | View::Slots | View::Create | View::Pause);
             let pad = if in_game { UiRect { left: Val::Px(24.0), right: Val::Px(24.0), top: Val::Px(100.0), bottom: Val::Px(96.0) } } else { UiRect::all(Val::Px(24.0)) };
             p.spawn((
                 Node {
@@ -346,6 +357,7 @@ pub fn refresh_overlay(
 fn build_view(p: &mut ChildSpawnerCommands, cx: &mut Cx, view: View) {
     match view {
         View::None => {}
+        View::Loading => loading_screen(p, cx),
         View::Title => title_screen(p, cx),
         View::Slots => slots_screen(p, cx),
         View::Create => create_screen(p, cx),
@@ -392,6 +404,49 @@ fn build_confirm(p: &mut ChildSpawnerCommands, cx: &mut Cx, c: &Confirm) {
 
 // ---------------------------------------------------------------------------------------------
 // Menus
+
+/// Night-blue behind the loading card (the page's loading screen has the same colour).
+const LOADING_BG: Color = Color::srgb(0.071, 0.094, 0.141);
+
+fn loading_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
+    let (done, all) = cx.ui.loading.unwrap_or((0, 1));
+    let share = (done as f32 / all.max(1) as f32).clamp(0.0, 1.0);
+    p.spawn((
+        Node {
+            width: Val::Px(440.0),
+            max_width: Val::Percent(92.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(12.0),
+            padding: UiRect::all(Val::Px(26.0)),
+            border: UiRect::all(Val::Px(3.0)),
+            border_radius: BorderRadius::all(Val::Px(20.0)),
+            ..Default::default()
+        },
+        BackgroundColor(PAPER),
+        BorderColor::all(FRAME),
+        BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.35), Val::Px(0.0), Val::Px(10.0), Val::Px(0.0), Val::Px(24.0)),
+        UiBlocker(LAYER_OVERLAY),
+        RelativeCursorPosition::default(),
+    ))
+    .with_children(|c| {
+        t(c, cx, "Fazendinha", 34.0, Color::srgb(0.30, 0.52, 0.22), true);
+        t(c, cx, "Vale Verde", 20.0, Color::srgb(0.62, 0.36, 0.16), true);
+        t(c, cx, "Preparando os gráficos…", 15.0, INK_SOFT, false);
+        c.spawn((
+            Node { width: Val::Percent(100.0), height: Val::Px(12.0), border_radius: BorderRadius::all(Val::Px(6.0)), ..Default::default() },
+            BackgroundColor(PAPER_DEEP),
+            Pickable::IGNORE,
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                Node { width: Val::Percent(share * 100.0), height: Val::Percent(100.0), border_radius: BorderRadius::all(Val::Px(6.0)), ..Default::default() },
+                BackgroundColor(Color::srgb(0.36, 0.62, 0.28)),
+                Pickable::IGNORE,
+            ));
+        });
+        t(c, cx, &format!("{done} de {all} cenas"), 12.0, INK_SOFT, false);
+    });
+}
 
 fn title_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let latest = cx.store.latest();
@@ -1371,15 +1426,14 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             });
         }
         Action::ImportSave => {
+            // Desktop: every `.faz` in the import folder. Browser: the system file picker; the
+            // chosen file is imported by `import_picked_saves` once the browser has read it.
             #[cfg(not(target_arch = "wasm32"))]
-            let result = store.import_from_dir();
+            let result = store.import_from_dir().map(|n| format!("{n} save(s) importado(s). Escolha a fazenda em Carregar."));
             #[cfg(target_arch = "wasm32")]
-            let result = match crate::persistence::browser_prompt_save() {
-                Some(text) => store.import_text("Fazenda importada", &text).map(|_| 1),
-                None => Err("Importação cancelada.".to_string()),
-            };
+            let result = crate::persistence::browser_pick_save_file().map(|()| "Escolha o arquivo .faz na janela do navegador.".to_string());
             menu.message = Some(match result {
-                Ok(n) => (format!("{n} save(s) importado(s). Escolha a fazenda em Carregar."), false),
+                Ok(text) => (text, false),
                 Err(e) => (e, true),
             });
         }
@@ -1564,6 +1618,11 @@ pub fn menu_keys(
     mut pending: ResMut<PendingActions>,
 ) {
     ui.esc_consumed = false;
+    if ui.loading.is_some() {
+        // Nothing to type or close on the loading panel.
+        typed.clear();
+        return;
+    }
     let esc = keys.just_pressed(KeyCode::Escape);
     if ui.confirm.is_some() {
         typed.clear();
@@ -1624,6 +1683,17 @@ pub fn menu_keys(
     }
 }
 
+/// Browser: imports the `.faz` files the player picked (the browser reads them outside the loop).
+pub fn import_picked_saves(mut store: ResMut<SaveStore>, mut menu: ResMut<MenuState>) {
+    for picked in crate::persistence::take_picked_saves() {
+        let imported = picked.and_then(|(file, text)| store.import_text(&crate::persistence::import_name_from_file(&file), &text));
+        menu.message = Some(match imported {
+            Ok(profile) => (format!("“{}” importada. Escolha a fazenda em Carregar.", profile.name), false),
+            Err(e) => (e, true),
+        });
+    }
+}
+
 /// Saves the active slot every morning, every 20 s of play and after important actions.
 pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>, mut store: ResMut<SaveStore>, mut autosave: ResMut<Autosave>, mut stage_timer: Local<f32>) {
     let g = &sim.game;
@@ -1660,5 +1730,44 @@ pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>,
 pub fn save_on_close(mut closes: MessageReader<WindowCloseRequested>, ui: Res<UiState>, sim: Res<SimResource>, mut store: ResMut<SaveStore>) {
     if closes.read().count() > 0 && ui.screen != Screen::MainMenu && store.active().is_some() {
         let _ = store.save_active(&sim.game);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::{import_name_from_file, queue_picked_save};
+
+    #[test]
+    fn imported_files_are_named_after_the_file_without_the_export_stamp() {
+        assert_eq!(import_name_from_file("minha-fazenda-1733312345.faz"), "minha fazenda");
+        assert_eq!(import_name_from_file("fazenda_antiga.faz"), "fazenda antiga");
+        assert_eq!(import_name_from_file(r"C:\fakepath\Sítio Ipê.txt"), "Sítio Ipê");
+        assert_eq!(import_name_from_file("2024.faz"), "2024", "a name made only of digits stays");
+        assert_eq!(import_name_from_file("fazenda.do.vale.faz"), "fazenda.do.vale");
+    }
+
+    #[test]
+    fn a_picked_file_is_imported_into_a_free_slot_by_the_game_loop() {
+        let mut app = App::new();
+        app.insert_resource(SaveStore::memory()).init_resource::<MenuState>().add_systems(Update, import_picked_saves);
+        let mut farm = Game::new();
+        farm.gold = 4321;
+        queue_picked_save(Ok(("sitio-do-ipe-1733312345.faz".into(), farm.export_save())));
+        app.update();
+        let store = app.world().resource::<SaveStore>();
+        let slot = store.slots().into_iter().flatten().find(|s| s.profile.name == "sitio do ipe").expect("imported into a slot");
+        assert_eq!(store.load(&slot.profile.id).unwrap().unwrap().gold, 4321);
+        assert!(store.active().is_none(), "importing never starts playing it");
+        assert_eq!(app.world().resource::<MenuState>().message, Some(("“sitio do ipe” importada. Escolha a fazenda em Carregar.".into(), false)));
+
+        // A file that is not a save, or one the browser could not read, only shows why.
+        queue_picked_save(Ok(("foto.txt".into(), "não é save".into())));
+        app.update();
+        assert!(app.world().resource::<MenuState>().message.as_ref().is_some_and(|(_, error)| *error));
+        queue_picked_save(Err("Nenhum arquivo escolhido.".into()));
+        app.update();
+        assert_eq!(app.world().resource::<MenuState>().message, Some(("Nenhum arquivo escolhido.".into(), true)));
+        assert_eq!(app.world().resource::<SaveStore>().slots().into_iter().flatten().count(), 1);
     }
 }

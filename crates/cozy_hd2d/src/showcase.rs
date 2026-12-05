@@ -164,29 +164,29 @@ pub struct Step {
     pub walk: bool,
 }
 
-fn step(name: &'static str, map: MapId, tile: (f32, f32), minutes: f32) -> Step {
+pub(crate) fn step(name: &'static str, map: MapId, tile: (f32, f32), minutes: f32) -> Step {
     Step { name, map, tile, dir: 0, minutes, season: Season::Primavera, weather: Weather::Sunny, mine_floor: 0, overlay: Overlay::None, zoom: 13.5, hud: true, walk: false }
 }
 
 impl Step {
-    fn season(mut self, s: Season) -> Self {
+    pub(crate) fn season(mut self, s: Season) -> Self {
         self.season = s;
         self
     }
-    fn weather(mut self, w: Weather) -> Self {
+    pub(crate) fn weather(mut self, w: Weather) -> Self {
         self.weather = w;
         self
     }
-    fn overlay(mut self, o: Overlay) -> Self {
+    pub(crate) fn overlay(mut self, o: Overlay) -> Self {
         self.overlay = o;
         self
     }
-    fn mine(mut self, floor: u16) -> Self {
+    pub(crate) fn mine(mut self, floor: u16) -> Self {
         self.mine_floor = floor;
         self.map = MapId::Mine;
         self
     }
-    fn zoom(mut self, z: f32) -> Self {
+    pub(crate) fn zoom(mut self, z: f32) -> Self {
         self.zoom = z;
         self
     }
@@ -194,7 +194,7 @@ impl Step {
         self.hud = false;
         self
     }
-    fn dir(mut self, d: u8) -> Self {
+    pub(crate) fn dir(mut self, d: u8) -> Self {
         self.dir = d;
         self
     }
@@ -360,7 +360,7 @@ impl Automation {
 /// Latest benchmark JSON (read by the browser page through `hd2d_bench_json`).
 pub static BENCH_JSON: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, cam: &mut MainCamera) {
+pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, cam: &mut MainCamera) {
     let g = &mut sim.game;
     g.close_modals();
     g.fishing.mode = 0;
@@ -442,7 +442,8 @@ pub fn drive_automation(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if !auto.active || auto.phase == Phase::Done {
+    // The shader warm-up runs first (its loading panel is up until it is done).
+    if !auto.active || auto.phase == Phase::Done || ui.loading.is_some() {
         return;
     }
     let now = Instant::now();
@@ -653,8 +654,9 @@ fn finish(auto: &mut Automation, telemetry: &FrameTelemetry, exit: &mut MessageW
     auto.phase = Phase::Done;
     let total = auto.started.map(|s| s.elapsed().as_secs_f32()).unwrap_or(0.0);
     if !auto.capturing() {
+        let warmup = crate::warmup::REPORT.lock().map(|r| r.clone()).unwrap_or_default();
         let json = format!(
-            "{{\n\"platform\":\"{}\",\n\"resolution\":[{},{}],\n\"surface_physical\":[{},{}],\n\"total_seconds\":{:.1},\n\"all_frames_recorded\":{},\n\"session_stutters_over_50ms\":{},\n\"session_worst_frame_ms\":{:.1},\n\"note\":\"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup and shader compilation included). No frame time is discarded.\",\n\"scenes\":[\n{}\n]\n}}\n",
+            "{{\n\"platform\":\"{}\",\n\"resolution\":[{},{}],\n\"surface_physical\":[{},{}],\n\"total_seconds\":{:.1},\n\"all_frames_recorded\":{},\n\"session_stutters_over_50ms\":{},\n\"session_worst_frame_ms\":{:.1},\n\"after_warmup_frames\":{},\n\"after_warmup_stutters_over_50ms\":{},\n\"after_warmup_worst_frame_ms\":{:.1},\n\"warmup\":{},\n\"note\":\"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup, the shader warm-up behind the loading panel and shader compilation included); after_warmup_* cover every frame from the end of the warm-up on. No frame time is discarded.\",\n\"scenes\":[\n{}\n]\n}}\n",
             if cfg!(target_arch = "wasm32") { "web" } else { "desktop" },
             auto.resolution.0,
             auto.resolution.1,
@@ -664,6 +666,10 @@ fn finish(auto: &mut Automation, telemetry: &FrameTelemetry, exit: &mut MessageW
             telemetry.total_frames,
             telemetry.stutters_50ms,
             telemetry.worst_ms,
+            telemetry.mark_frames,
+            telemetry.mark_stutters,
+            telemetry.mark_worst_ms,
+            if warmup.is_empty() { "null".to_string() } else { warmup },
             auto.results.join(",\n")
         );
         if let Ok(mut g) = BENCH_JSON.lock() {

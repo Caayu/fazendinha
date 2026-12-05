@@ -29,14 +29,17 @@ Simulação: `fazendinha_wasm::world::Game` (crate raiz), **a mesma** usada pela
 │ materials.rs    materiais compartilhados, TerrainMaterial (splat), água, vento, raio-X (silhueta)         │
 │ audio.rs        SFX da fila da simulação + ambiência por área (tons sintetizados, sem assets)             │
 │ showcase.rs     fazenda de demonstração, tour de capturas, benchmark e soak (apenas com flags)            │
-│ journey.rs      jornada de 57 passos no executável real, por toques e teclas injetados (`--journey`)      │
+│ journey.rs      jornada de 58 passos no executável real, por toques e teclas injetados (`--journey`)      │
+│ warmup.rs       pré-aquecimento das pipelines atrás do painel de carregamento (`--no-warmup`)             │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Fluxo de um quadro (Update, encadeado)
 
-1. **UI** — `record_frame_time` → `ui_scale_system` → `ui_pointer_system` → `ui_scroll_system` →
-   `menu_keys` → `apply_actions`. A UI marca `cursor_over_ui` / `click_consumed`; botões enfileiram
+1. **UI** — `drive_warmup` (só no início, enquanto o painel “Preparando os gráficos” está na
+   tela) → `record_frame_time` → `ui_scale_system` → `ui_pointer_system` (mouse clica ao pressionar;
+   toque dispara ao levantar ou rola ao arrastar) → `ui_scroll_system` → `menu_keys` →
+   `apply_actions` → `import_picked_saves` (arquivo escolhido no seletor do navegador). A UI marca `cursor_over_ui` / `click_consumed`; botões enfileiram
    `Action`s que só então alteram `Game` ou o `SaveStore`.
 2. **Mundo** — `update_hover` (raio do cursor contra o plano `Y = 0`, `Game::click_target`) →
    `gameplay_input` → `step_simulation` → `autosave_system` → `save_on_close`.

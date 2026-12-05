@@ -19,6 +19,7 @@ mod scene;
 mod showcase;
 mod sim;
 mod ui;
+mod warmup;
 
 use std::path::PathBuf;
 
@@ -40,11 +41,12 @@ use crate::{
     scene::{animate_scene_fx, manage_scene, ActiveScene, SceneCache},
     showcase::{automation_store, create_showcase_game, drive_automation, soak_probe, Automation},
     sim::{gameplay_input, step_simulation, update_hover, DevMode, Hover, Screen, SimResource, UiState},
+    warmup::{drive_warmup, WarmUp, WarmUpPlugin},
     ui::{
         hud::{update_fishing_widget, update_hud},
         record_frame_time,
-        screens::{apply_actions, autosave_system, menu_keys, refresh_overlay, save_on_close, Autosave, MenuState},
-        setup_ui, ui_pointer_system, ui_scale_system, ui_scroll_system, FrameTelemetry, PendingActions,
+        screens::{apply_actions, autosave_system, import_picked_saves, menu_keys, refresh_overlay, save_on_close, Autosave, MenuState},
+        setup_ui, ui_pointer_system, ui_scale_system, ui_scroll_system, FrameTelemetry, PendingActions, TouchGesture,
     },
 };
 use fazendinha_wasm::world::Game;
@@ -66,6 +68,8 @@ struct LaunchArgs {
     bench_seconds: f32,
     /// Leak soak: only the map-transition phase (mine floors included) for this many seconds.
     soak_seconds: Option<f32>,
+    /// Shader warm-up behind a loading panel at start-up (`--no-warmup` / `?warmup=0` skip it).
+    warmup: bool,
 }
 
 impl Default for LaunchArgs {
@@ -85,6 +89,7 @@ impl Default for LaunchArgs {
             browser_bench: false,
             bench_seconds: 8.0,
             soak_seconds: None,
+            warmup: true,
         }
     }
 }
@@ -140,6 +145,7 @@ fn parse_launch_args() -> LaunchArgs {
                     i += 1;
                 }
                 ("--show-perf", _) => cfg.show_perf = true,
+                ("--no-warmup", _) => cfg.warmup = false,
                 ("--dev", _) => cfg.dev = true,
                 ("--showcase", _) => cfg.showcase = true,
                 _ => {}
@@ -158,6 +164,7 @@ fn parse_launch_args() -> LaunchArgs {
             cfg.dev = has("dev=1");
             cfg.showcase = has("showcase=1");
             cfg.browser_bench = has("bench=1");
+            cfg.warmup = !has("warmup=0");
         }
     }
     cfg
@@ -210,7 +217,8 @@ fn main() {
     let telemetry = FrameTelemetry { show_overlay: launch.show_perf, ..Default::default() };
 
     App::new()
-        .add_plugins((DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..Default::default() }), CozyMaterialsPlugin))
+        .add_plugins((DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..Default::default() }), CozyMaterialsPlugin, WarmUpPlugin))
+        .insert_resource(WarmUp::new(launch.warmup))
         .insert_resource(launch.profile)
         .insert_resource(SimResource { game, epoch: 0, clock_frozen: false, scripted_mask: 0 })
         .insert_resource(ui_state)
@@ -223,6 +231,7 @@ fn main() {
         .init_resource::<Hover>()
         .init_resource::<MenuState>()
         .init_resource::<PendingActions>()
+        .init_resource::<TouchGesture>()
         .init_resource::<ActiveScene>()
         .init_resource::<SceneCache>()
         .init_resource::<DynamicSync>()
@@ -232,7 +241,7 @@ fn main() {
         .add_systems(
             Update,
             (
-                (record_frame_time, ui_scale_system, ui_pointer_system, ui_scroll_system, menu_keys, apply_actions).chain(),
+                (drive_warmup, record_frame_time, ui_scale_system, ui_pointer_system, ui_scroll_system, menu_keys, apply_actions, import_picked_saves).chain(),
                 (update_hover, gameplay_input, step_simulation, autosave_system, save_on_close).chain(),
                 manage_scene,
                 (sync_player, sync_reticle, sync_npcs, sync_animals, sync_plots, sync_splat, sync_placed, sync_coop_eggs, sync_mine_props, sync_meadow, sync_critters, sync_fishing, sync_weather).chain(),
@@ -270,6 +279,25 @@ mod wasm_bridge {
     #[wasm_bindgen]
     pub fn hd2d_flush_exit_save() -> bool {
         crate::persistence::flush_staged_exit_save()
+    }
+
+    /// True once the shader warm-up is over (the page keeps its loading card up until then).
+    #[wasm_bindgen]
+    pub fn hd2d_ready() -> bool {
+        crate::warmup::READY.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Warm-up progress for the page's loading card, as "looks done/looks in all".
+    #[wasm_bindgen]
+    pub fn hd2d_loading_progress() -> String {
+        use std::sync::atomic::Ordering::Relaxed;
+        format!("{}/{}", crate::warmup::PROGRESS.0.load(Relaxed), crate::warmup::PROGRESS.1.load(Relaxed))
+    }
+
+    /// The warm-up report (JSON; empty until it finishes).
+    #[wasm_bindgen]
+    pub fn hd2d_warmup_json() -> String {
+        crate::warmup::REPORT.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
     /// Benchmark result of `?bench=1` (empty until it finishes).

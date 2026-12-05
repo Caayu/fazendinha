@@ -74,6 +74,8 @@ pub struct UiState {
     pub reel_key: bool,
     /// Escape was already handled this frame by the menus.
     pub esc_consumed: bool,
+    /// Shader warm-up in progress (looks done, looks in all): the loading panel is up.
+    pub loading: Option<(u16, u16)>,
 }
 
 impl Default for UiState {
@@ -91,6 +93,7 @@ impl Default for UiState {
             reel_mouse: false,
             reel_key: false,
             esc_consumed: false,
+            loading: None,
         }
     }
 }

@@ -18,11 +18,15 @@ usuário jogando.
   afetar; fora do alcance ela fica vermelha e nada acontece. Cliques na interface nunca chegam ao
   mundo.
 * **Toque** funciona na interface e no mundo (tablets e navegador); um dedo na tela tem
-  prioridade sobre o cursor do mouse.
+  prioridade sobre o cursor do mouse. Arrastar o dedo rola listas e painéis (lojas, mochila,
+  moradores); um botão tocado só age quando o dedo levanta sem ter arrastado.
+* **Sem engasgos no início**: os gráficos são preparados atrás da tela de carregamento
+  (“Preparando os gráficos”), em vez de travar os primeiros quadros, a primeira noite ou o
+  primeiro bioma da mina.
 * **Saves de verdade**: desktop em `%APPDATA%\FazendinhaValeVerde\hd2d` com gravação atômica e
   cópia de segurança; navegador em `localStorage` próprio, gravando também ao ocultar ou fechar a
   aba. Importação explícita dos saves do jogo 2D (os originais não são tocados) e de arquivos
-  `.faz`.
+  `.faz` — no navegador, pelo seletor de arquivos do sistema.
 * **Desempenho** medido na máquina-alvo: muito acima das metas no desktop (1440p 164–503 FPS por
   cena, 4K 274–325) e 120 FPS no navegador a 1920×1080 (teto da tela); ver PERFORMANCE.md.
 
@@ -39,13 +43,11 @@ Lista completa com causas raiz em BUG_REGISTRY.md.
 
 ## Limitações conhecidas
 
-* Rolagem de painéis por arrastar o dedo ainda não existe (roda do mouse e teclado funcionam).
-* Importar `.faz` no navegador usa uma caixa de texto (`prompt`).
-* O primeiro quadro de algumas combinações de iluminação (primeira noite, primeira chuva) e o
-  início do jogo têm um engasgo único de compilação de shaders (60–220 ms).
 * O `.wasm` tem 63,8 MB (primeiro carregamento no navegador mais lento).
-* Navegador: o primeiro quadro do jogo leva até 2,1 s enquanto o navegador compila os shaders
-  (OPEN-05).
+* Navegador: a tela “Preparando os gráficos” fica cerca de 8 s na primeira carga (5 s com cache);
+  é o preço de não travar dentro do jogo. `?warmup=0` desliga.
+* Navegador: quadros isolados de ~1 s apareceram nas medições do Chrome, com e sem o
+  pré-aquecimento; tudo indica limitação da aba sem foco, mas não está comprovado (OBS-02).
 * Desktop no Vulkan com FPS sem limite: a memória do processo sobe ~1,4 MB/min (OPEN-04); com
   vsync, o padrão, ficou estável. Não vem das trocas de mapa.
 * Desempenho medido só na RX 7700 XT; hardware modesto não foi testado.

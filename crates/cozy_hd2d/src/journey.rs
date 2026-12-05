@@ -16,7 +16,13 @@
 //! steers with W/A/S/D like a player, so doors, edges and the cave are entered on foot. When a
 //! villager or animal is in the way it re-plans around them, and steps back when a villager
 //! politely stops in the only passage. Animals and villagers are approached on foot too.
-//! Results (PASS/FAIL with details) go to `<dir>/journey.json`, screenshots to `<dir>/shots/`.
+//! Results go to `<dir>/journey.json`, screenshots to `<dir>/shots/`. Each step is PASS, FAIL
+//! (a defect of its own) or CASCADE (it failed after a step it builds on failed: see [`NEEDS`]),
+//! so one root cause is never counted as many. Nothing is retried silently: every second
+//! attempt (a re-planned walk, a new cast after a fish got away) is written in the step's
+//! detail and counted in `retries`. The step also records what the environment did to the
+//! window while it ran (`env`: frames without a size, focus lost, real mouse events), which
+//! tells a broken game apart from a minimised window or a hand on the mouse.
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -26,13 +32,14 @@ use std::{
 use bevy::{
     input::{
         keyboard::{Key, KeyboardInput, NativeKeyCode},
+        mouse::MouseButtonInput,
         touch::{TouchInput, TouchPhase},
         ButtonState,
     },
     platform::time::Instant,
     prelude::*,
     ui::{CalculatedClip, ComputedNode, ScrollPosition, UiGlobalTransform},
-    window::PrimaryWindow,
+    window::{CursorMoved, PrimaryWindow, WindowFocused},
 };
 use fazendinha_wasm::{
     npcs::NPC_ANN,
@@ -120,6 +127,10 @@ pub struct Memory {
     blocked_for: f32,
     /// `approach`: next to the target, stepping towards it until close enough.
     pushing: bool,
+    /// `approach`: times it bumped into the target (or a fence) and walked up to it again.
+    approach_retries: u32,
+    /// Second attempts the step made for any reason (each one is also written in `notes`).
+    retries: u32,
 }
 
 /// What the journey can see of the running app besides the simulation.
@@ -171,8 +182,16 @@ pub struct Journey {
     started: Option<Instant>,
     entered: bool,
     mem: Memory,
-    results: Vec<(String, bool, String, f32, String)>,
+    results: Vec<StepResult>,
     exit_at: Option<Instant>,
+    /// Window size asked for on the command line (physical pixels) and the size it had when
+    /// the first step started (a smaller screen or a DPI clamp changes every layout).
+    requested: (u32, u32),
+    window_at_start: Option<(u32, u32)>,
+    /// What happened to the window while the current step ran.
+    env: EnvLog,
+    /// The window lost focus and has not got it back: keys held then must be pressed again.
+    focus_gone: bool,
     held_mask: u8,
     touch_down: bool,
     touch_id: u64,
@@ -190,9 +209,149 @@ const TAP_WAIT_FRAMES: u32 = 30;
 const DRAG_FRAMES: u32 = 12;
 
 impl Journey {
-    pub fn new(dir: Option<PathBuf>) -> Self {
-        Self { dir, steps: steps(), index: 0, started: None, entered: false, mem: Memory::default(), results: Vec::new(), exit_at: None, held_mask: 0, touch_down: false, touch_id: 0, drag: None, tap_waits: 0 }
+    pub fn new(dir: Option<PathBuf>, requested: (u32, u32)) -> Self {
+        Self {
+            dir,
+            steps: steps(),
+            index: 0,
+            started: None,
+            entered: false,
+            mem: Memory::default(),
+            results: Vec::new(),
+            exit_at: None,
+            requested,
+            window_at_start: None,
+            env: EnvLog::default(),
+            focus_gone: false,
+            held_mask: 0,
+            touch_down: false,
+            touch_id: 0,
+            drag: None,
+            tap_waits: 0,
+        }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Status {
+    Pass,
+    /// Failed on its own: every step it builds on passed.
+    Fail,
+    /// Failed after a step it builds on failed; `caused_by` names the first failure in the chain.
+    Cascade,
+}
+
+impl Status {
+    fn label(self) -> &'static str {
+        match self {
+            Status::Pass => "PASS",
+            Status::Fail => "FAIL",
+            Status::Cascade => "CASCADE",
+        }
+    }
+}
+
+/// What the environment did to the window during one step.
+#[derive(Clone, Copy, Default, Debug)]
+struct EnvLog {
+    /// Frames the window had no size (minimised, or mid-resize): nothing can be tapped then.
+    unsized_frames: u32,
+    /// Times the window lost focus (the OS releases every held key when that happens).
+    focus_lost: u32,
+    /// Real mouse events that reached the window (the journey never uses the mouse, and the
+    /// window lets the pointer through while it runs, so any count here is a hand on the mouse).
+    os_mouse_events: u32,
+    /// The final screenshot was skipped because the window had no size.
+    shot_skipped: bool,
+}
+
+struct StepResult {
+    name: String,
+    status: Status,
+    caused_by: Option<String>,
+    detail: String,
+    seconds: f32,
+    clock: String,
+    retries: u32,
+    env: EnvLog,
+}
+
+/// What each step builds on: the place it starts from and the items or unlocks it uses. A step
+/// that fails after one of these failed is a CASCADE of that failure, not a defect of its own.
+/// `journey_needs_name_real_earlier_steps` checks every name.
+const NEEDS: &[(&str, &[&str])] = &[
+    ("02_tap_start_game", &["01_title_screen"]),
+    ("03_create_farm_typed_name", &["02_tap_start_game"]),
+    ("04_hotbar_tap_does_not_reach_world", &["03_create_farm_typed_name"]),
+    ("05_till_plant_water_by_tapping_tiles", &["03_create_farm_typed_name"]),
+    ("06_walk_into_farmhouse", &["03_create_farm_typed_name"]),
+    ("07_walk_out_of_farmhouse", &["06_walk_into_farmhouse"]),
+    ("08_milk_cow_by_tapping_it", &["07_walk_out_of_farmhouse"]),
+    ("09_shear_and_hand_feed_sheep", &["07_walk_out_of_farmhouse"]),
+    ("10_collect_field_egg", &["07_walk_out_of_farmhouse"]),
+    ("11_walk_into_barn", &["07_walk_out_of_farmhouse"]),
+    ("12_fill_barn_trough_by_tapping", &["11_walk_into_barn"]),
+    ("13_walk_out_of_barn", &["11_walk_into_barn"]),
+    ("14_walk_into_coop", &["13_walk_out_of_barn"]),
+    ("15_collect_nest_egg", &["14_walk_into_coop"]),
+    ("16_walk_out_of_coop", &["14_walk_into_coop"]),
+    ("17_fish_at_the_pond", &["16_walk_out_of_coop"]),
+    ("18_atlas_blocks_world_then_sleep", &["03_create_farm_typed_name"]),
+    ("19_morning_summary_and_autosave", &["18_atlas_blocks_world_then_sleep"]),
+    ("20_walk_out_of_farmhouse_morning", &["19_morning_summary_and_autosave"]),
+    ("21_walk_to_town", &["20_walk_out_of_farmhouse_morning"]),
+    ("22_walk_into_general_store", &["21_walk_to_town"]),
+    ("23_counter_E_and_buy_by_tapping", &["22_walk_into_general_store"]),
+    ("23b_drag_shop_list_with_finger", &["23_counter_E_and_buy_by_tapping"]),
+    ("24_close_shop_by_tapping", &["23_counter_E_and_buy_by_tapping"]),
+    ("25_walk_out_of_general_store", &["22_walk_into_general_store"]),
+    ("26_walk_into_ranch", &["25_walk_out_of_general_store"]),
+    ("27_buy_chicken_at_ranch", &["26_walk_into_ranch"]),
+    ("28_walk_out_of_ranch", &["26_walk_into_ranch"]),
+    ("29_walk_into_blacksmith", &["28_walk_out_of_ranch"]),
+    ("30_walk_out_of_blacksmith", &["29_walk_into_blacksmith"]),
+    ("31_walk_into_tavern", &["30_walk_out_of_blacksmith"]),
+    ("32_walk_out_of_tavern", &["31_walk_into_tavern"]),
+    ("33_talk_to_ann_by_tapping_her", &["32_walk_out_of_tavern"]),
+    ("34_walk_west_edge_back_to_farm", &["32_walk_out_of_tavern"]),
+    ("35_new_chicken_is_drawn_on_the_farm", &["27_buy_chicken_at_ranch", "34_walk_west_edge_back_to_farm"]),
+    ("36_walk_into_farmhouse_to_cook", &["34_walk_west_edge_back_to_farm"]),
+    // The omelette takes two eggs (field and nest), the cow's milk and Ann's recipe.
+    ("37_cook_and_eat_omelet", &["36_walk_into_farmhouse_to_cook", "08_milk_cow_by_tapping_it", "10_collect_field_egg", "15_collect_nest_egg", "33_talk_to_ann_by_tapping_her"]),
+    ("38_buy_decoration_and_change_roof", &["03_create_farm_typed_name"]),
+    ("39_walk_out_to_see_new_roof", &["36_walk_into_farmhouse_to_cook"]),
+    ("40_roof_rebuilt_and_path_placed", &["38_buy_decoration_and_change_roof", "39_walk_out_to_see_new_roof"]),
+    ("41_walk_to_town_again", &["39_walk_out_to_see_new_roof"]),
+    ("42_town_east_edge_to_mountain", &["41_walk_to_town_again"]),
+    ("43_walk_into_cave", &["42_town_east_edge_to_mountain"]),
+    ("44_mine_rocks_until_mining_level_2", &["43_walk_into_cave"]),
+    ("45_unlock_mining_skill_by_tapping", &["44_mine_rocks_until_mining_level_2"]),
+    ("46_elevator_back_to_mountain", &["43_walk_into_cave"]),
+    ("46b_walk_mountain_west_edge_to_town", &["46_elevator_back_to_mountain"]),
+    ("47_sleep_through_spring_to_summer", &["03_create_farm_typed_name"]),
+    ("48_walk_out_into_summer", &["47_sleep_through_spring_to_summer"]),
+    ("49_summer_scene_is_built", &["47_sleep_through_spring_to_summer", "48_walk_out_into_summer"]),
+    ("50_save_button", &["03_create_farm_typed_name"]),
+    ("51_escape_pause_to_title", &["03_create_farm_typed_name"]),
+    // Continuing checks the progress of the whole session: beds, the bought chicken, the path,
+    // Ann's recipe and the mining skill.
+    ("52_continue_from_disk", &["50_save_button", "51_escape_pause_to_title", "05_till_plant_water_by_tapping_tiles", "27_buy_chicken_at_ranch", "33_talk_to_ann_by_tapping_her", "40_roof_rebuilt_and_path_placed", "45_unlock_mining_skill_by_tapping"]),
+    ("53_resize_window_and_keep_playing", &["52_continue_from_disk"]),
+    ("54_import_old_2d_save_and_reform_house", &["52_continue_from_disk"]),
+    ("55_delete_asks_and_cancel_keeps", &["54_import_old_2d_save_and_reform_house"]),
+    ("56_delete_confirmed", &["55_delete_asks_and_cancel_keeps"]),
+];
+
+/// The first failed step behind `name`'s prerequisites, if any of them did not pass.
+fn failed_prerequisite(results: &[StepResult], name: &str) -> Option<String> {
+    let needs = NEEDS.iter().find(|(n, _)| *n == name).map(|(_, d)| *d).unwrap_or(&[]);
+    needs.iter().find_map(|need| {
+        results.iter().find(|r| r.name == *need).and_then(|r| match r.status {
+            Status::Pass => None,
+            Status::Fail => Some(r.name.clone()),
+            Status::Cascade => r.caused_by.clone(),
+        })
+    })
 }
 
 fn ok(s: impl Into<String>) -> Outcome {
@@ -486,6 +645,7 @@ impl Ctx<'_> {
                 self.mem.pushing = false;
                 self.mem.want_mask = 0;
                 self.mem.attempts += 1;
+                self.mem.approach_retries += 1;
                 if self.mem.attempts > 8 {
                     return Some(Err(format!("não conseguiu chegar perto de ({:.1}, {:.1}) a partir de {}", x / 16.0, y / 16.0, pos(self.g()))));
                 }
@@ -504,6 +664,9 @@ impl Ctx<'_> {
             }
             Walk::NoPath => {
                 // Pressed against a fence or wall: wait for it to wander to a reachable spot.
+                if self.mem.blocked_for == 0.0 {
+                    self.mem.notes.push(format!("alvo fora de alcance a pé em ({:.1}, {:.1}): esperou ele se mover", x / 16.0, y / 16.0));
+                }
                 self.mem.blocked_for += self.dt;
                 (self.mem.blocked_for > 15.0).then(|| Err(format!("sem caminho até ({:.1}, {:.1}) a partir de {}", x / 16.0, y / 16.0, pos(self.g()))))
             }
@@ -1011,6 +1174,8 @@ fn steps() -> Vec<JStep> {
                     if c.mem.attempts >= 5 {
                         return fail("a boia não ficou na água em 5 arremessos");
                     }
+                    c.mem.retries += 1;
+                    c.mem.notes.push(format!("arremesso {}: sem fisgada (a linha saiu da água antes do '!')", c.mem.attempts));
                     c.mem.stage = 1;
                 }
             }
@@ -1032,6 +1197,8 @@ fn steps() -> Vec<JStep> {
                         if c.mem.attempts >= 5 {
                             return fail(format!("nenhum peixe em {} arremessos", c.mem.attempts));
                         }
+                        c.mem.retries += 1;
+                        c.mem.notes.push(format!("arremesso {}: o peixe escapou no minijogo", c.mem.attempts));
                         c.mem.stage = 1;
                         c.mem.stage_t = c.t;
                     }
@@ -1884,15 +2051,44 @@ pub fn drive_journey(
     animals: Query<(&AnimalSprite, &GlobalTransform, &InheritedVisibility)>,
     columns: Query<(&ScrollPosition, &ComputedNode, &InheritedVisibility), With<UiScroll>>,
     (mut touch_out, mut key_out, mut exit): (MessageWriter<TouchInput>, MessageWriter<KeyboardInput>, MessageWriter<AppExit>),
+    (mut focus_in, mut cursor_in, mut mouse_in): (MessageReader<WindowFocused>, MessageReader<CursorMoved>, MessageReader<MouseButtonInput>),
 ) {
     let Some(dir) = journey.dir.clone() else { return };
+    let Ok((window_entity, mut window)) = windows.single_mut() else { return };
+    let j = &mut *journey;
+    // The environment's share: a minimised window, focus taken by another app, a hand on the
+    // mouse. Counted for the step that is running, so its report tells them apart from defects.
+    j.env.os_mouse_events += (cursor_in.read().count() + mouse_in.read().count()) as u32;
+    if window.physical_width() == 0 || window.physical_height() == 0 {
+        j.env.unsized_frames += 1;
+    }
+    for f in focus_in.read() {
+        if !f.focused {
+            j.env.focus_lost += 1;
+            j.focus_gone = true;
+        } else if j.focus_gone {
+            j.focus_gone = false;
+            // The OS released the keys the journey was holding: press them again, as a player
+            // whose window came back would, and say so in the step's report.
+            if j.held_mask != 0 {
+                for (bit, code, ch) in HELD_KEYS {
+                    if j.held_mask & bit != 0 {
+                        key_out.write(KeyboardInput { key_code: code, logical_key: Key::Character(ch.into()), state: ButtonState::Pressed, text: None, repeat: false, window: window_entity });
+                    }
+                }
+                j.mem.retries += 1;
+                j.mem.notes.push("a janela perdeu o foco: as teclas seguradas foram pressionadas de novo".into());
+            }
+        }
+    }
     // The journey starts on the title screen, after the shader warm-up.
     if ui.loading.is_some() {
         return;
     }
-    let Ok((window_entity, mut window)) = windows.single_mut() else { return };
     let now = Instant::now();
-    let j = &mut *journey;
+    if j.window_at_start.is_none() {
+        j.window_at_start = Some((window.physical_width(), window.physical_height()));
+    }
 
     // Read the reticle on the frame the previous tap was processed, then lift the finger. A tap
     // fires when the finger lifts, so the next touch waits a frame for the screen to answer it
@@ -1910,7 +2106,7 @@ pub fn drive_journey(
 
     if let Some(at) = j.exit_at {
         if now >= at {
-            let failed = j.results.iter().any(|r| !r.1);
+            let failed = j.results.iter().any(|r| r.status != Status::Pass);
             exit.write(if failed { AppExit::from_code(1) } else { AppExit::Success });
             j.dir = None;
         }
@@ -1945,10 +2141,13 @@ pub fn drive_journey(
         cx.mem.replans = 0;
         cx.mem.blocked_for = 0.0;
         cx.mem.pushing = false;
+        cx.mem.approach_retries = 0;
+        cx.mem.retries = 0;
         cx.mem.from = Some(cx.sim.game.map);
         (j.steps[j.index].enter)(&mut cx);
         j.entered = true;
         j.started = Some(now);
+        j.env = EnvLog::default();
     } else {
         outcome = (j.steps[j.index].poll)(&mut cx);
         if outcome.is_none() {
@@ -2064,6 +2263,28 @@ pub fn drive_journey(
     }
 
     let Some(result) = outcome else { return };
+    // Second attempts the walking helpers made: written down, never hidden in a PASS.
+    if j.mem.replans > 1 {
+        j.mem.notes.push(format!("replanejou o caminho {} vezes", j.mem.replans));
+    }
+    if j.mem.approach_retries > 0 {
+        j.mem.notes.push(format!("esbarrou no alvo e se aproximou de novo {} vez(es)", j.mem.approach_retries));
+    }
+    if j.mem.blocked_for > 0.0 {
+        j.mem.notes.push(format!("{:.1} s com o caminho bloqueado", j.mem.blocked_for));
+    }
+    let retries = j.mem.retries + j.mem.replans + j.mem.approach_retries;
+    let name = j.steps[j.index].name.clone();
+    let env = j.env;
+    if env.unsized_frames > 0 {
+        j.mem.notes.push(format!("ambiente: a janela ficou sem tamanho por {} quadro(s)", env.unsized_frames));
+    }
+    if env.focus_lost > 0 {
+        j.mem.notes.push(format!("ambiente: a janela perdeu o foco {} vez(es)", env.focus_lost));
+    }
+    if env.os_mouse_events > 0 {
+        j.mem.notes.push(format!("ambiente: {} evento(s) do mouse real chegaram à janela", env.os_mouse_events));
+    }
     let notes = std::mem::take(&mut j.mem.notes);
     j.mem.want_mask = 0;
     j.mem.path.clear();
@@ -2074,17 +2295,29 @@ pub fn drive_journey(
     if !notes.is_empty() {
         detail.push_str(&format!(" [{}]", notes.join("; ")));
     }
-    let name = j.steps[j.index].name.clone();
-    info!("journey {name}: {} — {detail} ({})", if passed { "PASS" } else { "FAIL" }, clock(&sim.game));
+    let caused_by = if passed { None } else { failed_prerequisite(&j.results, &name) };
+    let status = match (passed, &caused_by) {
+        (true, _) => Status::Pass,
+        (false, None) => Status::Fail,
+        (false, Some(_)) => Status::Cascade,
+    };
+    let cause = caused_by.as_ref().map(|c| format!(" (cascata de {c})")).unwrap_or_default();
+    info!("journey {name}: {}{cause} — {detail} ({})", status.label(), clock(&sim.game));
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let shots = dir.join("shots");
-        let _ = std::fs::create_dir_all(&shots);
-        commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(shots.join(format!("{name}.png"))));
+        // A window without a size has nothing to show: skip the capture (and say so) instead
+        // of writing an empty image.
+        if window.physical_width() == 0 || window.physical_height() == 0 {
+            j.env.shot_skipped = true;
+        } else {
+            let shots = dir.join("shots");
+            let _ = std::fs::create_dir_all(&shots);
+            commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(shots.join(format!("{name}.png"))));
+        }
     }
     #[cfg(target_arch = "wasm32")]
     let _ = &mut commands;
-    j.results.push((name, passed, detail, elapsed, clock(&sim.game)));
+    j.results.push(StepResult { name, status, caused_by, detail, seconds: elapsed, clock: clock(&sim.game), retries, env: j.env });
     j.index += 1;
     j.entered = false;
 }
@@ -2094,21 +2327,89 @@ fn esc(s: &str) -> String {
 }
 
 fn write_report(journey: &Journey, dir: &std::path::Path) {
-    let passed = journey.results.iter().filter(|r| r.1).count();
+    let tally = |s: Status| journey.results.iter().filter(|r| r.status == s).count();
+    let (passed, failed, cascade) = (tally(Status::Pass), tally(Status::Fail), tally(Status::Cascade));
     let steps: Vec<String> = journey
         .results
         .iter()
-        .map(|(n, p, d, s, k)| format!("  {{\"step\":\"{}\",\"status\":\"{}\",\"seconds\":{:.2},\"game_clock\":\"{}\",\"detail\":\"{}\"}}", esc(n), if *p { "PASS" } else { "FAIL" }, s, esc(k), esc(d)))
+        .map(|r| {
+            let cause = r.caused_by.as_ref().map(|c| format!("\"caused_by\":\"{}\",", esc(c))).unwrap_or_default();
+            let e = r.env;
+            format!(
+                "  {{\"step\":\"{}\",\"status\":\"{}\",{cause}\"seconds\":{:.2},\"game_clock\":\"{}\",\"retries\":{},\"env\":{{\"unsized_frames\":{},\"focus_lost\":{},\"os_mouse_events\":{},\"screenshot_skipped\":{}}},\"detail\":\"{}\"}}",
+                esc(&r.name),
+                r.status.label(),
+                r.seconds,
+                esc(&r.clock),
+                r.retries,
+                e.unsized_frames,
+                e.focus_lost,
+                e.os_mouse_events,
+                e.shot_skipped,
+                esc(&r.detail)
+            )
+        })
         .collect();
+    let (rw, rh) = journey.requested;
+    let (sw, sh) = journey.window_at_start.unwrap_or((0, 0));
+    let roots: Vec<String> = journey.results.iter().filter(|r| r.status == Status::Fail).map(|r| format!("\"{}\"", esc(&r.name))).collect();
     let json = format!(
-        "{{\n\"passed\":{passed},\n\"total\":{},\n\"input\":\"taps (TouchInput) on button centres and on-screen tiles, animals and villagers; injected key presses (KeyboardInput) for walking, E, Esc, Space and typing; the OS mouse pointer is never moved and no gameplay state is written (teleports are listed per step)\",\n\"save_dir\":\"{}\",\n\"steps\":[\n{}\n]\n}}\n",
+        "{{\n\"passed\":{passed},\n\"failed\":{failed},\n\"cascade\":{cascade},\n\"root_failures\":[{}],\n\"retries\":{},\n\"window\":{{\"requested\":[{rw},{rh}],\"at_start\":[{sw},{sh}],\"matches\":{}}},\n\"total\":{},\n\"input\":\"taps (TouchInput) on button centres and on-screen tiles, animals and villagers; injected key presses (KeyboardInput) for walking, E, Esc, Space and typing; the OS mouse pointer is never moved and no gameplay state is written (teleports are listed per step)\",\n\"save_dir\":\"{}\",\n\"steps\":[\n{}\n]\n}}\n",
+        roots.join(","),
+        journey.results.iter().map(|r| r.retries).sum::<u32>(),
+        (rw, rh) == (sw, sh),
         journey.results.len(),
         esc(&dir.join("saves").display().to_string()),
         steps.join(",\n")
     );
-    info!("journey finished: {passed}/{} PASS", journey.results.len());
+    info!("journey finished: {passed}/{} PASS, {failed} FAIL, {cascade} CASCADE (window {sw}x{sh}, requested {rw}x{rh})", journey.results.len());
     #[cfg(not(target_arch = "wasm32"))]
     let _ = std::fs::write(dir.join("journey.json"), json);
     #[cfg(target_arch = "wasm32")]
     let _ = json;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn journey_needs_name_real_earlier_steps() {
+        let names: Vec<String> = steps().into_iter().map(|s| s.name).collect();
+        for (step, needs) in NEEDS {
+            let at = names.iter().position(|n| n == step).unwrap_or_else(|| panic!("NEEDS names a step that does not exist: {step}"));
+            for need in *needs {
+                let before = names.iter().position(|n| n == need).unwrap_or_else(|| panic!("{step} needs a step that does not exist: {need}"));
+                assert!(before < at, "{step} needs {need}, which runs after it");
+            }
+        }
+        // Every step but the first builds on something.
+        for name in names.iter().skip(1) {
+            assert!(NEEDS.iter().any(|(n, _)| n == name), "{name} has no entry in NEEDS");
+        }
+    }
+
+    #[test]
+    fn a_failure_after_a_failed_prerequisite_is_a_cascade_of_the_root() {
+        let r = |name: &str, status: Status, caused_by: Option<&str>| StepResult {
+            name: name.into(),
+            status,
+            caused_by: caused_by.map(Into::into),
+            detail: String::new(),
+            seconds: 0.0,
+            clock: String::new(),
+            retries: 0,
+            env: EnvLog::default(),
+        };
+        let results = vec![
+            r("13_walk_out_of_barn", Status::Pass, None),
+            r("14_walk_into_coop", Status::Fail, None),
+            r("15_collect_nest_egg", Status::Cascade, Some("14_walk_into_coop")),
+            r("16_walk_out_of_coop", Status::Cascade, Some("14_walk_into_coop")),
+            r("36_walk_into_farmhouse_to_cook", Status::Pass, None),
+        ];
+        assert_eq!(failed_prerequisite(&results, "17_fish_at_the_pond").as_deref(), Some("14_walk_into_coop"));
+        assert_eq!(failed_prerequisite(&results, "37_cook_and_eat_omelet").as_deref(), Some("14_walk_into_coop"));
+        assert_eq!(failed_prerequisite(&results, "14_walk_into_coop"), None);
+    }
 }

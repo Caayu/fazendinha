@@ -18,6 +18,7 @@ mod materials;
 mod meshes;
 mod persistence;
 mod pixelart;
+mod recorder;
 mod scene;
 mod showcase;
 mod sim;
@@ -76,6 +77,8 @@ struct LaunchArgs {
     warmup: bool,
     /// Writes the pixel-art review sheets into this folder and exits (`--sprite-sheet <dir>`).
     sprite_sheet: Option<PathBuf>,
+    /// Records the review videos' frames into this folder and exits (`--record <dir>`).
+    record_dir: Option<PathBuf>,
 }
 
 impl Default for LaunchArgs {
@@ -97,6 +100,7 @@ impl Default for LaunchArgs {
             soak_seconds: None,
             warmup: true,
             sprite_sheet: None,
+            record_dir: None,
         }
     }
 }
@@ -157,6 +161,10 @@ fn parse_launch_args() -> LaunchArgs {
                 }
                 ("--show-perf", _) => cfg.show_perf = true,
                 ("--no-warmup", _) => cfg.warmup = false,
+                ("--record", Some(v)) => {
+                    cfg.record_dir = Some(PathBuf::from(v));
+                    i += 1;
+                }
                 ("--dev", _) => cfg.dev = true,
                 ("--showcase", _) => cfg.showcase = true,
                 _ => {}
@@ -190,7 +198,7 @@ fn main() {
         }
         return;
     }
-    let automated = launch.capture_dir.is_some() || launch.benchmark_out.is_some() || launch.browser_bench;
+    let automated = launch.capture_dir.is_some() || launch.benchmark_out.is_some() || launch.browser_bench || launch.record_dir.is_some();
 
     let mut window = Window {
         title: "Fazendinha Vale Verde — Cozy HD-2D".to_string(),
@@ -234,7 +242,12 @@ fn main() {
     }
     let telemetry = FrameTelemetry { show_overlay: launch.show_perf, ..Default::default() };
 
-    App::new()
+    let mut app = App::new();
+    if launch.record_dir.is_some() {
+        // Every frame of a recording is exactly 1/30 s of game time.
+        app.insert_resource(recorder::time_step());
+    }
+    app
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(window),
@@ -255,7 +268,8 @@ fn main() {
         .insert_resource(store)
         .insert_resource(Autosave { enabled: !automated, ..Default::default() })
         .insert_resource(telemetry)
-        .insert_resource(Journey::new(launch.journey_dir.clone()))
+        .insert_resource(Journey::new(launch.journey_dir.clone(), (launch.width, launch.height)))
+        .insert_resource(recorder::Recorder::new(launch.record_dir.clone()))
         .insert_resource(Automation::new(launch.capture_dir.clone(), launch.benchmark_out.clone(), launch.browser_bench, launch.bench_seconds, (launch.width, launch.height), launch.soak_seconds))
         .init_resource::<Hover>()
         .init_resource::<MenuState>()
@@ -275,11 +289,11 @@ fn main() {
             Update,
             (
                 (drive_warmup, record_frame_time, ui_scale_system, ui_pointer_system, ui_scroll_system, menu_keys, apply_actions, import_picked_saves).chain(),
-                (update_hover, gameplay_input, step_simulation, autosave_system, save_on_close).chain(),
+                (recorder::drive_recorder, update_hover, gameplay_input, step_simulation, autosave_system, save_on_close).chain(),
                 manage_scene,
                 (sync_player, animate_player, update_fx_particles, sync_reticle, sync_npcs, sync_animals, sync_plots, sync_splat, sync_placed, sync_coop_eggs, sync_mine_props, sync_meadow, sync_critters, sync_fishing, sync_weather).chain(),
                 (update_camera, animate_scene_fx, update_lighting, ambience::update_ambience, update_audio).chain(),
-                (update_hud, update_fishing_widget, refresh_overlay, soak_probe, drive_automation, drive_journey).chain(),
+                (update_hud, update_fishing_widget, refresh_overlay, soak_probe, drive_automation, drive_journey, recorder::capture_recorder).chain(),
             )
                 .chain(),
         )

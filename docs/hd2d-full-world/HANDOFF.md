@@ -32,7 +32,7 @@ node serve-web.mjs 8090
 ```
 
 e abrir `http://localhost:8090/`. (`build-web.ps1` faz os dois primeiros passos, mas aborta no
-Windows PowerShell 5.1 porque o `cargo` escreve progresso no stderr — NEXT_TASKS #9.)
+Windows PowerShell 5.1 porque o `cargo` escreve progresso no stderr — NEXT_TASKS #10.)
 
 Verificações automáticas:
 

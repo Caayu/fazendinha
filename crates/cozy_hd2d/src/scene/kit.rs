@@ -98,7 +98,7 @@ pub fn seasonal_canopy(season: Season, blossom: bool, hue: f32) -> Option<([f32;
             if blossom || hue > 0.05 {
                 Some((c(0.46, 0.14, 0.08), c(0.86, 0.36, 0.12), c(1.0, 0.70, 0.26)))
             } else {
-                Some((c(0.40, 0.22, 0.06), c(0.80, 0.56, 0.14), c(0.98, 0.84, 0.36)))
+                Some((c(0.36, 0.16, 0.05), c(0.80, 0.46, 0.10), c(0.97, 0.72, 0.22)))
             }
         }
         Season::Inverno => Some((c(0.16, 0.26, 0.26), c(0.34, 0.46, 0.44), c(0.93, 0.96, 1.0))),
@@ -107,44 +107,83 @@ pub fn seasonal_canopy(season: Season, blossom: bool, hue: f32) -> Option<([f32;
 
 /// Stylised multi-lobe tree matching the farm's trees.
 pub fn push_tree(kit: &mut Kit, x: f32, z: f32, base_y: f32, season: Season, seed: f32) {
+    let blossom = (seed as i32).rem_euclid(9) == 0;
+    grow_tree(&mut kit.solid, &mut kit.canopy, &mut kit.gloss, x, z, base_y, season, seed, blossom);
+}
+
+/// Broadleaf tree shared by every outdoor map: a flared, rooted trunk with forked limbs and a
+/// "cumulus" crown of many small foliage puffs around a core. Puffs on the sun side and on top are
+/// lighter, those underneath and behind darker, which reads as volume and ambient occlusion from
+/// the game camera. Some trees carry fruit in summer and autumn.
+#[allow(clippy::too_many_arguments)]
+pub fn grow_tree(trunk: &mut MeshBuilder, crown: &mut MeshBuilder, fruit: &mut MeshBuilder, x: f32, z: f32, base_y: f32, season: Season, seed: f32, blossom: bool) {
     let jx = (hash2(x, z) - 0.5) * 0.24;
     let jz = (hash2(z, x) - 0.5) * 0.24;
     let x = x + jx;
     let z = z + jz;
     let scale = 0.88 + hash2(x * 2.1, z * 1.7) * 0.34;
-    let trunk_h = 1.65 * scale;
-    let bark_dark = c(0.32, 0.20, 0.13);
-    let bark_warm = c(0.48, 0.31, 0.20);
-    kit.solid.push_tapered_cylinder(Vec3::new(x, base_y - 0.08, z), trunk_h, 0.24 * scale, 0.14 * scale, 7, bark_dark, bark_warm);
-    kit.solid.push_beam(
-        Vec3::new(x, base_y + trunk_h * 0.72, z),
-        Vec3::new(x - 0.42 * scale, base_y + trunk_h * 1.12, z - 0.15 * scale),
-        0.12 * scale,
-        bark_warm,
-    );
-    kit.solid.push_beam(
-        Vec3::new(x, base_y + trunk_h * 0.76, z),
-        Vec3::new(x + 0.40 * scale, base_y + trunk_h * 1.15, z + 0.18 * scale),
-        0.11 * scale,
-        bark_warm,
-    );
+    let trunk_h = 1.6 * scale;
+    let bark_dark = c(0.30, 0.19, 0.13);
+    let bark_warm = c(0.50, 0.33, 0.21);
+    trunk.push_tapered_cylinder(Vec3::new(x, base_y - 0.08, z), trunk_h, 0.25 * scale, 0.13 * scale, 9, bark_dark, bark_warm);
+    // Root flare.
+    for i in 0..4 {
+        let a = i as f32 * 1.571 + hash2(x * 1.9, z) * 1.2;
+        trunk.push_beam(Vec3::new(x, base_y + 0.2 * scale, z), Vec3::new(x + a.cos() * 0.4 * scale, base_y - 0.03, z + a.sin() * 0.34 * scale), 0.085 * scale, bark_dark);
+    }
+    // Forked limbs reaching into the crown.
+    for (dx, dz, k) in [(-0.46f32, -0.16f32, 0.70f32), (0.44, 0.2, 0.76), (0.06, -0.42, 0.82)] {
+        trunk.push_beam(
+            Vec3::new(x, base_y + trunk_h * k, z),
+            Vec3::new(x + dx * scale, base_y + trunk_h * (k + 0.42), z + dz * scale),
+            0.10 * scale,
+            bark_warm,
+        );
+    }
     let hue = hash2(x * 5.3, z * 3.9) * 0.08;
-    let blossom = (seed as i32).rem_euclid(9) == 0;
     let (cb, cm, ct) = seasonal_canopy(season, blossom, hue).unwrap_or(if blossom {
         (c(0.68, 0.38, 0.54), c(0.95, 0.64, 0.76), c(1.00, 0.86, 0.90))
     } else {
-        (c(0.08, 0.30 + hue * 0.5, 0.20), c(0.16 + hue * 0.4, 0.54 + hue, 0.18), c(0.42 + hue, 0.78, 0.24))
+        (c(0.07, 0.27 + hue * 0.5, 0.18), c(0.16 + hue * 0.4, 0.52 + hue, 0.18), c(0.46 + hue, 0.80, 0.26))
     });
-    let crown_y = base_y + trunk_h + 0.52 * scale;
-    let lobes = [
-        (Vec3::new(0.0, 0.48, 0.0), Vec3::new(0.96, 0.78, 0.92)),
-        (Vec3::new(-0.56, 0.08, 0.18), Vec3::new(0.76, 0.62, 0.74)),
-        (Vec3::new(0.58, 0.12, 0.14), Vec3::new(0.74, 0.60, 0.72)),
-        (Vec3::new(-0.18, 0.15, -0.52), Vec3::new(0.78, 0.64, 0.72)),
-        (Vec3::new(0.22, 0.04, 0.52), Vec3::new(0.70, 0.56, 0.68)),
-    ];
-    for (li, (off, rad)) in lobes.iter().enumerate() {
-        kit.canopy.push_foliage_lobe(Vec3::new(x, crown_y, z) + *off * scale, *rad * scale, 6, 9, cb, cm, ct, x * 3.7 + z * 1.9 + li as f32 * 2.1);
+    let cy = base_y + trunk_h + 0.5 * scale;
+    let center = Vec3::new(x, cy, z);
+    // Core mass (darker, mostly hidden).
+    crown.push_foliage_lobe(center + Vec3::Y * 0.12 * scale, Vec3::new(0.92, 0.74, 0.86) * scale, 7, 12, shade(cb, 0.85), shade(cm, 0.85), cm, seed);
+    // Rim puffs: a lower ring and an upper ring, offset so the silhouette is bumpy.
+    // The sun stays south of the valley (towards the camera), drifting east to west.
+    let sun = Vec3::new(0.12, 0.0, 1.0).normalize();
+    let mut puff = |off: Vec3, r: f32, i: usize| {
+        let dir = Vec3::new(off.x, 0.0, off.z).normalize_or_zero();
+        let lit = (0.95 + 0.08 * dir.dot(sun) + 0.10 * (off.y / scale).clamp(-0.4, 0.8)).clamp(0.84, 1.04);
+        let rr = Vec3::new(r, r * 0.84, r) * scale;
+        crown.push_foliage_lobe(center + off, rr, 6, 10, shade(cb, lit * 0.95), shade(cm, lit), shade(ct, lit), seed * 1.3 + i as f32 * 2.7);
+    };
+    let n_low = 8;
+    for i in 0..n_low {
+        let a = i as f32 / n_low as f32 * TAU + hash2(seed, x) * 0.8;
+        let rad = (0.78 + hash2(a, seed) * 0.16) * scale;
+        let off = Vec3::new(a.cos() * rad, -0.08 * scale + hash2(seed, a) * 0.16 * scale, a.sin() * rad * 0.9);
+        puff(off, 0.44 + hash2(a * 3.1, seed) * 0.12, i);
+    }
+    let n_high = 5;
+    for i in 0..n_high {
+        let a = i as f32 / n_high as f32 * TAU + 0.6 + hash2(x, seed) * 0.6;
+        let rad = 0.46 * scale;
+        let off = Vec3::new(a.cos() * rad, 0.52 * scale + hash2(a, x) * 0.12 * scale, a.sin() * rad * 0.9);
+        puff(off, 0.42 + hash2(seed, a * 1.7) * 0.1, n_low + i);
+    }
+    puff(Vec3::new(0.05, 0.86, 0.0) * scale, 0.42, n_low + n_high);
+    // Fruit on some trees in summer and autumn: red apples or golden pears on the outer puffs.
+    let fruiting = !blossom && hash2(seed * 0.37, x) > 0.62 && matches!(season, Season::Verao | Season::Outono);
+    if fruiting {
+        let col = if hash2(z, seed) > 0.5 { c(0.86, 0.16, 0.14) } else { c(0.96, 0.74, 0.22) };
+        for i in 0..9 {
+            let a = i as f32 * 2.39 + seed;
+            let y = -0.1 + (i % 3) as f32 * 0.32;
+            let p = center + Vec3::new(a.cos() * 0.98 * scale, y * scale, a.sin() * 0.9 * scale + 0.08);
+            fruit.push_foliage_lobe(p, Vec3::splat(0.075), 3, 6, shade(col, 0.7), col, shade(col, 1.25), a);
+        }
     }
 }
 
@@ -265,10 +304,15 @@ pub fn push_meadow_tile(m: &mut MeshBuilder, game: &Game, map: MapId, field: &He
     }
 }
 
-/// Mossy boulder.
+/// Mossy boulder: a main rock, a smaller one leaning on it and a mossy cap (snow in winter).
 pub fn push_boulder(kit: &mut Kit, x: f32, z: f32, size: f32, season: Season) {
-    let top = if season == Season::Inverno { c(0.90, 0.93, 0.98) } else { c(0.35, 0.56, 0.30) };
-    kit.solid.push_foliage_lobe(Vec3::new(x, 0.22 * size, z), Vec3::new(0.46, 0.34, 0.40) * size, 5, 7, c(0.38, 0.40, 0.42), c(0.54, 0.56, 0.54), top, x * 2.3 + z);
+    let top = if season == Season::Inverno { c(0.90, 0.93, 0.98) } else { c(0.38, 0.58, 0.30) };
+    let (lo, mid) = (c(0.36, 0.37, 0.40), c(0.56, 0.57, 0.56));
+    let seed = x * 2.3 + z;
+    kit.solid.push_foliage_lobe(Vec3::new(x, 0.2 * size, z), Vec3::new(0.48, 0.34, 0.40) * size, 5, 8, lo, mid, top, seed);
+    let ox = (hash2(x, z) - 0.5) * 0.5;
+    kit.solid.push_foliage_lobe(Vec3::new(x + 0.42 * size + ox * 0.2, 0.1 * size, z + 0.18 * size), Vec3::new(0.24, 0.18, 0.22) * size, 4, 7, lo, mid, shade(mid, 1.1), seed + 3.0);
+    kit.solid.push_foliage_lobe(Vec3::new(x - 0.38 * size, 0.06 * size, z + 0.26 * size), Vec3::new(0.13, 0.09, 0.12) * size, 3, 6, lo, mid, mid, seed + 5.0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -779,11 +823,76 @@ pub fn push_outdoor_tiles(kit: &mut Kit, out: &mut super::SceneBuild, game: &Gam
             s += step;
         }
     }
+    push_shore(kit, field, game, map, season);
     // Grass tufts beyond the playable edges (in-bounds grass is dynamic).
     for ty in -4..h + 4 {
         for tx in -4..w + 4 {
             if tx < 0 || ty < 0 || tx >= w || ty >= h {
                 push_meadow_tile(&mut kit.meadow, game, map, field, tx, ty, 1, season);
+            }
+        }
+    }
+}
+
+/// Reeds, cattails and pebbles where grass meets water, so ponds and rivers lose their tile
+/// edges. `field` tells which tiles are water.
+pub fn push_shore(kit: &mut Kit, field: &HeightField, game: &Game, map: MapId, season: Season) {
+    let (w, h) = game.map_dims(map);
+    let reed_lo = match season {
+        Season::Outono => c(0.40, 0.34, 0.14),
+        Season::Inverno => c(0.46, 0.44, 0.36),
+        _ => c(0.18, 0.40, 0.16),
+    };
+    let reed_hi = match season {
+        Season::Outono => c(0.80, 0.62, 0.30),
+        Season::Inverno => c(0.86, 0.86, 0.80),
+        _ => c(0.52, 0.76, 0.30),
+    };
+    for ty in 0..h as i32 {
+        for tx in 0..w as i32 {
+            if field.water_at(tx, ty) || game.get_tile(map, tx, ty) != 0 {
+                continue;
+            }
+            for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                if !field.water_at(tx + dx, ty + dz) {
+                    continue;
+                }
+                let r = hash2(tx as f32 * 3.1 + dx as f32, ty as f32 * 1.7 + dz as f32);
+                // Point on the shared edge, a little inside the grass tile.
+                let along = 0.2 + r * 0.6;
+                let (ex, ez) = if dx != 0 { (tx as f32 + 0.5 + dx as f32 * 0.38, ty as f32 + along) } else { (tx as f32 + along, ty as f32 + 0.5 + dz as f32 * 0.38) };
+                if r < 0.55 {
+                    // A clump of reeds leaning out over the water, some with cattail heads.
+                    for k in 0..9 {
+                        let a = hash2(ex * 7.0 + k as f32, ez) * TAU;
+                        let base = Vec3::new(ex + a.cos() * 0.12, -0.02, ez + a.sin() * 0.12);
+                        let hgt = 0.5 + hash2(ez + k as f32, ex) * 0.45;
+                        let lean = Vec3::new(dx as f32 * 0.12 + a.cos() * 0.05, 0.0, dz as f32 * 0.12 + a.sin() * 0.05);
+                        let tip = base + Vec3::Y * hgt + lean;
+                        let side = Vec3::new(-(tip - base).z, 0.0, (tip - base).x).normalize_or_zero() * 0.045;
+                        let side = if side.length_squared() < 1e-6 { Vec3::X * 0.045 } else { side };
+                        let i = kit.meadow.positions.len() as u32;
+                        let n = [0.0, 0.9, 0.4];
+                        kit.meadow.positions.extend_from_slice(&[(base - side).to_array(), (base + side).to_array(), tip.to_array()]);
+                        kit.meadow.normals.extend_from_slice(&[n, n, n]);
+                        kit.meadow.uvs.extend_from_slice(&[[0.0, 1.0], [1.0, 1.0], [0.5, 0.0]]);
+                        kit.meadow.colors.extend_from_slice(&[reed_lo, reed_lo, reed_hi]);
+                        kit.meadow.indices.extend_from_slice(&[i, i + 1, i + 2]);
+                        if k % 3 == 0 && season != Season::Inverno {
+                            let head = base + (tip - base) * 0.82;
+                            kit.solid.push_beam(head, head + (tip - base) * 0.16, 0.075, c(0.40, 0.22, 0.12));
+                        }
+                    }
+                } else if r < 0.8 {
+                    // Rounded shore pebbles.
+                    for k in 0..3 {
+                        let a = hash2(ex + k as f32 * 1.3, ez) * TAU;
+                        let p = Vec3::new(ex + a.cos() * 0.16, 0.0, ez + a.sin() * 0.14);
+                        let s = 0.07 + hash2(ez, ex + k as f32) * 0.08;
+                        let g = 0.52 + hash2(p.x, p.z) * 0.16;
+                        kit.solid.push_foliage_lobe(p, Vec3::new(s * 1.3, s * 0.7, s), 3, 6, c(g * 0.7, g * 0.7, g * 0.72), c(g, g, g * 1.02), c(g * 1.1, g * 1.1, g * 1.08), p.x);
+                    }
+                }
             }
         }
     }

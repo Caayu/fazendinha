@@ -418,6 +418,51 @@ pub fn build_grounded_sprite_quad(width: f32, visual_height: f32) -> Mesh {
     mb.into_mesh()
 }
 
+/// Sprite lean and the screen-height compensation shared by every upright sprite.
+pub const SPRITE_LEAN_DEG: f32 = -6.0;
+pub const SPRITE_COMP_DEG: f32 = 34.0;
+
+/// A grounded sprite quad whose bottom `apron_visual` (in screen units) folds forward onto the
+/// ground: rows below the feet line lie flat in front of the character, so a tool striking the
+/// tile ahead (front view) lands on that tile instead of sinking under the terrain.
+/// The texture's upper `upright_visual / (upright_visual + apron_visual)` maps to the upright part.
+pub fn build_folded_sprite_quad(width: f32, upright_visual: f32, apron_visual: f32) -> Mesh {
+    let lean = SPRITE_LEAN_DEG.to_radians();
+    let world_h = upright_visual / SPRITE_COMP_DEG.to_radians().cos();
+    let top_y = world_h * lean.cos();
+    let top_z = world_h * lean.sin();
+    // Ground length that shows the apron at the same pixel size on screen (40° camera pitch).
+    let apron_len = apron_visual / 40.0_f32.to_radians().sin();
+    let v_split = upright_visual / (upright_visual + apron_visual);
+    let hw = width * 0.5;
+    let n = Vec3::new(0.0, 0.58, 0.81).normalize().to_array();
+    let mut mb = MeshBuilder::default();
+    let y_apron = 0.022;
+    mb.positions.extend_from_slice(&[
+        [-hw, 0.0, 0.0],
+        [hw, 0.0, 0.0],
+        [hw, top_y, top_z],
+        [-hw, top_y, top_z],
+        [-hw, y_apron, apron_len],
+        [hw, y_apron, apron_len],
+        [hw, y_apron, 0.0],
+        [-hw, y_apron, 0.0],
+    ]);
+    mb.normals.extend_from_slice(&[n; 8]);
+    mb.uvs.extend_from_slice(&[[0.0, v_split], [1.0, v_split], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, v_split], [0.0, v_split]]);
+    mb.colors.extend_from_slice(&[[1.0, 1.0, 1.0, 1.0]; 8]);
+    mb.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    mb.into_mesh()
+}
+
+/// World offset (from the sprite's ground anchor) of a point of an upright sprite drawn at
+/// `px` world units per pixel: `sx` pixels right of the centre, `above` pixels above the feet line.
+pub fn upright_sprite_offset(sx: f32, above: f32, px: f32) -> Vec3 {
+    let lean = SPRITE_LEAN_DEG.to_radians();
+    let h = above * px / SPRITE_COMP_DEG.to_radians().cos();
+    Vec3::new(sx * px, h * lean.cos(), h * lean.sin())
+}
+
 /// Builds a flat ground contact-shadow ellipse (`y = 0.015`) anchoring characters/animals/crops to the soil.
 pub fn build_contact_shadow_disc(rx: f32, rz: f32) -> Mesh {
     let segs = 16usize;

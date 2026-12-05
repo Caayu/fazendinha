@@ -9,6 +9,7 @@
 use bevy::{
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap},
     prelude::*,
+    render::view::ColorGrading,
 };
 
 use crate::{
@@ -16,7 +17,7 @@ use crate::{
     scene::{ActiveScene, LightingKind},
     sim::SimResource,
 };
-use fazendinha_wasm::types::Weather;
+use fazendinha_wasm::types::{Season, Weather};
 
 #[derive(Component)]
 pub struct SunLight;
@@ -239,6 +240,7 @@ pub fn update_lighting(
     mut std_mats: ResMut<Assets<StandardMaterial>>,
     mut terrain_mats: ResMut<Assets<TerrainMaterial>>,
     mut water_mats: ResMut<Assets<WaterMaterial>>,
+    mut grading_q: Query<&mut ColorGrading>,
 ) {
     let game = &sim.game;
     let kind = active.lighting.unwrap_or(LightingKind::Outdoor);
@@ -254,6 +256,12 @@ pub fn update_lighting(
         kf.sparkle *= 0.4;
     }
     let night = kf.window_glow;
+    let want = grade(kind, game.minutes, night, game.season, rain);
+    for mut g in &mut grading_q {
+        if *g != want {
+            *g = want.clone();
+        }
+    }
 
     let (sun_lux, sun_col, sun_shadows, amb_col, amb_bright, clear) = match kind {
         LightingKind::Outdoor => (kf.sun_illuminance, kf.sun_color, true, kf.ambient_color, kf.ambient_brightness, kf.clear_color),
@@ -335,4 +343,48 @@ pub fn update_lighting(
     if let Some(mut w) = water_mats.get_mut(&shared.water) {
         w.extension.params.sparkle_intensity = kf.sparkle;
     }
+}
+
+/// Gentle filmic grading on top of the lighting keyframes: warmer golden hours, a cool and
+/// slightly calmer night, each season's own temperature, and a muted, cooler rainy day. Values
+/// stay small on purpose (no sepia, no crushed blacks); colours remain readable at all times.
+fn grade(kind: LightingKind, minutes: f32, night: f32, season: Season, rain: bool) -> ColorGrading {
+    let mut g = ColorGrading::default();
+    let m = minutes.rem_euclid(1440.0);
+    // Golden hours peak around 06:30 and 18:00.
+    let golden = (1.0 - ((m - 390.0) / 70.0).abs()).max(0.0).max((1.0 - ((m - 1080.0) / 80.0).abs()).max(0.0));
+    let (mut temp, mut sat, mut contrast) = (0.0f32, 1.05f32, 1.03f32);
+    match kind {
+        LightingKind::Outdoor => {
+            // The night palette is already blue in the keyframes: only calm its saturation.
+            temp += golden * 0.045;
+            sat += golden * 0.04 - night * 0.05;
+            let (st, ss) = match season {
+                Season::Primavera => (0.0, 0.02),
+                Season::Verao => (0.008, 0.03),
+                Season::Outono => (0.015, 0.0),
+                Season::Inverno => (-0.015, -0.06),
+            };
+            temp += st;
+            sat += ss;
+            if rain {
+                temp -= 0.012;
+                sat -= 0.12;
+                contrast -= 0.03;
+            }
+        }
+        LightingKind::Interior => {
+            temp += 0.012 + night * 0.01;
+        }
+        LightingKind::Mine => {
+            sat += 0.03;
+            contrast += 0.02;
+        }
+    }
+    g.global.temperature = temp;
+    g.global.post_saturation = sat;
+    g.midtones.contrast = contrast;
+    // Lift the shadows a touch at night so the dark stays legible.
+    g.shadows.lift = night * 0.008;
+    g
 }

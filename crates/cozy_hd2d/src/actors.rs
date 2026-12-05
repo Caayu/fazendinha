@@ -14,17 +14,24 @@ use bevy::{
     prelude::*,
 };
 use fazendinha_wasm::{
-    hd2d_sprites::{render_animal_sprite, render_crop_atlas, render_farmer_cell, render_npc_sprite, render_obstacle_sprite, CROP_CELL_H, CROP_CELL_W, PLAYER_CELL_H, PLAYER_CELL_W},
     mine::{MINE_H, MINE_W},
     npcs::{NPCS, NPC_COUNT},
-    types::{AnimalKind, CropKind, FarmPlot, MapId, Weather, CROP_COUNT, ITEM_HOE},
+    types::{AnimalKind, CropKind, FarmPlot, MapId, Weather, CROP_COUNT},
     world::{Game, FARM_W, INDOOR_W},
 };
 
 use crate::{
+    animator::{FishLine, ImpactGate, PlayerAnim, FISH_LINE_SEGMENTS, PXN},
     coords::{animal_feet, sim_to_world},
     materials::{build_splat_bytes, make_pixel_art_image, GraphicsProfile, SharedMaterials, WindExtension, WindMaterial, WindParams, XrayExtension, XrayMaterial},
-    meshes::{build_contact_shadow_disc, build_grounded_sprite_quad, build_tile_selector_mesh, hash2, MeshBuilder},
+    meshes::{build_contact_shadow_disc, build_folded_sprite_quad, build_grounded_sprite_quad, build_tile_selector_mesh, hash2, MeshBuilder},
+    pixelart::{
+        self,
+        creatures::{self, Act, Species},
+        crops::{render_crop, render_obstacle, CROP_H, CROP_W, OBST_H, OBST_W},
+        looks::npc_look,
+        Clip, Extra, Look, CELL_H, CELL_W,
+    },
     scene::{
         ground::HeightField,
         kit::{self, c, Kit, WHITE},
@@ -50,8 +57,8 @@ pub fn shared_droplet_mesh() -> Handle<Mesh> {
 
 pub const PITCH_DEG: f32 = 40.0;
 pub const CAMERA_DIST: f32 = 40.0;
-/// World units per sprite pixel (the farmer's 40 px cell is 2.15 tiles tall).
-const PX: f32 = 2.15 / 40.0;
+
+
 
 #[derive(Component)]
 pub struct MainCamera {
@@ -60,9 +67,7 @@ pub struct MainCamera {
 }
 
 #[derive(Component)]
-pub struct PlayerSprite {
-    key: (u8, u8, u16, u8, u8),
-}
+pub struct PlayerSprite;
 
 #[derive(Component)]
 pub struct PlayerSilhouette;
@@ -115,18 +120,23 @@ pub struct RainDrop {
 #[derive(Component)]
 pub struct Ghosted(Handle<StandardMaterial>);
 
+/// Cache key of a rendered animal frame: species, behaviour, frame, facing right, wool, coat variant.
+type AnimalFrameKey = (Species, Act, u8, bool, bool, u8);
+
 #[derive(Resource)]
 pub struct SpriteAssets {
-    player_image: Handle<Image>,
+    pub(crate) player_image: Handle<Image>,
     crop_mats: Vec<[Handle<WindMaterial>; 4]>,
     obstacle_wind: [Option<Handle<WindMaterial>>; 8],
     obstacle_rigid: [Option<Handle<StandardMaterial>>; 8],
-    /// [kind][facing_right][bob][wool]
-    animal_mats: [[[[Handle<StandardMaterial>; 2]; 2]; 2]; 3],
-    npc_mats: HashMap<(usize, u8, u8), Handle<StandardMaterial>>,
+    /// Animal frames, rendered on first use.
+    animal_mats: HashMap<AnimalFrameKey, Handle<StandardMaterial>>,
+    /// Quads per species: chicken, cow, sheep.
+    animal_meshes: [Handle<Mesh>; 3],
+    npc_mats: HashMap<(usize, Clip, u8, u8), Handle<StandardMaterial>>,
+    npc_looks: Vec<Look>,
     crop_mesh: Handle<Mesh>,
     obstacle_mesh: Handle<Mesh>,
-    animal_mesh: Handle<Mesh>,
     npc_mesh: Handle<Mesh>,
     small_shadow: Handle<Mesh>,
     heart_mesh: Handle<Mesh>,
@@ -185,15 +195,19 @@ pub fn setup_actors(
         }),
         Msaa::Sample4,
         camera_transform(focus),
+        // Graded per time of day, season and weather by `lighting::update_lighting`.
+        bevy::render::view::ColorGrading::default(),
     ));
 
     // Player sprite with contact shadow and the silhouette drawn through occluders.
-    let player_image = images.add(make_pixel_art_image(PLAYER_CELL_W as u32, PLAYER_CELL_H as u32, render_farmer_cell(game.pdir, 0, ITEM_HOE, 1, None)));
+    let first = pixelart::render_humanoid(&Look::farmer(), Clip::Idle, 0, game.pdir & 3, Extra::default());
+    let player_image = images.add(make_pixel_art_image(CELL_W as u32, CELL_H as u32, first.bytes()));
     let player_mat = std_mats.add(sprite_material(player_image.clone()));
-    let quad = meshes.add(build_grounded_sprite_quad(2.15, 2.15));
-    let shadow = meshes.add(build_contact_shadow_disc(0.28, 0.17));
+    // Layered sprites: 64 px upright plus a 14 px apron folded onto the ground ahead.
+    let quad = meshes.add(layered_sprite_quad());
+    let shadow = meshes.add(build_contact_shadow_disc(0.30, 0.18));
     commands
-        .spawn((Name::new("Player"), PlayerSprite { key: (255, 0, 0, 0, 0) }, Mesh3d(quad.clone()), MeshMaterial3d(player_mat.clone()), NotShadowCaster, Transform::IDENTITY))
+        .spawn((Name::new("Player"), PlayerSprite, Mesh3d(quad.clone()), MeshMaterial3d(player_mat.clone()), NotShadowCaster, Transform::IDENTITY))
         .with_children(|p| {
             p.spawn((Mesh3d(shadow), MeshMaterial3d(shared.shadow_disc.clone()), NotShadowCaster, Transform::from_xyz(0.0, 0.005, -0.08)));
         });
@@ -222,17 +236,12 @@ pub fn setup_actors(
     commands.spawn((Name::new("Reticle"), Reticle { blocked: false }, Mesh3d(selector.clone()), MeshMaterial3d(shared.tile_selector.clone()), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden));
     commands.spawn((Name::new("ReticleBlocked"), Reticle { blocked: true }, Mesh3d(selector), MeshMaterial3d(shared.tile_blocked.clone()), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden));
 
-    // Crop atlas (12 crops x 4 stages) with wind sway.
-    let (atlas, atlas_w, _) = render_crop_atlas();
+    // Crops (12 kinds x 4 stages) and field obstacles, swaying in the wind where they are soft.
     let mut crop_mats = Vec::with_capacity(CROP_COUNT);
-    for col in 0..CROP_COUNT {
+    for kind in 0..CROP_COUNT {
         let stages = std::array::from_fn(|stage| {
-            let mut cell = vec![0u8; CROP_CELL_W * CROP_CELL_H * 4];
-            for row in 0..CROP_CELL_H {
-                let src = ((stage * CROP_CELL_H + row) * atlas_w as usize + col * CROP_CELL_W) * 4;
-                cell[row * CROP_CELL_W * 4..(row + 1) * CROP_CELL_W * 4].copy_from_slice(&atlas[src..src + CROP_CELL_W * 4]);
-            }
-            let img = images.add(make_pixel_art_image(CROP_CELL_W as u32, CROP_CELL_H as u32, cell));
+            let layer = render_crop(kind as u8, stage as u8);
+            let img = images.add(make_pixel_art_image(CROP_W as u32, CROP_H as u32, layer.bytes()));
             wind_mats.add(wind_sprite(img, if stage == 0 { 0.015 } else { 0.045 }))
         });
         crop_mats.push(stages);
@@ -240,25 +249,14 @@ pub fn setup_actors(
     let mut obstacle_wind: [Option<Handle<WindMaterial>>; 8] = Default::default();
     let mut obstacle_rigid: [Option<Handle<StandardMaterial>>; 8] = Default::default();
     for obs in 1..=7u8 {
-        let (rgba, w, h) = render_obstacle_sprite(obs);
-        let img = images.add(make_pixel_art_image(w, h, rgba));
+        let layer = render_obstacle(obs);
+        let img = images.add(make_pixel_art_image(OBST_W as u32, OBST_H as u32, layer.bytes()));
         if matches!(obs, 1 | 5 | 6) {
             obstacle_wind[obs as usize] = Some(wind_mats.add(wind_sprite(img, 0.05)));
         } else {
             obstacle_rigid[obs as usize] = Some(std_mats.add(sprite_material(img)));
         }
     }
-    let kinds = [AnimalKind::Chicken, AnimalKind::Cow, AnimalKind::Sheep];
-    let animal_mats = std::array::from_fn(|k| {
-        std::array::from_fn(|right| {
-            std::array::from_fn(|bob| {
-                std::array::from_fn(|wool| {
-                    let (rgba, w, h) = render_animal_sprite(kinds[k], right == 1, bob == 1, wool == 1);
-                    std_mats.add(sprite_material(images.add(make_pixel_art_image(w, h, rgba))))
-                })
-            })
-        })
-    });
     let heart_mat = std_mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.42, 0.56), emissive: LinearRgba::rgb(0.9, 0.2, 0.35), unlit: true, ..Default::default() });
     let mut heart = MeshBuilder::default();
     for (x, y, w, h) in [(-0.09f32, 0.07f32, 0.09f32, 0.07f32), (0.0, 0.07, 0.09, 0.07), (-0.07, 0.0, 0.14, 0.07), (-0.035, -0.06, 0.07, 0.06)] {
@@ -281,12 +279,15 @@ pub fn setup_actors(
         crop_mats,
         obstacle_wind,
         obstacle_rigid,
-        animal_mats,
-        npc_mats: HashMap::new(),
-        crop_mesh: meshes.add(build_grounded_sprite_quad(1.25, 1.46)),
-        obstacle_mesh: meshes.add(build_grounded_sprite_quad(1.15, 1.15)),
-        animal_mesh: meshes.add(build_grounded_sprite_quad(1.55, 1.32)),
-        npc_mesh: meshes.add(build_grounded_sprite_quad(28.0 * PX, 32.0 * PX)),
+        animal_mats: HashMap::new(),
+        animal_meshes: [Species::Chicken, Species::Cow, Species::Sheep].map(|sp| {
+            let (w, h) = sp.cell();
+            meshes.add(build_grounded_sprite_quad(w as f32 * PXN, h as f32 * PXN))
+        }),        npc_mats: HashMap::new(),
+        npc_looks: (0..NPC_COUNT).map(npc_look).collect(),
+        crop_mesh: meshes.add(build_grounded_sprite_quad(CROP_W as f32 * PXN, CROP_H as f32 * PXN)),
+        obstacle_mesh: meshes.add(build_grounded_sprite_quad(OBST_W as f32 * PXN, OBST_H as f32 * PXN)),
+        npc_mesh: meshes.add(layered_sprite_quad()),
         small_shadow: meshes.add(build_contact_shadow_disc(0.25, 0.15)),
         heart_mesh: meshes.add(heart.into_mesh()),
         heart_mat,
@@ -296,6 +297,12 @@ pub fn setup_actors(
         rain_mat,
     });
     commands.insert_resource(DynamicSync::default());
+}
+
+/// Quad for the layered humanoid sprites (`CELL_W` x `CELL_H`, feet on row 63).
+pub fn layered_sprite_quad() -> Mesh {
+    let upright = 64.0;
+    build_folded_sprite_quad(CELL_W as f32 * PXN, upright * PXN, (CELL_H as f32 - upright) * PXN)
 }
 
 fn sprite_material(img: Handle<Image>) -> StandardMaterial {
@@ -389,14 +396,6 @@ pub fn update_camera(
     *tf = camera_transform(rig.focus);
 }
 
-fn walk_frame(moving: bool, anim: f32) -> u8 {
-    if moving {
-        ((anim * 1.6) as u8 % 4).max(1)
-    } else {
-        0
-    }
-}
-
 /// Player sprite frame, position, silhouette (when hidden by an occluder) and mine lantern.
 #[allow(clippy::too_many_arguments)]
 pub fn sync_player(
@@ -404,10 +403,9 @@ pub fn sync_player(
     sprites: Res<SpriteAssets>,
     active: Res<ActiveScene>,
     shared: Res<SharedMaterials>,
-    mut images: ResMut<Assets<Image>>,
     mut std_mats: ResMut<Assets<StandardMaterial>>,
     cam_q: Query<&GlobalTransform, With<MainCamera>>,
-    mut player_q: Query<(&mut Transform, &mut PlayerSprite), (Without<PlayerSilhouette>, Without<PlayerLantern>)>,
+    mut player_q: Query<&mut Transform, (With<PlayerSprite>, Without<PlayerSilhouette>, Without<PlayerLantern>)>,
     mut sil_q: Query<(&mut Transform, &mut Visibility), (With<PlayerSilhouette>, Without<PlayerLantern>)>,
     mut lantern_q: Query<(&mut Transform, &mut PointLight), With<PlayerLantern>>,
     mut ghost_q: Query<(Entity, &OccluderGroup, Option<&mut MeshMaterial3d<StandardMaterial>>, Option<&Ghosted>, &mut Visibility), Without<PlayerSilhouette>>,
@@ -416,19 +414,9 @@ pub fn sync_player(
     let game = &sim.game;
     let feet = sim_to_world(game.px, game.py + 4.0);
     let pos = feet + Vec3::new(0.0, 0.01, 0.0);
-    let Ok((mut tf, mut sprite)) = player_q.single_mut() else { return };
+    let Ok(mut tf) = player_q.single_mut() else { return };
     tf.translation = pos;
-    let held = game.inv[game.selected_slot].item;
-    let tier = if (1..=5).contains(&held) { game.tool_levels[(held - 1) as usize] } else { 1 };
-    let swing = if game.swing_timer > 0.0 { 1 + ((1.0 - game.swing_timer / 0.24).clamp(0.0, 1.0) * 5.0).round() as u8 } else { 0 };
-    let key = (game.pdir, walk_frame(game.input_mask != 0, game.walk_anim), held, tier, swing);
-    if key != sprite.key {
-        sprite.key = key;
-        let progress = if swing > 0 { Some(((swing - 1) as f32 / 5.0).clamp(0.0, 1.0)) } else { None };
-        if let Some(mut img) = images.get_mut(&sprites.player_image) {
-            img.data = Some(render_farmer_cell(game.pdir, key.1, held, tier, progress));
-        }
-    }
+    let _ = &sprites;
 
     // Occlusion: sample the sprite's body against every occluder along the view ray.
     let mut hidden = false;
@@ -524,13 +512,14 @@ pub fn sync_reticle(time: Res<Time>, hover: Res<Hover>, ui: Res<UiState>, sim: R
     }
 }
 
-fn npc_material(sprites: &mut SpriteAssets, images: &mut Assets<Image>, std_mats: &mut Assets<StandardMaterial>, id: usize, dir: u8, frame: u8) -> Handle<StandardMaterial> {
+fn npc_material(sprites: &mut SpriteAssets, images: &mut Assets<Image>, std_mats: &mut Assets<StandardMaterial>, id: usize, clip: Clip, frame: u8, dir: u8) -> Handle<StandardMaterial> {
+    let look = sprites.npc_looks[id];
     sprites
         .npc_mats
-        .entry((id, dir, frame))
+        .entry((id, clip, frame, dir))
         .or_insert_with(|| {
-            let (rgba, w, h) = render_npc_sprite(id, dir, frame);
-            std_mats.add(sprite_material(images.add(make_pixel_art_image(w, h, rgba))))
+            let layer = pixelart::render_humanoid(&look, clip, frame, dir & 3, Extra::default());
+            std_mats.add(sprite_material(images.add(make_pixel_art_image(CELL_W as u32, CELL_H as u32, layer.bytes()))))
         })
         .clone()
 }
@@ -551,7 +540,7 @@ pub fn sync_npcs(
     let game = &sim.game;
     if npc_q.is_empty() {
         for id in 0..NPC_COUNT {
-            let mat = npc_material(&mut sprites, &mut images, &mut std_mats, id, 0, 0);
+            let mat = npc_material(&mut sprites, &mut images, &mut std_mats, id, Clip::Idle, 0, 0);
             commands
                 .spawn((Name::new(format!("Npc_{}", NPCS[id].name)), NpcSprite { id }, Mesh3d(sprites.npc_mesh.clone()), MeshMaterial3d(mat), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden))
                 .with_children(|p| {
@@ -569,8 +558,9 @@ pub fn sync_npcs(
         }
         *vis = Visibility::Visible;
         tf.translation = sim_to_world(n.x, n.y + 4.0) + Vec3::Y * 0.01;
-        let frame = (n.walk_anim as u8) & 3;
-        let want = npc_material(&mut sprites, &mut images, &mut std_mats, npc.id, n.dir, frame);
+        // Villagers breathe while they stand and stride with the shared walk cycle.
+        let (clip, frame) = if n.walk_anim > 0.0 { (Clip::Walk, Clip::Walk.frame_at_phase(n.walk_anim / 3.6)) } else { (Clip::Idle, Clip::Idle.frame_at(time.elapsed_secs() + npc.id as f32 * 0.37)) };
+        let want = npc_material(&mut sprites, &mut images, &mut std_mats, npc.id, clip, frame, n.dir);
         if mat.0 != want {
             mat.0 = want;
         }
@@ -592,30 +582,46 @@ pub fn sync_npcs(
 pub fn sync_animals(
     mut commands: Commands,
     sim: Res<SimResource>,
-    sprites: Res<SpriteAssets>,
+    mut sprites: ResMut<SpriteAssets>,
     shared: Res<SharedMaterials>,
     mut dyn_sync: ResMut<DynamicSync>,
     time: Res<Time>,
+    mut images: ResMut<Assets<Image>>,
+    mut std_mats: ResMut<Assets<StandardMaterial>>,
     existing: Query<Entity, Or<(With<AnimalSprite>, With<AnimalEmote>)>>,
     mut animal_q: Query<(&AnimalSprite, &mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<AnimalEmote>>,
     mut emote_q: Query<(&AnimalEmote, &mut Transform, &mut Visibility), Without<AnimalSprite>>,
 ) {
     let game = &sim.game;
+    let species_of = |k: AnimalKind| match k {
+        AnimalKind::Chicken => Species::Chicken,
+        AnimalKind::Cow => Species::Cow,
+        AnimalKind::Sheep => Species::Sheep,
+    };
     if dyn_sync.animal_count != game.animals.len() || existing.is_empty() && !game.animals.is_empty() {
         for e in &existing {
             commands.entity(e).despawn();
         }
-        for index in 0..game.animals.len() {
+        for (index, animal) in game.animals.iter().enumerate() {
+            let sp = species_of(animal.kind);
+            let mesh = sprites.animal_meshes[sp as usize].clone();
+            let mat = animal_material(&mut sprites, &mut images, &mut std_mats, (sp, Act::Idle, 0, false, true, 0));
+            let (rx, rz) = match sp {
+                Species::Chicken => (0.2, 0.12),
+                _ => (0.55, 0.24),
+            };
+            let shadow = sprites.small_shadow.clone();
             commands
-                .spawn((Name::new(format!("Animal_{index}")), AnimalSprite { index }, Mesh3d(sprites.animal_mesh.clone()), MeshMaterial3d(sprites.animal_mats[0][0][0][1].clone()), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden))
+                .spawn((Name::new(format!("Animal_{index}")), AnimalSprite { index }, Mesh3d(mesh), MeshMaterial3d(mat), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden))
                 .with_children(|p| {
-                    p.spawn((Mesh3d(sprites.small_shadow.clone()), MeshMaterial3d(shared.shadow_disc.clone()), NotShadowCaster, Transform::from_xyz(0.0, 0.005, -0.05)));
+                    p.spawn((Mesh3d(shadow), MeshMaterial3d(shared.shadow_disc.clone()), NotShadowCaster, Transform::from_xyz(0.0, 0.005, -0.04).with_scale(Vec3::new(rx / 0.25, 1.0, rz / 0.15))));
                 });
             commands.spawn((AnimalEmote { index }, Mesh3d(sprites.heart_mesh.clone()), MeshMaterial3d(sprites.heart_mat.clone()), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden));
         }
         dyn_sync.animal_count = game.animals.len();
         return;
     }
+    let t = time.elapsed_secs();
     for (a, mut tf, mut mat, mut vis) in &mut animal_q {
         let Some(animal) = game.animals.get(a.index) else { continue };
         if animal.map != game.map {
@@ -624,29 +630,55 @@ pub fn sync_animals(
         }
         *vis = Visibility::Visible;
         tf.translation = animal_feet(animal.x, animal.y) + Vec3::new(0.0, 0.01, 0.0);
-        let k = match animal.kind {
-            AnimalKind::Chicken => 0,
-            AnimalKind::Cow => 1,
-            AnimalKind::Sheep => 2,
-        };
-        let right = usize::from(animal.dir == 3 || animal.vx > 0.05);
+        let sp = species_of(animal.kind);
+        let right = animal.dir == 3 || animal.vx > 0.05;
         let moving = animal.vx.abs() + animal.vy.abs() > 0.05;
-        let bob = usize::from(moving && (animal.anim_phase * 2.0) as u32 % 2 == 1);
-        let wool = usize::from(animal.wool_days == 0);
-        let want = &sprites.animal_mats[k][right][bob][wool];
-        if mat.0 != *want {
-            mat.0 = want.clone();
+        let seed = a.index as f32 * 1.73;
+        // Behaviour: walk while moving, a happy hop after care, otherwise graze/peck or rest.
+        let (act, frame) = if animal.emote_timer > 0.0 {
+            (Act::React, ((t * 4.0) as u32 % 2) as u8)
+        } else if moving {
+            (Act::Walk, ((animal.anim_phase * 1.25) as u32 % 4) as u8)
+        } else {
+            let slot = ((t + seed) / 3.2).floor() as u32;
+            let graze = (slot.wrapping_mul(2_654_435_761) ^ (a.index as u32 * 97)) % 5 < 2;
+            if graze {
+                let speed = if sp == Species::Chicken { 6.0 } else { 2.4 };
+                let k = ((t + seed) * speed) as u32;
+                (Act::Graze, if (t + seed).rem_euclid(3.2) < 0.3 { 0 } else { (1 + k % 3) as u8 })
+            } else {
+                (Act::Idle, (((t + seed) * 1.6) as u32 % 4) as u8)
+            }
+        };
+        let wool = sp != Species::Sheep || animal.wool_days == 0;
+        let variant = if sp == Species::Cow { (a.index % 3) as u8 } else { 0 };
+        let want = animal_material(&mut sprites, &mut images, &mut std_mats, (sp, act, frame, right, wool, variant));
+        if mat.0 != want {
+            mat.0 = want;
         }
     }
-    let t = time.elapsed_secs();
     for (e, mut tf, mut vis) in &mut emote_q {
         let Some(animal) = game.animals.get(e.index) else { continue };
         let show = animal.map == game.map && animal.emote_timer > 0.0;
         *vis = if show { Visibility::Visible } else { Visibility::Hidden };
         if show {
-            tf.translation = animal_feet(animal.x, animal.y) + Vec3::new(0.0, 1.45 + (t * 5.0).sin() * 0.04, -0.1);
+            let h = if animal.kind == AnimalKind::Chicken { 1.05 } else { 1.65 };
+            tf.translation = animal_feet(animal.x, animal.y) + Vec3::new(0.0, h + (t * 5.0).sin() * 0.04, -0.1);
         }
     }
+}
+
+fn animal_material(sprites: &mut SpriteAssets, images: &mut Assets<Image>, std_mats: &mut Assets<StandardMaterial>, key: (Species, Act, u8, bool, bool, u8)) -> Handle<StandardMaterial> {
+    sprites
+        .animal_mats
+        .entry(key)
+        .or_insert_with(|| {
+            let (sp, act, frame, right, wool, variant) = key;
+            let layer = creatures::render(sp, act, frame, right, wool, variant);
+            let (w, h) = sp.cell();
+            std_mats.add(sprite_material(images.add(make_pixel_art_image(w as u32, h as u32, layer.bytes()))))
+        })
+        .clone()
 }
 
 fn crop_stage(plot: &FarmPlot) -> usize {
@@ -665,8 +697,12 @@ fn crop_stage(plot: &FarmPlot) -> usize {
 }
 
 /// Crops and field obstacles on the farm, rebuilt per changed plot.
-pub fn sync_plots(mut commands: Commands, sim: Res<SimResource>, sprites: Res<SpriteAssets>, active: Res<ActiveScene>, mut ds: ResMut<DynamicSync>) {
+pub fn sync_plots(mut commands: Commands, sim: Res<SimResource>, sprites: Res<SpriteAssets>, active: Res<ActiveScene>, mut ds: ResMut<DynamicSync>, gate: Res<ImpactGate>, time: Res<Time>) {
     let game = &sim.game;
+    // Crops and obstacles change on the tool's impact frame, not on the click.
+    if !active.just_changed && gate.closed(time.elapsed_secs()) {
+        return;
+    }
     if active.just_changed {
         // Scene entities (including plot sprites) were despawned with the old scene.
         ds.plots.clear();
@@ -719,8 +755,11 @@ fn fnv(h: &mut u64, v: u64) {
 }
 
 /// Keeps the active map's terrain splat in step with tilled/watered soil and stone paths.
-pub fn sync_splat(sim: Res<SimResource>, active: Res<ActiveScene>, mut ds: ResMut<DynamicSync>, mut images: ResMut<Assets<Image>>) {
+pub fn sync_splat(sim: Res<SimResource>, active: Res<ActiveScene>, mut ds: ResMut<DynamicSync>, mut images: ResMut<Assets<Image>>, gate: Res<ImpactGate>, time: Res<Time>) {
     let game = &sim.game;
+    if !active.just_changed && gate.closed(time.elapsed_secs()) {
+        return;
+    }
     let Some(key) = active.key else { return };
     if key.map() != game.map {
         return;
@@ -1092,7 +1131,19 @@ pub fn sync_critters(mut commands: Commands, sim: Res<SimResource>, sprites: Res
 }
 
 /// Fishing bobber and the "!" bite alert.
-pub fn sync_fishing(mut commands: Commands, sim: Res<SimResource>, sprites: Res<SpriteAssets>, shared: Res<SharedMaterials>, time: Res<Time>, mut meshes: ResMut<Assets<Mesh>>, mut bob_q: Query<(&mut Transform, &mut Visibility), (With<Bobber>, Without<BiteAlert>)>, mut alert_q: Query<(&mut Transform, &mut Visibility), (With<BiteAlert>, Without<Bobber>)>) {
+#[allow(clippy::too_many_arguments)]
+pub fn sync_fishing(
+    mut commands: Commands,
+    sim: Res<SimResource>,
+    sprites: Res<SpriteAssets>,
+    shared: Res<SharedMaterials>,
+    time: Res<Time>,
+    anim: Res<PlayerAnim>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut bob_q: Query<(&mut Transform, &mut Visibility), (With<Bobber>, Without<BiteAlert>, Without<FishLine>)>,
+    mut alert_q: Query<(&mut Transform, &mut Visibility), (With<BiteAlert>, Without<Bobber>, Without<FishLine>)>,
+    mut line_q: Query<(&FishLine, &mut Transform, &mut Visibility), (Without<Bobber>, Without<BiteAlert>)>,
+) {
     if bob_q.is_empty() {
         let mut b = MeshBuilder::default();
         b.push_foliage_lobe(Vec3::new(0.0, 0.06, 0.0), Vec3::new(0.09, 0.09, 0.09), 4, 8, c(0.9, 0.2, 0.2), c(0.95, 0.3, 0.25), WHITE, 1.0);
@@ -1114,6 +1165,34 @@ pub fn sync_fishing(mut commands: Commands, sim: Res<SimResource>, sprites: Res<
     if let Ok((mut tf, mut vis)) = alert_q.single_mut() {
         *vis = if f.mode == 2 { Visibility::Visible } else { Visibility::Hidden };
         tf.translation = pos + Vec3::Y * (0.5 + (t * 8.0).sin().abs() * 0.1);
+    }
+    // The line: from the rod tip to the bobber, sagging when slack and taut while reeling.
+    let ends = match (active, anim.rod_tip) {
+        (true, Some(tip)) => Some((tip, pos + Vec3::Y * 0.07)),
+        _ => None,
+    };
+    let sag = match f.mode {
+        1 => 0.35,
+        2 => 0.12,
+        _ => 0.05,
+    };
+    for (seg, mut tf, mut vis) in &mut line_q {
+        let Some((a, b)) = ends else {
+            *vis = Visibility::Hidden;
+            continue;
+        };
+        let point = |k: f32| a.lerp(b, k) - Vec3::Y * (sag * 4.0 * k * (1.0 - k));
+        let k0 = seg.0 as f32 / FISH_LINE_SEGMENTS as f32;
+        let k1 = (seg.0 + 1) as f32 / FISH_LINE_SEGMENTS as f32;
+        let (p0, p1) = (point(k0), point(k1));
+        let d = p1 - p0;
+        let len = d.length();
+        if len < 1e-4 {
+            *vis = Visibility::Hidden;
+            continue;
+        }
+        *vis = Visibility::Visible;
+        *tf = Transform::from_translation((p0 + p1) * 0.5).looking_to(d / len, Vec3::Y).with_scale(Vec3::new(1.0, 1.0, len));
     }
 }
 

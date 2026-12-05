@@ -162,10 +162,14 @@ pub struct Step {
     pub hud: bool,
     /// Walk left/right while recording (benchmark).
     pub walk: bool,
+    /// Frozen player action for close-up captures: (held item, animation progress 0..1).
+    pub action: Option<(u16, f32)>,
+    /// Staged fishing line: bobber on this tile (mode 1, waiting for a bite).
+    pub bobber: Option<(f32, f32)>,
 }
 
 pub(crate) fn step(name: &'static str, map: MapId, tile: (f32, f32), minutes: f32) -> Step {
-    Step { name, map, tile, dir: 0, minutes, season: Season::Primavera, weather: Weather::Sunny, mine_floor: 0, overlay: Overlay::None, zoom: 13.5, hud: true, walk: false }
+    Step { name, map, tile, dir: 0, minutes, season: Season::Primavera, weather: Weather::Sunny, mine_floor: 0, overlay: Overlay::None, zoom: 13.5, hud: true, walk: false, action: None, bobber: None }
 }
 
 impl Step {
@@ -200,6 +204,14 @@ impl Step {
     }
     fn walk(mut self) -> Self {
         self.walk = true;
+        self
+    }
+    fn act(mut self, item: u16, progress: f32) -> Self {
+        self.action = Some((item, progress));
+        self
+    }
+    fn bobber(mut self, tx: f32, ty: f32) -> Self {
+        self.bobber = Some((tx, ty));
         self
     }
 }
@@ -258,6 +270,18 @@ pub fn capture_steps() -> Vec<Step> {
         step("48_ui_pause", Farm, (12.5, 12.4), 600.0).overlay(Overlay::Pause),
         step("49_ui_fishing", Farm, (9.2, 24.8), 600.0).overlay(Overlay::Fishing).dir(2),
         step("50_zoomed_out_farm", Farm, (20.0, 14.0), 720.0).zoom(19.0).no_hud(),
+        // Close-ups for the art pass: the farmer, tools mid-swing, fishing, animals, villagers.
+        step("51_closeup_farmer_front", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud(),
+        step("52_closeup_farmer_side", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3),
+        step("53_tool_hoe_strike", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3).act(ITEM_HOE, 0.48),
+        step("54_tool_axe_windup", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(0).act(ITEM_AXE, 0.28),
+        step("55_tool_pickaxe_impact", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(2).act(ITEM_PICKAXE, 0.48),
+        step("56_tool_watering", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(0).act(ITEM_WATERING_CAN, 0.6),
+        step("57_tool_scythe_sweep", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3).act(ITEM_SCYTHE, 0.41),
+        step("58_fishing_pond", Farm, (10.4, 25.2), 630.0).zoom(7.5).no_hud().dir(2).act(ITEM_FISHING_ROD, 1.0).bobber(7.2, 25.6),
+        step("59_animals_closeup", Farm, (32.0, 10.6), 640.0).zoom(8.0).no_hud(),
+        step("60_town_villagers_closeup", Town, (21.0, 16.0), 700.0).zoom(8.5).no_hud(),
+        step("61_harvest_pose", Farm, (12.5, 10.3), 600.0).zoom(7.0).no_hud().dir(1).act(0, 0.56),
     ]
 }
 
@@ -379,9 +403,12 @@ pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu
     }
     g.pdir = s.dir;
     g.minutes = s.minutes;
+    // Animals stand where this step's weather and hour put them (out at pasture by day).
+    g.sync_animal_locations();
     g.toast_timer = 0.0;
     cam.viewport_height = s.zoom;
     sim.clock_frozen = true;
+    sim.pose_override = None;
     match s.overlay {
         Overlay::None => {}
         Overlay::Title => {
@@ -497,6 +524,7 @@ pub fn drive_automation(
                 if s.walk {
                     walk(&mut sim, elapsed);
                 }
+                hold_action(s, &mut sim);
             }
             if elapsed < settle || auto.phase_frames < 20 {
                 return;
@@ -614,6 +642,28 @@ pub fn soak_probe(
         terrain.len() + water.len() + wind.len() + xray.len()
     );
     auto.probes.push(line);
+}
+
+/// Keeps a close-up's frozen action on screen: the tool in hand, the swing at its progress and
+/// the staged fishing line (the clock is frozen, but the swing timer still runs down each frame).
+fn hold_action(s: &Step, sim: &mut SimResource) {
+    let g = &mut sim.game;
+    if let Some((item, progress)) = s.action {
+        if let Some(slot) = (0..HOTBAR_SIZE).find(|&i| g.inv[i].item == item) {
+            g.selected_slot = slot;
+        }
+        if item != 0 && item != ITEM_FISHING_ROD {
+            g.swing_timer = 0.24 * (1.0 - progress).clamp(0.0, 1.0) + 0.016;
+        }
+    }
+    sim.pose_override = s.action;
+    if let Some((bx, by)) = s.bobber {
+        let f = &mut sim.game.fishing;
+        f.mode = 1;
+        f.bobber_x = bx * TILE as f32;
+        f.bobber_y = by * TILE as f32;
+        f.timer = 30.0;
+    }
 }
 
 fn walk(sim: &mut SimResource, t: f32) {

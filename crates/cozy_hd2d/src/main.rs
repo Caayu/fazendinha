@@ -8,6 +8,8 @@
 //! `--dev` (or `?dev=1`); the curated demo farm needs `--showcase` (or `?showcase=1`).
 
 mod actors;
+mod ambience;
+mod animator;
 mod audio;
 mod coords;
 mod journey;
@@ -15,6 +17,7 @@ mod lighting;
 mod materials;
 mod meshes;
 mod persistence;
+mod pixelart;
 mod scene;
 mod showcase;
 mod sim;
@@ -33,6 +36,7 @@ use crate::{
         setup_actors, sync_animals, sync_coop_eggs, sync_critters, sync_fishing, sync_meadow, sync_mine_props, sync_npcs, sync_placed, sync_player, sync_plots, sync_reticle, sync_splat, sync_weather,
         update_camera, DynamicSync,
     },
+    animator::{animate_player, setup_animator, update_fx_particles, ImpactGate, PlayerAnim},
     audio::{update_audio, AudioState},
     journey::{drive_journey, Journey},
     lighting::{spawn_lighting, update_lighting, LightingState},
@@ -70,6 +74,8 @@ struct LaunchArgs {
     soak_seconds: Option<f32>,
     /// Shader warm-up behind a loading panel at start-up (`--no-warmup` / `?warmup=0` skip it).
     warmup: bool,
+    /// Writes the pixel-art review sheets into this folder and exits (`--sprite-sheet <dir>`).
+    sprite_sheet: Option<PathBuf>,
 }
 
 impl Default for LaunchArgs {
@@ -90,6 +96,7 @@ impl Default for LaunchArgs {
             bench_seconds: 8.0,
             soak_seconds: None,
             warmup: true,
+            sprite_sheet: None,
         }
     }
 }
@@ -144,6 +151,10 @@ fn parse_launch_args() -> LaunchArgs {
                     cfg.bench_seconds = v.parse().unwrap_or(cfg.bench_seconds);
                     i += 1;
                 }
+                ("--sprite-sheet", Some(v)) => {
+                    cfg.sprite_sheet = Some(PathBuf::from(v));
+                    i += 1;
+                }
                 ("--show-perf", _) => cfg.show_perf = true,
                 ("--no-warmup", _) => cfg.warmup = false,
                 ("--dev", _) => cfg.dev = true,
@@ -172,6 +183,13 @@ fn parse_launch_args() -> LaunchArgs {
 
 fn main() {
     let launch = parse_launch_args();
+    if let Some(dir) = &launch.sprite_sheet {
+        match pixelart::export_sheets(dir) {
+            Ok(files) => println!("sprite sheets: {} files in {}", files.len(), dir.display()),
+            Err(e) => eprintln!("sprite sheets failed: {e}"),
+        }
+        return;
+    }
     let automated = launch.capture_dir.is_some() || launch.benchmark_out.is_some() || launch.browser_bench;
 
     let mut window = Window {
@@ -217,10 +235,21 @@ fn main() {
     let telemetry = FrameTelemetry { show_overlay: launch.show_perf, ..Default::default() };
 
     App::new()
-        .add_plugins((DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..Default::default() }), CozyMaterialsPlugin, WarmUpPlugin))
+        .add_plugins((
+            DefaultPlugins.set(WindowPlugin {
+                primary_window: Some(window),
+                // The journey drives the game with synthetic touches; Bevy UI prefers the OS
+                // cursor's position over a touch, so a real mouse resting over the window would
+                // steal every tap. Let mouse events fall through the window while it runs.
+                primary_cursor_options: Some(bevy::window::CursorOptions { hit_test: launch.journey_dir.is_none(), ..Default::default() }),
+                ..Default::default()
+            }),
+            CozyMaterialsPlugin,
+            WarmUpPlugin,
+        ))
         .insert_resource(WarmUp::new(launch.warmup))
         .insert_resource(launch.profile)
-        .insert_resource(SimResource { game, epoch: 0, clock_frozen: false, scripted_mask: 0 })
+        .insert_resource(SimResource { game, epoch: 0, clock_frozen: false, scripted_mask: 0, pose_override: None })
         .insert_resource(ui_state)
         .insert_resource(DevMode(launch.dev))
         .insert_resource(store)
@@ -237,15 +266,18 @@ fn main() {
         .init_resource::<DynamicSync>()
         .init_resource::<LightingState>()
         .init_resource::<AudioState>()
-        .add_systems(Startup, (setup_materials, setup_actors, setup_ui).chain())
+        .init_resource::<PlayerAnim>()
+        .init_resource::<ImpactGate>()
+        .init_resource::<ambience::AmbienceState>()
+        .add_systems(Startup, (setup_materials, setup_actors, setup_animator, ambience::setup_ambience, setup_ui).chain())
         .add_systems(
             Update,
             (
                 (drive_warmup, record_frame_time, ui_scale_system, ui_pointer_system, ui_scroll_system, menu_keys, apply_actions, import_picked_saves).chain(),
                 (update_hover, gameplay_input, step_simulation, autosave_system, save_on_close).chain(),
                 manage_scene,
-                (sync_player, sync_reticle, sync_npcs, sync_animals, sync_plots, sync_splat, sync_placed, sync_coop_eggs, sync_mine_props, sync_meadow, sync_critters, sync_fishing, sync_weather).chain(),
-                (update_camera, animate_scene_fx, update_lighting, update_audio).chain(),
+                (sync_player, animate_player, update_fx_particles, sync_reticle, sync_npcs, sync_animals, sync_plots, sync_splat, sync_placed, sync_coop_eggs, sync_mine_props, sync_meadow, sync_critters, sync_fishing, sync_weather).chain(),
+                (update_camera, animate_scene_fx, update_lighting, ambience::update_ambience, update_audio).chain(),
                 (update_hud, update_fishing_widget, refresh_overlay, soak_probe, drive_automation, drive_journey).chain(),
             )
                 .chain(),

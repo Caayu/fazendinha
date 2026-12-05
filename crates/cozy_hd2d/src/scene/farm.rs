@@ -10,12 +10,12 @@ use fazendinha_wasm::{
 
 use super::{
     ground::{build_terrain_mesh, build_water_mesh, HeightField},
-    kit::{c, push_bush, push_meadow_tile, push_window_box, seasonal_canopy, Kit, WHITE},
+    kit::{c, grow_tree, push_boulder, push_bush, push_meadow_tile, push_shore, push_window_box, Kit, WHITE},
     Batches, BuildCtx, LightingKind, Occluder, SceneBuild, SceneKey, SceneMat,
 };
 use crate::{
     materials::create_terrain_material,
-    meshes::{hash2, srgb_lin, MeshBuilder},
+    meshes::{srgb_lin, MeshBuilder},
 };
 
 pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
@@ -70,6 +70,8 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     let mut lantern_glass = MeshBuilder::default();
     let mut tree_trunks = MeshBuilder::default();
     let mut tree_canopies = MeshBuilder::default();
+    // Boulders, shore reeds and fruit, flushed with the shared kit materials.
+    let mut farm_kit = Kit::default();
     let mut meadow_foliage = MeshBuilder::default();
     let mut house_roof = MeshBuilder::default();
     let mut b = Batches::default();
@@ -324,6 +326,53 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         white,
     );
 
+    // Barn dressing: vertical board seams, white corner and eave trim, cross-braced side windows,
+    // a wall lantern by the doors and a rooster weathervane on the ridge.
+    {
+        let seam = [0.62, 0.62, 0.66, 1.0];
+        let mut x = 27.24;
+        while x < 32.9 {
+            if !(29.45..=31.55).contains(&x) {
+                barn_red.push_box(Vec3::new(x - 0.018, 0.36, 5.92), Vec3::new(x + 0.018, 2.72, 5.945), seam);
+            }
+            x += 0.34;
+        }
+        let mut z = 2.3;
+        while z < 5.8 {
+            barn_red.push_box(Vec3::new(32.96, 0.36, z - 0.018), Vec3::new(32.985, 2.72, z + 0.018), seam);
+            z += 0.34;
+        }
+        for &cx in &[27.04f32, 32.96] {
+            plaster.push_box(Vec3::new(cx - 0.08, 0.34, 5.84), Vec3::new(cx + 0.08, 2.78, 6.0), white);
+        }
+        plaster.push_box(Vec3::new(26.98, 2.66, 5.9), Vec3::new(33.02, 2.78, 6.0), white);
+        plaster.push_box(Vec3::new(26.98, 0.34, 5.9), Vec3::new(33.02, 0.44, 5.99), white);
+        for &(x0, x1) in &[(27.85f32, 28.85f32), (31.95, 32.75)] {
+            win_glow.push_quad(Vec3::new(x0, 1.25, 5.95), Vec3::new(x1, 1.25, 5.95), Vec3::new(x1, 1.95, 5.95), Vec3::new(x0, 1.95, 5.95), white);
+            plaster.push_box(Vec3::new(x0 - 0.07, 1.18, 5.92), Vec3::new(x1 + 0.07, 1.25, 6.03), white);
+            plaster.push_box(Vec3::new(x0 - 0.07, 1.95, 5.92), Vec3::new(x1 + 0.07, 2.02, 6.03), white);
+            plaster.push_box(Vec3::new(x0 - 0.07, 1.25, 5.92), Vec3::new(x0, 1.95, 6.03), white);
+            plaster.push_box(Vec3::new(x1, 1.25, 5.92), Vec3::new(x1 + 0.07, 1.95, 6.03), white);
+            plaster.push_beam(Vec3::new(x0, 1.27, 6.0), Vec3::new(x1, 1.93, 6.0), 0.045, white);
+            plaster.push_beam(Vec3::new(x1, 1.27, 6.0), Vec3::new(x0, 1.93, 6.0), 0.045, white);
+            // Sill planter with a little hay.
+            oak.push_box(Vec3::new(x0 - 0.05, 1.06, 5.95), Vec3::new(x1 + 0.05, 1.18, 6.16), white);
+        }
+        // Lantern on an iron bracket to the right of the doors.
+        iron.push_beam(Vec3::new(31.62, 2.18, 5.95), Vec3::new(31.62, 2.18, 6.16), 0.04, white);
+        iron.push_box(Vec3::new(31.55, 2.18, 6.10), Vec3::new(31.69, 2.24, 6.24), white);
+        lantern_glass.push_box(Vec3::new(31.57, 1.98, 6.12), Vec3::new(31.67, 2.17, 6.22), white);
+        iron.push_box(Vec3::new(31.55, 1.94, 6.10), Vec3::new(31.69, 1.98, 6.24), white);
+        // Weathervane.
+        let ridge = Vec3::new(31.8, 4.72, 3.99);
+        iron.push_beam(ridge, ridge + Vec3::Y * 0.78, 0.045, white);
+        iron.push_beam(ridge + Vec3::new(-0.28, 0.48, 0.0), ridge + Vec3::new(0.28, 0.48, 0.0), 0.03, white);
+        iron.push_beam(ridge + Vec3::new(0.0, 0.48, -0.22), ridge + Vec3::new(0.0, 0.48, 0.22), 0.03, white);
+        iron.push_box(ridge + Vec3::new(-0.14, 0.64, -0.025), ridge + Vec3::new(0.16, 0.80, 0.025), white);
+        iron.push_box(ridge + Vec3::new(0.08, 0.78, -0.025), ridge + Vec3::new(0.18, 0.9, 0.025), white);
+        iron.push_box(ridge + Vec3::new(-0.22, 0.70, -0.02), ridge + Vec3::new(-0.12, 0.86, 0.02), white);
+    }
+
     // Sage & Cream Chicken Coop (x in 34..39, z in 2..6; door at 36.5, 6.0)
     stone.push_box(Vec3::new(33.96, 0.0, 2.15), Vec3::new(39.04, 0.30, 5.92), white);
     coop_sage.push_box(Vec3::new(34.04, 0.30, 2.22), Vec3::new(38.96, 2.15, 5.88), white);
@@ -353,6 +402,44 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         Vec3::new(37.52, 1.68, 5.92),
         white,
     );
+
+    // Coop dressing: horizontal clapboard lines, cream trim around door and windows, a nest-box
+    // bump on the east wall, ramp slats and a small egg sign above the door.
+    {
+        let seam = [0.70, 0.74, 0.70, 1.0];
+        let mut y = 0.62;
+        while y < 2.1 {
+            coop_sage.push_box(Vec3::new(34.04, y - 0.016, 5.88), Vec3::new(38.96, y + 0.016, 5.905), seam);
+            y += 0.28;
+        }
+        for &cx in &[34.04f32, 38.96] {
+            plaster.push_box(Vec3::new(cx - 0.07, 0.30, 5.82), Vec3::new(cx + 0.07, 2.18, 5.96), white);
+        }
+        plaster.push_box(Vec3::new(36.04, 0.30, 5.86), Vec3::new(36.12, 1.66, 5.99), white);
+        plaster.push_box(Vec3::new(36.88, 0.30, 5.86), Vec3::new(36.96, 1.66, 5.99), white);
+        plaster.push_box(Vec3::new(36.04, 1.58, 5.86), Vec3::new(36.96, 1.66, 5.99), white);
+        for &(x0, x1) in &[(34.72f32, 35.48f32), (37.52, 38.28)] {
+            plaster.push_box(Vec3::new(x0 - 0.06, 0.98, 5.86), Vec3::new(x1 + 0.06, 1.05, 6.0), white);
+            plaster.push_box(Vec3::new(x0 - 0.06, 1.68, 5.86), Vec3::new(x1 + 0.06, 1.75, 6.0), white);
+            plaster.push_box(Vec3::new(x0 - 0.06, 1.05, 5.86), Vec3::new(x0, 1.68, 6.0), white);
+            plaster.push_box(Vec3::new(x1, 1.05, 5.86), Vec3::new(x1 + 0.06, 1.68, 6.0), white);
+            plaster.push_box(Vec3::new((x0 + x1) * 0.5 - 0.025, 1.05, 5.9), Vec3::new((x0 + x1) * 0.5 + 0.025, 1.68, 5.97), white);
+        }
+        push_window_box(&mut farm_kit, 35.1, 5.9, 0.98, 0.9, game.season);
+        push_window_box(&mut farm_kit, 37.9, 5.9, 0.98, 0.9, game.season);
+        // Nest boxes with a small lid on the east wall.
+        coop_sage.push_box(Vec3::new(38.96, 0.62, 3.2), Vec3::new(39.32, 1.22, 4.9), white);
+        roof.push_quad(Vec3::new(38.96, 1.40, 3.12), Vec3::new(38.96, 1.40, 4.98), Vec3::new(39.42, 1.18, 4.98), Vec3::new(39.42, 1.18, 3.12), white);
+        // Ramp slats.
+        for k in 0..4 {
+            let t = (k as f32 + 0.5) / 4.0;
+            let p = Vec3::new(36.22, 0.02 + 0.30 * t, 6.38 - 0.48 * t) + Vec3::Y * 0.02;
+            walnut.push_box(p + Vec3::new(0.0, 0.0, -0.025), p + Vec3::new(0.56, 0.035, 0.025), white);
+        }
+        // Egg sign.
+        oak.push_box(Vec3::new(36.08, 1.74, 5.9), Vec3::new(36.92, 2.02, 5.98), white);
+        farm_kit.solid.push_foliage_lobe(Vec3::new(36.5, 1.88, 5.99), Vec3::new(0.07, 0.09, 0.02), 3, 8, c(0.86, 0.80, 0.68), c(0.98, 0.95, 0.86), c(1.0, 1.0, 0.96), 1.0);
+    }
 
     // Feed Troughs inside NE pasture (tiles (28,6), (32,6), (38,6))
     for &tx in &[28.0f32, 32.0, 38.0] {
@@ -480,17 +567,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                 push_bush(&mut bush, cx, cz, game.season);
                 bush.flush("FarmBushes", &mut b, shared, None);
             } else if t == 28 {
-                // Sculpted mossy valley boulder
-                tree_canopies.push_foliage_lobe(
-                    Vec3::new(cx, 0.22, cz),
-                    Vec3::new(0.44, 0.32, 0.38),
-                    5,
-                    7,
-                    srgb_lin(0.38, 0.40, 0.42),
-                    srgb_lin(0.52, 0.55, 0.53),
-                    srgb_lin(0.35, 0.56, 0.30),
-                    cx * 2.3 + cz,
-                );
+                push_boulder(&mut farm_kit, cx, cz, 1.0, game.season);
             }
         }
     }
@@ -572,80 +649,11 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     }
 
     for (tx, tz, is_blossom) in tree_coords {
-        let jx = (hash2(tx, tz) - 0.5) * 0.24;
-        let jz = (hash2(tz, tx) - 0.5) * 0.24;
-        let x = tx + jx;
-        let z = tz + jz;
-        let base_y = field.height(x, z);
-        let scale = 0.88 + hash2(tx * 2.1, tz * 1.7) * 0.34;
-        let trunk_h = 1.65 * scale;
-
-        // Tapered grooved bark trunk + 2 primary Y-branches
-        let bark_dark = srgb_lin(0.32, 0.20, 0.13);
-        let bark_warm = srgb_lin(0.48, 0.31, 0.20);
-        tree_trunks.push_tapered_cylinder(
-            Vec3::new(x, base_y - 0.08, z),
-            trunk_h,
-            0.24 * scale,
-            0.14 * scale,
-            7,
-            bark_dark,
-            bark_warm,
-        );
-        tree_trunks.push_beam(
-            Vec3::new(x, base_y + trunk_h * 0.72, z),
-            Vec3::new(x - 0.42 * scale, base_y + trunk_h * 1.12, z - 0.15 * scale),
-            0.12 * scale,
-            bark_warm,
-        );
-        tree_trunks.push_beam(
-            Vec3::new(x, base_y + trunk_h * 0.76, z),
-            Vec3::new(x + 0.40 * scale, base_y + trunk_h * 1.15, z + 0.18 * scale),
-            0.11 * scale,
-            bark_warm,
-        );
-
-        let (c_bot, c_mid, c_top) = if let Some(pal) = seasonal_canopy(game.season, is_blossom, hash2(tx * 5.3, tz * 3.9)) {
-            pal
-        } else if is_blossom {
-            // Delicate spring sakura-peach blossom tree!
-            (
-                srgb_lin(0.68, 0.38, 0.54),
-                srgb_lin(0.95, 0.64, 0.76),
-                srgb_lin(1.00, 0.86, 0.90),
-            )
-        } else {
-            // Vibrant natural Vale Verde emerald & sunlit lime palette (cool sky-tinted underside!)
-            let hue_shift = hash2(tx * 5.3, tz * 3.9) * 0.08;
-            (
-                srgb_lin(0.08, 0.30 + hue_shift * 0.5, 0.20),
-                srgb_lin(0.16 + hue_shift * 0.4, 0.54 + hue_shift, 0.18),
-                srgb_lin(0.42 + hue_shift, 0.78, 0.24),
-            )
-        };
-
-        // 5 overlapping volumetric canopy puffs forming a lush stylized crown!
-        let crown_y = base_y + trunk_h + 0.52 * scale;
-        let lobes = [
-            (Vec3::new(0.0, 0.48, 0.0), Vec3::new(0.96, 0.78, 0.92)),
-            (Vec3::new(-0.56, 0.08, 0.18), Vec3::new(0.76, 0.62, 0.74)),
-            (Vec3::new(0.58, 0.12, 0.14), Vec3::new(0.74, 0.60, 0.72)),
-            (Vec3::new(-0.18, 0.15, -0.52), Vec3::new(0.78, 0.64, 0.72)),
-            (Vec3::new(0.22, 0.04, 0.52), Vec3::new(0.70, 0.56, 0.68)),
-        ];
-        for (li, (off, rad)) in lobes.iter().enumerate() {
-            tree_canopies.push_foliage_lobe(
-                Vec3::new(x, crown_y, z) + *off * scale,
-                *rad * scale,
-                6,
-                9,
-                c_bot,
-                c_mid,
-                c_top,
-                tx * 3.7 + tz * 1.9 + li as f32 * 2.1,
-            );
-        }
+        let base_y = field.height(tx, tz);
+        grow_tree(&mut tree_trunks, &mut tree_canopies, &mut farm_kit.gloss, tx, tz, base_y, game.season, tx * 3.7 + tz * 1.9, is_blossom);
     }
+    // Reeds, cattails and pebbles around the pond and the river banks.
+    push_shore(&mut farm_kit, &field, game, MapId::Farm, game.season);
 
     // =========================================================================
     // 7. MEADOW GRASS beyond the fence line (in-bounds grass is rebuilt per chunk by
@@ -693,6 +701,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     if !meadow_foliage.is_empty() {
         out.push("MeadowFoliageWind", ctx.meshes.add(meadow_foliage.into_mesh()), SceneMat::Wind(shared.meadow_foliage_wind.clone()), false);
     }
+    farm_kit.flush("FarmDressing", &mut b, shared, None);
     b.finish(ctx.meshes, &mut out);
     out
 }

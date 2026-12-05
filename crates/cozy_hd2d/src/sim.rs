@@ -29,6 +29,8 @@ pub struct SimResource {
     pub clock_frozen: bool,
     /// Movement injected by the benchmark (same bits as `Game::input_mask`).
     pub scripted_mask: u8,
+    /// Capture tour only: a frozen player action `(held item, progress 0..1)` for close-ups.
+    pub pose_override: Option<(u16, f32)>,
 }
 
 /// Developer shortcuts (time presets, instant sleep, clock freeze) only exist with `--dev`

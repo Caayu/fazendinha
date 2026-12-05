@@ -17,8 +17,65 @@ use fazendinha_wasm::{
 
 use crate::{
     actors::MainCamera,
+    animator::{ImpactGate, PlayerAnim},
     coords::{world_to_sim, world_to_tile},
 };
+
+/// A world command from the keyboard or the pointer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WorldCommand {
+    /// `Space`: use the held item on the tile ahead.
+    Action,
+    /// `E`: talk, open, sleep, pet...
+    Interact,
+    /// Pointer press at a simulation position (left uses the held item, right interacts).
+    Click { wx: f32, wy: f32, right: bool },
+    /// Right press with no world position under the pointer.
+    InteractAhead,
+}
+
+impl WorldCommand {
+    pub fn apply(self, game: &mut Game) {
+        match self {
+            Self::Action => game.press_action(),
+            Self::Interact => game.press_interact(),
+            Self::Click { wx, wy, right } => game.click_world(wx, wy, right),
+            Self::InteractAhead => game.interact(),
+        }
+    }
+}
+
+/// Commands that arrived while the previous action's impact was still to come. That impact lands
+/// at once (its particles and world change show this frame) and the new command runs on the next
+/// frame, so every action shows its own result and none is dropped or merged (D-28).
+#[derive(Resource, Default)]
+pub struct HeldCommands(pub Vec<WorldCommand>);
+
+impl HeldCommands {
+    /// Runs `cmd` now, or, if an earlier action's impact is still to come, lands that impact at
+    /// once and holds `cmd` for the next frame.
+    pub fn submit(&mut self, cmd: WorldCommand, game: &mut Game, anim: &mut PlayerAnim, gate: &mut ImpactGate, now: f32) {
+        if !self.0.is_empty() || anim.impact_pending(now, gate) {
+            anim.land_now(now, gate);
+            self.0.push(cmd);
+        } else {
+            cmd.apply(game);
+        }
+    }
+
+    /// Runs the oldest held command once the previous impact has landed (landing it if needed).
+    pub fn dispatch(&mut self, game: &mut Game, anim: &mut PlayerAnim, gate: &mut ImpactGate, now: f32) {
+        if self.0.is_empty() {
+            return;
+        }
+        if anim.impact_pending(now, gate) {
+            anim.land_now(now, gate);
+        } else {
+            let cmd = self.0.remove(0);
+            cmd.apply(game);
+        }
+    }
+}
 
 #[derive(Resource)]
 pub struct SimResource {
@@ -181,9 +238,14 @@ pub fn gameplay_input(
     mut focus: MessageReader<WindowFocused>,
     dev: Res<DevMode>,
     hover: Res<Hover>,
+    time: Res<Time>,
     mut ui: ResMut<UiState>,
     mut sim: ResMut<SimResource>,
+    mut anim: ResMut<PlayerAnim>,
+    mut gate: ResMut<ImpactGate>,
+    mut held_cmds: ResMut<HeldCommands>,
 ) {
+    let now = time.elapsed_secs();
     let lost_focus = focus.read().any(|f| !f.focused);
     // A tap is a left click; holding the finger reels like holding the button.
     let left_pressed = mouse.just_pressed(MouseButton::Left) || touches.any_just_pressed();
@@ -196,12 +258,14 @@ pub fn gameplay_input(
         game.fishing.reel_hold = false;
         ui.reel_key = false;
         ui.reel_mouse = false;
+        held_cmds.0.clear();
         return;
     }
     if ui.screen != Screen::Playing {
         game.input_mask = 0;
         game.fishing.reel_hold = false;
         wheel.clear();
+        held_cmds.0.clear();
         return;
     }
 
@@ -216,13 +280,24 @@ pub fn gameplay_input(
         } else {
             ui.screen = Screen::Paused;
             game.input_mask = 0;
+            held_cmds.0.clear();
             return;
         }
     }
     if ui.confirm.is_some() {
         game.input_mask = 0;
+        held_cmds.0.clear();
         return;
     }
+
+    // Commands held back last frame run now, one per frame, each after the previous impact.
+    if ui.panel.is_some() || game.modal_open() {
+        held_cmds.0.clear();
+    } else {
+        held_cmds.dispatch(game, &mut anim, &mut gate, now);
+    }
+    // New world commands: run at once, unless an earlier action's impact is still to come.
+    let mut submit = |cmd: WorldCommand, game: &mut Game| held_cmds.submit(cmd, game, &mut anim, &mut gate, now);
 
     // Panel hotkeys (same letters as the 2D game).
     for (key, panel) in [
@@ -261,7 +336,7 @@ pub fn gameplay_input(
         if ui.panel.is_some() {
             ui.panel = None;
         } else {
-            game.press_interact();
+            submit(WorldCommand::Interact, game);
         }
     }
 
@@ -287,7 +362,7 @@ pub fn gameplay_input(
         if !game.morning_summary.is_empty() || game.active_dialogue_npc >= 0 {
             game.close_modals();
         } else if ui.panel.is_none() {
-            game.press_action();
+            submit(WorldCommand::Action, game);
         }
     }
 
@@ -302,16 +377,16 @@ pub fn gameplay_input(
             } else if let Some((wx, wy)) = hover.cursor_sim {
                 let tile = ((wx.floor() as i32) >> 4, (wy.floor() as i32) >> 4);
                 if game.click_target(tile.0, tile.1).is_some() || character_under(game, wx, wy) {
-                    game.click_world(wx, wy, false);
+                    submit(WorldCommand::Click { wx, wy, right: false }, game);
                 }
                 // Out of reach: the red reticle already says so; never act on another tile.
             }
         }
         if mouse.just_pressed(MouseButton::Right) {
             if let Some((wx, wy)) = hover.cursor_sim {
-                game.click_world(wx, wy, true);
+                submit(WorldCommand::Click { wx, wy, right: true }, game);
             } else {
-                game.interact();
+                submit(WorldCommand::InteractAhead, game);
             }
         }
     }

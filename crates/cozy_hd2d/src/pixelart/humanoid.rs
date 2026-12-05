@@ -1121,3 +1121,44 @@ fn shade_under_hat(canvas: &mut Layer, hat: &Layer, pal: &Palette) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pixelart::{anim::pose, Clip, Extra};
+
+    /// Every clip that holds a tool keeps it in the solved right hand, in every frame, facing
+    /// every way, for every look (the arm never "lets go" or reaches past its length).
+    #[test]
+    fn tools_stay_in_the_hand_in_every_frame_and_direction() {
+        let clips = [
+            Clip::Hoe, Clip::Axe, Clip::Pickaxe, Clip::Scythe, Clip::Water, Clip::Plant, Clip::Harvest, Clip::Interact,
+            Clip::Care, Clip::Shear, Clip::Milk, Clip::Eat, Clip::Cast, Clip::FishWait, Clip::FishBite, Clip::FishReel, Clip::Catch,
+        ];
+        let mut worst = (0.0f32, String::new());
+        let mut held = 0;
+        for clip in clips {
+            for f in 0..clip.frames().len() as u8 {
+                for dir in 0..4 {
+                    for tier in [1, 5] {
+                        let p = pose(clip, f, dir, Extra { tier, blink: false });
+                        let Some(tool) = p.tool else { continue };
+                        if tool.kind == ToolKind::Bucket {
+                            // The milk pail is set down under the udder while both hands milk.
+                            assert!(tool.grip.y <= 4.0, "{clip:?} frame {f}: the pail should stand on the ground");
+                            continue;
+                        }
+                        held += 1;
+                        let sk = solve(&p, &Look::farmer());
+                        let gap = (sk.hand_r - tool.grip).length();
+                        if gap > worst.0 {
+                            worst = (gap, format!("{clip:?} frame {f} dir {dir} tier {tier}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(held > 200, "tool clips should hold their tool ({held} poses)");
+        assert!(worst.0 < 0.75, "the hand is {:.2}px from the grip at {}", worst.0, worst.1);
+    }
+}

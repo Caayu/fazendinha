@@ -163,6 +163,9 @@ pub struct DynamicSync {
     mine_entities: Vec<Entity>,
     meadow_sigs: HashMap<(i32, i32), (u64, Entity)>,
     animal_count: usize,
+    /// Wool and care reaction of each animal as last shown: held while an action's impact is
+    /// still to come, so shearing and petting show on the clip's impact frame.
+    animal_shown: Vec<(bool, bool)>,
     pub rebuilds: u32,
 }
 
@@ -588,6 +591,7 @@ pub fn sync_animals(
     time: Res<Time>,
     mut images: ResMut<Assets<Image>>,
     mut std_mats: ResMut<Assets<StandardMaterial>>,
+    gate: Res<ImpactGate>,
     existing: Query<Entity, Or<(With<AnimalSprite>, With<AnimalEmote>)>>,
     mut animal_q: Query<(&AnimalSprite, &mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<AnimalEmote>>,
     mut emote_q: Query<(&AnimalEmote, &mut Transform, &mut Visibility), Without<AnimalSprite>>,
@@ -622,8 +626,16 @@ pub fn sync_animals(
         return;
     }
     let t = time.elapsed_secs();
+    let hold = gate.closed(t);
+    dyn_sync.animal_shown.resize(game.animals.len(), (true, false));
+    for (i, animal) in game.animals.iter().enumerate() {
+        if !hold {
+            dyn_sync.animal_shown[i] = (animal.kind != AnimalKind::Sheep || animal.wool_days == 0, animal.emote_timer > 0.0);
+        }
+    }
     for (a, mut tf, mut mat, mut vis) in &mut animal_q {
         let Some(animal) = game.animals.get(a.index) else { continue };
+        let (wool, react) = dyn_sync.animal_shown[a.index];
         if animal.map != game.map {
             *vis = Visibility::Hidden;
             continue;
@@ -635,7 +647,7 @@ pub fn sync_animals(
         let moving = animal.vx.abs() + animal.vy.abs() > 0.05;
         let seed = a.index as f32 * 1.73;
         // Behaviour: walk while moving, a happy hop after care, otherwise graze/peck or rest.
-        let (act, frame) = if animal.emote_timer > 0.0 {
+        let (act, frame) = if react {
             (Act::React, ((t * 4.0) as u32 % 2) as u8)
         } else if moving {
             (Act::Walk, ((animal.anim_phase * 1.25) as u32 % 4) as u8)
@@ -650,7 +662,6 @@ pub fn sync_animals(
                 (Act::Idle, (((t + seed) * 1.6) as u32 % 4) as u8)
             }
         };
-        let wool = sp != Species::Sheep || animal.wool_days == 0;
         let variant = if sp == Species::Cow { (a.index % 3) as u8 } else { 0 };
         let want = animal_material(&mut sprites, &mut images, &mut std_mats, (sp, act, frame, right, wool, variant));
         if mat.0 != want {
@@ -659,7 +670,7 @@ pub fn sync_animals(
     }
     for (e, mut tf, mut vis) in &mut emote_q {
         let Some(animal) = game.animals.get(e.index) else { continue };
-        let show = animal.map == game.map && animal.emote_timer > 0.0;
+        let show = animal.map == game.map && dyn_sync.animal_shown.get(e.index).is_some_and(|s| s.1);
         *vis = if show { Visibility::Visible } else { Visibility::Hidden };
         if show {
             let h = if animal.kind == AnimalKind::Chicken { 1.05 } else { 1.65 };
@@ -925,9 +936,14 @@ fn push_decoration(kit: &mut Kit, game: &Game, kind: u8, tx: i32, ty: i32) -> Op
 }
 
 /// Eggs waiting in the coop's nesting boxes.
-pub fn sync_coop_eggs(mut commands: Commands, sim: Res<SimResource>, active: Res<ActiveScene>, shared: Res<SharedMaterials>, mut ds: ResMut<DynamicSync>, mut meshes: ResMut<Assets<Mesh>>) {
+#[allow(clippy::too_many_arguments)]
+pub fn sync_coop_eggs(mut commands: Commands, sim: Res<SimResource>, active: Res<ActiveScene>, shared: Res<SharedMaterials>, mut ds: ResMut<DynamicSync>, mut meshes: ResMut<Assets<Mesh>>, gate: Res<ImpactGate>, time: Res<Time>) {
     let game = &sim.game;
     if game.map != MapId::Coop || active.key.map(|k| k.map()) != Some(MapId::Coop) {
+        return;
+    }
+    // An egg leaves the nest when the pick-up clip reaches it, not on the click.
+    if !active.just_changed && gate.closed(time.elapsed_secs()) {
         return;
     }
     let mut sig = 0xcbf29ce484222325u64;
@@ -970,9 +986,14 @@ pub fn sync_coop_eggs(mut commands: Commands, sim: Res<SimResource>, active: Res
 }
 
 /// Rocks, ores, gems, crystals, mushrooms, chests and stairs of the current mine floor.
-pub fn sync_mine_props(mut commands: Commands, sim: Res<SimResource>, active: Res<ActiveScene>, shared: Res<SharedMaterials>, mut ds: ResMut<DynamicSync>, mut meshes: ResMut<Assets<Mesh>>) {
+#[allow(clippy::too_many_arguments)]
+pub fn sync_mine_props(mut commands: Commands, sim: Res<SimResource>, active: Res<ActiveScene>, shared: Res<SharedMaterials>, mut ds: ResMut<DynamicSync>, mut meshes: ResMut<Assets<Mesh>>, gate: Res<ImpactGate>, time: Res<Time>) {
     let game = &sim.game;
     if game.map != MapId::Mine || active.key.map(|k| k.map()) != Some(MapId::Mine) {
+        return;
+    }
+    // Rocks crack and break on the pickaxe's impact frame, not on the click.
+    if !active.just_changed && gate.closed(time.elapsed_secs()) {
         return;
     }
     let mut sig = 0xcbf29ce484222325u64 ^ game.mine_floor as u64 ^ (game.mine_seed as u64) << 20;
@@ -1023,12 +1044,17 @@ pub fn sync_meadow(
     profile: Res<GraphicsProfile>,
     mut ds: ResMut<DynamicSync>,
     mut meshes: ResMut<Assets<Mesh>>,
+    gate: Res<ImpactGate>,
+    time: Res<Time>,
 ) {
     let game = &sim.game;
     let Some(key) = active.key else { return };
     if active.just_changed {
         ds.meadow_sigs.clear();
     }
+    // Grass cut or hoed away goes on the tool's impact frame; chunks still being built after a
+    // scene switch carry on.
+    let hold = !active.just_changed && gate.closed(time.elapsed_secs());
     let map = key.map();
     if map != game.map || !matches!(map, MapId::Farm | MapId::Town | MapId::Mountain) {
         return;
@@ -1040,6 +1066,9 @@ pub fn sync_meadow(
     let mut rebuilt = 0;
     for cy in 0..(h + CHUNK - 1) / CHUNK {
         for cx in 0..(w + CHUNK - 1) / CHUNK {
+            if hold && ds.meadow_sigs.contains_key(&(cx, cy)) {
+                continue;
+            }
             let mut sig = 0xcbf29ce484222325u64 ^ game.season as u64;
             for ty in cy * CHUNK..((cy + 1) * CHUNK).min(h) {
                 for tx in cx * CHUNK..((cx + 1) * CHUNK).min(w) {

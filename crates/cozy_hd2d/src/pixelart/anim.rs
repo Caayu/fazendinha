@@ -334,13 +334,15 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
         Clip::Plant => {
             let bend = smooth(seg(u, 0.0, 0.32)) * (1.0 - smooth(seg(u, 0.66, 1.0)));
             let shake = (seg(u, 0.32, 0.64) * std::f32::consts::TAU * 2.0).sin() * (1.0 - seg(u, 0.6, 0.7)) * seg(u, 0.3, 0.36);
-            let reach = Vec3::new(2.6 + 1.3 * shake, 5.8 + 0.6 * shake.abs(), 6.6);
+            // Kneel low enough for the pouch hand to reach just above the soil (an arm stretched
+            // past its length would leave the pouch floating under the hand).
+            let reach = Vec3::new(2.8 + 1.3 * shake, 10.6 + 0.6 * shake.abs(), 6.2);
             let grip = lerp3(Pose::rest(dir).hand_r, reach, bend);
             p.tool = Some(tool(ToolKind::Pouch, grip, Vec3::Y, Vec3::Z, tier));
             p.hand_r = grip;
-            p.hand_l = lerp3(Pose::rest(dir).hand_l, Vec3::new(-4.6, 10.0, 4.6), bend);
-            p.crouch = 0.6 * bend;
-            p.lean = 2.8 * bend;
+            p.hand_l = lerp3(Pose::rest(dir).hand_l, Vec3::new(-4.6, 12.0, 4.6), bend);
+            p.crouch = 0.95 * bend;
+            p.lean = 3.0 * bend;
             p.head = Vec3::new(0.0, -0.9 * bend, 0.7 * bend);
             p.foot_r = Vec3::new(2.8, 0.0, 1.8 * bend);
             p.eyes = if bend > 0.6 { Eyes::Focus } else { Eyes::Open };
@@ -395,13 +397,17 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             let stroke = (seg(u, 0.2, 0.84) * std::f32::consts::TAU * 2.0).sin();
             let target = match clip {
                 Clip::Milk => Vec3::new(2.4, 6.5 + 1.0 * stroke.abs(), 6.2),
-                Clip::Shear => Vec3::new(2.0 + 1.6 * stroke, 10.5, 7.0),
+                Clip::Shear => Vec3::new(2.6 + 1.2 * stroke, 12.8, 6.6),
                 _ => Vec3::new(1.4 + 1.8 * stroke, 10.4, 7.2),
             };
             let grip = lerp3(Pose::rest(dir).hand_r, target, k);
             p.hand_r = grip;
             p.hand_l = lerp3(Pose::rest(dir).hand_l, Vec3::new(-3.0, 9.6 + if clip == Clip::Milk { 1.0 * (1.0 - stroke.abs()) } else { 0.0 }, 6.6), k * 0.8);
-            p.crouch = (if clip == Clip::Milk { 0.75 } else { 0.38 }) * k;
+            p.crouch = (match clip {
+                Clip::Milk => 0.75,
+                Clip::Shear => 0.55,
+                _ => 0.38,
+            }) * k;
             p.lean = 1.8 * k;
             p.head = Vec3::new(0.0, -0.6 * k, 0.5 * k);
             p.tool = match clip {

@@ -11,6 +11,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use fazendinha_wasm::{
     hd2d_sprites::render_item_icon_rgba,
     types::{ITEM_AXE, ITEM_CROP_BASE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_MILKER, ITEM_PICKAXE, ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_SHEARS, ITEM_WATERING_CAN},
+    types::MapId,
     world::{Game, SFX_CHICKEN, SFX_CHOP, SFX_COIN, SFX_COW, SFX_DOOR, SFX_EAT, SFX_HARVEST, SFX_HEART, SFX_HOE, SFX_PICK, SFX_PLANT, SFX_SCYTHE, SFX_SHEEP, SFX_WATER},
 };
 
@@ -51,14 +52,45 @@ enum Fx {
     Wool,
 }
 
+/// A one-shot clip in progress.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OneShot {
+    pub clip: Clip,
+    pub start: f32,
+    /// Tool tier when the action started: switching tools mid-swing keeps the swing's tool.
+    pub tier: u8,
+}
+
+/// Particles waiting for the clip's impact frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PendingImpact {
+    at: f32,
+    fx: Fx,
+    pos: Vec3,
+}
+
+/// What the director saw and did in one frame (for tests and diagnostics).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Observed {
+    /// A clip started this frame.
+    pub started: Option<Clip>,
+    /// The action changed the world (tool swings at nothing still swing, without particles).
+    pub valid: bool,
+    /// A map change ended the clip and dropped its pending particles.
+    pub cancelled: bool,
+}
+
 #[derive(Resource)]
 pub struct PlayerAnim {
-    oneshot: Option<(Clip, f32)>,
+    oneshot: Option<OneShot>,
     prev_swing: f32,
     prev_fish: u8,
     prev_inv: Vec<(u16, u16)>,
+    prev_energy: i32,
+    prev_water: i32,
+    prev_map: Option<MapId>,
     shown_item: Option<(u16, u8)>,
-    impact: Option<(f32, Fx, Vec3)>,
+    impact: Option<PendingImpact>,
     fish_cast_until: f32,
     pub key: Option<FrameKey>,
     cache: HashMap<FrameKey, Vec<u8>>,
@@ -74,6 +106,9 @@ impl Default for PlayerAnim {
             prev_swing: 0.0,
             prev_fish: 0,
             prev_inv: Vec::new(),
+            prev_energy: 0,
+            prev_water: 0,
+            prev_map: None,
             shown_item: None,
             impact: None,
             fish_cast_until: 0.0,
@@ -94,6 +129,164 @@ impl PlayerAnim {
             self.cache.insert(key, layer.bytes());
         }
         &self.cache[&key]
+    }
+
+    /// Reads what the simulation did since the last frame (sound events, the swing timer, energy,
+    /// water, inventory and fishing changes) and starts clips, schedules impact particles and
+    /// closes the impact gate. `target` is the tile the action worked on.
+    pub fn observe(&mut self, game: &Game, now: f32, target: Vec3, gate: &mut ImpactGate) -> Observed {
+        let mut out = Observed::default();
+        let held = game.inv[game.selected_slot].item;
+        let inv = inventory(game);
+        if self.prev_inv.len() != inv.len() {
+            self.prev_inv = inv.clone();
+        }
+        if self.prev_map.is_none() {
+            self.prev_energy = game.energy;
+            self.prev_water = game.water_charges;
+        }
+
+        // A map change ends whatever was playing: its particles belong to the old scene, and the
+        // new scene is built from the current state anyway.
+        if self.prev_map.is_some_and(|m| m != game.map) {
+            out.cancelled = self.oneshot.is_some() || self.impact.is_some();
+            self.oneshot = None;
+            self.impact = None;
+            self.shown_item = None;
+            gate.until = gate.until.min(now);
+        }
+        self.prev_map = Some(game.map);
+
+        // While fishing, the clips come from the fishing state alone: its sounds (the splash of
+        // the cast, the bite's chime, the hook) are not tool work, care or harvests.
+        let fishing = game.fishing.mode > 0 || self.prev_fish > 0;
+        let mut best: Option<(Clip, u8)> = None;
+        let mut i = if fishing { game.sfx_tail } else { game.sfx_head };
+        while i != game.sfx_tail {
+            if let Some(c) = clip_for_sfx(game.sfx_queue[i], held) {
+                if best.is_none_or(|b| c.1 > b.1) {
+                    best = Some(c);
+                }
+            }
+            i = (i + 1) % game.sfx_queue.len();
+        }
+        let swung = game.swing_timer > self.prev_swing + 0.05;
+        if best.is_none() && swung && !fishing {
+            best = Some((clip_for_item(held), 1));
+        }
+        if let Some((clip, _)) = best {
+            // Farm tools only cost energy when they worked; a swing at nothing (a hoe on the
+            // path, an empty can) still swings, but throws no particles and holds nothing back.
+            let valid = match clip {
+                Clip::Hoe | Clip::Axe | Clip::Pickaxe | Clip::Scythe => game.energy < self.prev_energy,
+                Clip::Water => game.energy < self.prev_energy || game.water_charges != self.prev_water,
+                _ => true,
+            };
+            out.started = Some(clip);
+            out.valid = valid;
+            self.oneshot = Some(OneShot { clip, start: now, tier: tier_of(game, held) });
+            self.shown_item = None;
+            if clip == Clip::Harvest {
+                self.shown_item = gained(&self.prev_inv, &inv).map(|i| (i, 1));
+            }
+            let impact = clip.impact_time();
+            self.impact = None;
+            if valid {
+                if let Some(fx) = fx_for(clip) {
+                    self.impact = Some(PendingImpact { at: now + impact, fx, pos: target });
+                }
+                if impact > 0.0 && clip != Clip::Interact {
+                    gate.until = now + impact;
+                }
+            }
+        }
+        // Fishing transitions.
+        let mode = game.fishing.mode;
+        if mode != self.prev_fish {
+            if self.prev_fish == 0 && mode > 0 {
+                self.oneshot = Some(OneShot { clip: Clip::Cast, start: now, tier: tier_of(game, held) });
+                self.fish_cast_until = now + Clip::Cast.duration();
+                out.started = Some(Clip::Cast);
+                out.valid = true;
+            } else if mode == 0 && self.prev_fish >= 2 {
+                if let Some(item) = gained(&self.prev_inv, &inv) {
+                    self.oneshot = Some(OneShot { clip: Clip::Catch, start: now, tier: tier_of(game, held) });
+                    self.shown_item = Some((item, 1));
+                    out.started = Some(Clip::Catch);
+                    out.valid = true;
+                }
+            }
+        }
+        self.prev_fish = mode;
+        self.prev_swing = game.swing_timer;
+        self.prev_inv = inv;
+        self.prev_energy = game.energy;
+        self.prev_water = game.water_charges;
+        out
+    }
+
+    /// Whether an action's impact is still to come (its world change is being held back).
+    pub fn impact_pending(&self, now: f32, gate: &ImpactGate) -> bool {
+        gate.closed(now) || self.impact.is_some_and(|p| p.at > now)
+    }
+
+    /// Lands the pending impact right now: its particles fly and its world change shows this
+    /// frame, and the clip jumps to its impact frame. Used when the next command arrives before
+    /// the impact, so every action still shows its own result (see D-28).
+    pub fn land_now(&mut self, now: f32, gate: &mut ImpactGate) {
+        if let Some(p) = &mut self.impact {
+            p.at = p.at.min(now);
+        }
+        gate.until = gate.until.min(now);
+        if let Some(os) = &mut self.oneshot {
+            let since = now - os.start;
+            if since < os.clip.impact_time() {
+                os.start = now - os.clip.impact_time();
+            }
+        }
+    }
+
+    /// The pending impact, if it is due: where its particles go.
+    fn take_due_impact(&mut self, now: f32) -> Option<(Fx, Vec3)> {
+        match self.impact {
+            Some(p) if now >= p.at => {
+                self.impact = None;
+                Some((p.fx, p.pos))
+            }
+            _ => None,
+        }
+    }
+
+    /// The clip and frame to show and the tier of the tool drawn.
+    pub fn current(&mut self, game: &Game, now: f32) -> (Clip, u8, Extra) {
+        let held = game.inv[game.selected_slot].item;
+        let moving = game.input_mask != 0 && game.walk_anim > 0.0 && game.fishing.mode == 0;
+        let mut extra = Extra { tier: tier_of(game, held), blink: false };
+        let (clip, frame) = if let Some(os) = self.oneshot.filter(|os| {
+            let t = now - os.start;
+            // Walking cancels a one-shot once its impact has landed.
+            t < os.clip.duration() && !(moving && t > os.clip.impact_time() + 0.05)
+        }) {
+            extra.tier = os.tier;
+            (os.clip, os.clip.frame_at(now - os.start))
+        } else {
+            self.oneshot = None;
+            self.shown_item = None;
+            match game.fishing.mode {
+                1 => (Clip::FishWait, Clip::FishWait.frame_at(now)),
+                2 => (Clip::FishBite, Clip::FishBite.frame_at(now)),
+                3 => (Clip::FishReel, Clip::FishReel.frame_at(now)),
+                _ if moving => (Clip::Walk, Clip::Walk.frame_at_phase(game.walk_anim / 4.5)),
+                _ => {
+                    extra.blink = now.rem_euclid(3.7) < 0.12;
+                    (Clip::Idle, Clip::Idle.frame_at(now))
+                }
+            }
+        };
+        if !matches!(clip, Clip::Hoe | Clip::Axe | Clip::Pickaxe | Clip::Scythe | Clip::Water | Clip::Cast | Clip::FishWait | Clip::FishBite | Clip::FishReel | Clip::Catch) {
+            extra.tier = 1;
+        }
+        (clip, frame, extra)
     }
 }
 
@@ -288,103 +481,29 @@ pub fn animate_player(
     let now = time.elapsed_secs();
     let game = &sim.game;
     let st = &mut *anim_state;
-    let held = game.inv[game.selected_slot].item;
-    let inv = inventory(game);
-    if st.prev_inv.len() != inv.len() {
-        st.prev_inv = inv.clone();
-    }
 
     // 1. Events of this frame.
     if sim.pose_override.is_none() {
-        let mut best: Option<(Clip, u8)> = None;
-        let mut i = game.sfx_head;
-        while i != game.sfx_tail {
-            if let Some(c) = clip_for_sfx(game.sfx_queue[i], held) {
-                if best.is_none_or(|b| c.1 > b.1) {
-                    best = Some(c);
-                }
-            }
-            i = (i + 1) % game.sfx_queue.len();
-        }
-        let swung = game.swing_timer > st.prev_swing + 0.05;
-        if best.is_none() && swung {
-            best = Some((clip_for_item(held), 1));
-        }
-        if let Some((clip, _)) = best {
-            st.oneshot = Some((clip, now));
-            st.shown_item = None;
-            if clip == Clip::Harvest {
-                st.shown_item = gained(&st.prev_inv, &inv).map(|i| (i, 1));
-            }
-            let impact = clip.impact_time();
-            if let Some(kind) = fx_for(clip) {
-                st.impact = Some((now + impact, kind, target_tile(game, &hover)));
-            }
-            if impact > 0.0 && clip != Clip::Interact {
-                gate.until = now + impact;
-            }
-        }
-        // Fishing transitions.
-        let mode = game.fishing.mode;
-        if mode != st.prev_fish {
-            if st.prev_fish == 0 && mode > 0 {
-                st.oneshot = Some((Clip::Cast, now));
-                st.fish_cast_until = now + Clip::Cast.duration();
-            } else if mode == 0 && st.prev_fish >= 2 {
-                if let Some(item) = gained(&st.prev_inv, &inv) {
-                    st.oneshot = Some((Clip::Catch, now));
-                    st.shown_item = Some((item, 1));
-                }
-            }
-        }
-        st.prev_fish = mode;
+        st.observe(game, now, target_tile(game, &hover), &mut gate);
     } else {
         st.oneshot = None;
     }
-    st.prev_swing = game.swing_timer;
-    st.prev_inv = inv;
 
     // 2. Impact frame: release the world update and throw particles.
-    if let Some((at, kind, pos)) = st.impact {
-        if now >= at {
-            spawn_fx(&mut commands, &fx, kind, pos, now);
-            st.impact = None;
-        }
+    if let Some((kind, pos)) = st.take_due_impact(now) {
+        spawn_fx(&mut commands, &fx, kind, pos, now);
     }
 
     // 3. Which clip and frame?
-    let moving = game.input_mask != 0 && game.walk_anim > 0.0 && game.fishing.mode == 0;
-    let tier = tier_of(game, held);
-    let mut extra = Extra { tier, blink: false };
-    let (clip, frame) = if let Some((item, progress)) = sim.pose_override {
+    let (clip, frame, extra) = if let Some((item, progress)) = sim.pose_override {
         if item == 0 {
             st.shown_item = Some((ITEM_CROP_BASE, 1));
         }
-        extra.tier = tier_of(game, item);
-        override_clip(item, progress, game.fishing.mode)
-    } else if let Some((clip, start)) = st.oneshot.filter(|(c, s)| {
-        let t = now - s;
-        // Walking cancels a one-shot once its impact has landed.
-        t < c.duration() && !(moving && t > c.impact_time() + 0.05)
-    }) {
-        (clip, clip.frame_at(now - start))
+        let (clip, frame) = override_clip(item, progress, game.fishing.mode);
+        (clip, frame, Extra { tier: tier_of(game, item), blink: false })
     } else {
-        st.oneshot = None;
-        st.shown_item = None;
-        match game.fishing.mode {
-            1 => (Clip::FishWait, Clip::FishWait.frame_at(now)),
-            2 => (Clip::FishBite, Clip::FishBite.frame_at(now)),
-            3 => (Clip::FishReel, Clip::FishReel.frame_at(now)),
-            _ if moving => (Clip::Walk, Clip::Walk.frame_at_phase(game.walk_anim / 4.5)),
-            _ => {
-                extra.blink = now.rem_euclid(3.7) < 0.12;
-                (Clip::Idle, Clip::Idle.frame_at(now))
-            }
-        }
+        st.current(game, now)
     };
-    if !matches!(clip, Clip::Hoe | Clip::Axe | Clip::Pickaxe | Clip::Scythe | Clip::Water | Clip::Cast | Clip::FishWait | Clip::FishBite | Clip::FishReel | Clip::Catch) {
-        extra.tier = 1;
-    }
     let key = FrameKey { clip, frame, dir: game.pdir & 3, extra };
     if st.key != Some(key) {
         st.key = Some(key);
@@ -406,7 +525,7 @@ pub fn animate_player(
         match (anchor, st.shown_item) {
             (Some(a), Some((item, tier))) => {
                 let s = humanoid::project(key.dir, a);
-                let pop = if let Some((_, start)) = st.oneshot { ((now - start - clip.impact_time()) * 6.0).clamp(0.4, 1.0) } else { 1.0 };
+                let pop = if let Some(os) = st.oneshot { ((now - os.start - clip.impact_time()) * 6.0).clamp(0.4, 1.0) } else { 1.0 };
                 tf.translation = base + upright_sprite_offset(s.x - CELL_W as f32 * 0.5, FEET_Y + 1.0 - s.y, PXN) + Vec3::new(0.0, 0.0, 0.05);
                 tf.rotation = Quat::from_rotation_x(-PITCH_DEG.to_radians());
                 tf.scale = Vec3::splat(pop);
@@ -485,3 +604,7 @@ pub fn update_fx_particles(mut commands: Commands, time: Res<Time>, mut q: Query
         tf.scale = Vec3::splat(p.size * k);
     }
 }
+
+#[cfg(test)]
+#[path = "animator_tests.rs"]
+mod tests;

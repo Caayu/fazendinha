@@ -268,6 +268,7 @@ fn main() {
         .init_resource::<AudioState>()
         .init_resource::<PlayerAnim>()
         .init_resource::<ImpactGate>()
+        .init_resource::<sim::HeldCommands>()
         .init_resource::<ambience::AmbienceState>()
         .add_systems(Startup, (setup_materials, setup_actors, setup_animator, ambience::setup_ambience, setup_ui).chain())
         .add_systems(

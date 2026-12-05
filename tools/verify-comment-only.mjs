@@ -31,7 +31,8 @@ for (let i = 0; i < args.length; i++) {
   else paths.push(args[i]);
 }
 
-const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
+// `stderr` ignorado: `git show` de um arquivo que não existe na base é esperado (arquivo novo).
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
 const root = git('rev-parse', '--show-toplevel').trim();
 process.chdir(root);
 
@@ -89,10 +90,14 @@ function dropUses(tokens) {
 }
 
 // Substitui cada constante conhecida (com ou sem caminho `a::b::NOME`) pelos tokens do valor.
+// Um caminho cujo último segmento começa com maiúscula (`LinearRgba::NONE`) é uma constante
+// associada de um tipo, não uma constante de módulo: fica como está.
 function inlineConsts(tokens) {
   const out = [];
   for (const t of tokens) {
-    if (consts.has(t)) {
+    const n = out.length;
+    const typePath = n >= 3 && out[n - 1] === ':' && out[n - 2] === ':' && /^[A-Z]/.test(out[n - 3]);
+    if (consts.has(t) && !typePath) {
       // Desfaz o caminho já emitido: `ident : :` repetido.
       while (out.length >= 3 && out[out.length - 1] === ':' && out[out.length - 2] === ':' && /^[A-Za-z_]\w*$/.test(out[out.length - 3])) {
         out.length -= 3;

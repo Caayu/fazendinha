@@ -135,20 +135,17 @@ impl Game {
         }
         // Os números são ids de `src/tiles.rs` escritos sem nome.
         match t {
-            // `tiles::STOVE`. O fogão só existe na casa da fazenda, já tratada acima, então na
-            // prática este braço não é alcançado.
-            54 => self.context_hint.push_str("[E / Clique] Cozinhar no fogão"),
-            // `tiles::COUNTER`: balcão das lojas.
-            8 => self.context_hint.push_str("[E / Clique] Atender no Balcão da Loja"),
-            // `tiles::SHIPPING_BIN`.
-            10 => self.context_hint.push_str("[Espaço / E] Vender item selecionado na Caixa de Envio"),
-            // `tiles::WELL | tiles::WATER | tiles::FOUNTAIN`: onde o regador é recarregado (a dica
-            // aparece com qualquer item na mão).
-            11 | 3 | 16 => self.context_hint.push_str("[Espaço] Recarregar Regador na Água"),
-            // `tiles::TROUGH`: mostra quantas porções de ração restam no cocho.
-            12 => self.context_hint.push_str(&format!("[Espaço / E] Cocho de Ração ({} porções)", self.trough_feed)),
-            // `tiles::BED`.
-            13 => self.context_hint.push_str("[E / Clique] Dormir na Cama (Avançar para o próximo dia)"),
+            // O fogão só existe na casa da fazenda, já tratada acima, então na prática este braço
+            // não é alcançado.
+            tiles::STOVE => self.context_hint.push_str("[E / Clique] Cozinhar no fogão"),
+            // Balcão das lojas.
+            tiles::COUNTER => self.context_hint.push_str("[E / Clique] Atender no Balcão da Loja"),
+            tiles::SHIPPING_BIN => self.context_hint.push_str("[Espaço / E] Vender item selecionado na Caixa de Envio"),
+            // Onde o regador é recarregado (a dica aparece com qualquer item na mão).
+            tiles::WELL | tiles::WATER | tiles::FOUNTAIN => self.context_hint.push_str("[Espaço] Recarregar Regador na Água"),
+            // Mostra quantas porções de ração restam no cocho.
+            tiles::TROUGH => self.context_hint.push_str(&format!("[Espaço / E] Cocho de Ração ({} porções)", self.trough_feed)),
+            tiles::BED => self.context_hint.push_str("[E / Clique] Dormir na Cama (Avançar para o próximo dia)"),
             _ => {
                 // Os grids são vetores planos indexados por `y * largura + x`; as comparações com
                 // `>= 0` e `< largura/altura` evitam ler fora deles.

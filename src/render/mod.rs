@@ -1,4 +1,6 @@
 use crate::npcs::*;
+
+mod frame;
 use crate::types::*;
 
 #[inline(always)]

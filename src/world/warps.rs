@@ -141,11 +141,11 @@ impl Game {
                 }
             }
             MapId::Mine => {
-                // 47 = `tiles::LIFT` (elevador de saída); 48 = `tiles::STAIRS_OPEN` (escada
-                // aberta). No último andar a escada não leva a lugar nenhum.
+                // Elevador de saída ou escada aberta. No último andar a escada não leva a lugar
+                // nenhum.
                 match self.get_tile(MapId::Mine, tx, ty) {
-                    47 => self.leave_mine(),
-                    48 if self.mine_floor < MINE_FLOORS => self.enter_mine_floor(self.mine_floor + 1),
+                    tiles::LIFT => self.leave_mine(),
+                    tiles::STAIRS_OPEN if self.mine_floor < MINE_FLOORS => self.enter_mine_floor(self.mine_floor + 1),
                     _ => {}
                 }
             }

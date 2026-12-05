@@ -419,9 +419,9 @@ impl Game {
                                 if let (Ok(tile), Ok(damage)) =
                                     (u8::from_str_radix(&piece[..2], 16), u8::from_str_radix(&piece[2..], 16))
                                 {
-                                    // Só aceita ids de tile da mina (`CAVE_FLOOR..=MUSHROOM`,
-                                    // 41..=51) e dano até 3, a maior resistência de uma rocha.
-                                    if (41..=51).contains(&tile) && damage <= 3 {
+                                    // Só aceita ids de tile da mina e dano até 3, a maior
+                                    // resistência de uma rocha.
+                                    if (tiles::CAVE_FLOOR..=tiles::MUSHROOM).contains(&tile) && damage <= 3 {
                                         g.mine_tiles[idx] = tile;
                                         g.mine_damage[idx] = damage;
                                     }

@@ -15,6 +15,21 @@ pub const SHEEP_NAMES: [&str; 6] = ["Nuvem", "Algodão", "Floco", "Pérola", "Lu
 /// Maximum number of animals the pasture, barn and coop can hold together.
 pub const ANIMAL_CAPACITY: usize = 14;
 
+/// Meia largura da área clicável de um aldeão, em pixels da simulação.
+pub const NPC_CLICK_HALF_W: f32 = 14.0;
+/// Meia altura da área clicável de um aldeão, em pixels da simulação.
+pub const NPC_CLICK_HALF_H: f32 = 18.0;
+/// Quanto o centro da área clicável de um aldeão fica acima dos pés, em pixels da simulação.
+pub const NPC_CLICK_LIFT: f32 = 6.0;
+/// Distância máxima (pixels da simulação) entre o jogador e um aldeão para o clique valer.
+pub const NPC_CLICK_REACH: f32 = 48.0;
+/// Raio da área clicável de um animal, em pixels da simulação.
+pub const ANIMAL_CLICK_RADIUS: f32 = 14.0;
+/// Distância máxima (pixels da simulação) entre o jogador e um animal para o clique valer.
+pub const ANIMAL_CLICK_REACH: f32 = 44.0;
+/// Distância máxima (pixels da simulação) para ordenhar, tosquiar ou alimentar pelo clique.
+pub const ANIMAL_CARE_REACH: f32 = 26.0;
+
 pub fn item_buy_price(item: u16) -> u32 {
     if item >= ITEM_SEED_BASE && item < ITEM_SEED_BASE + CROP_COUNT as u16 {
         return CROPS[(item - ITEM_SEED_BASE) as usize].seed_price;
@@ -105,6 +120,44 @@ impl Game {
         self.use_active_item(ftx, fty);
     }
 
+    /// O primeiro aldeão (índice em `npcs`) sob um clique em `(wx, wy)`, em pixels da simulação,
+    /// que esteja no mapa atual e ao alcance do jogador.
+    ///
+    /// A área clicável é um retângulo de `2 × NPC_CLICK_HALF_W` por `2 × NPC_CLICK_HALF_H`
+    /// centrado `NPC_CLICK_LIFT` pixels acima dos pés (o corpo do sprite fica acima do ponto de
+    /// apoio). É a única definição da regra: `click_world` e o HD-2D usam esta função.
+    pub fn npc_at_click(&self, wx: f32, wy: f32) -> Option<usize> {
+        (0..NPC_COUNT).find(|&i| {
+            let n = &self.npcs[i];
+            if n.map != self.map {
+                return false;
+            }
+            let dx_click = (n.x - wx).abs();
+            let dy_click = ((n.y - NPC_CLICK_LIFT) - wy).abs();
+            let dist_player = ((n.x - self.px).powi(2) + (n.y - self.py).powi(2)).sqrt();
+            dx_click <= NPC_CLICK_HALF_W && dy_click <= NPC_CLICK_HALF_H && dist_player <= NPC_CLICK_REACH
+        })
+    }
+
+    /// O primeiro animal sob um clique em `(wx, wy)` (pixels da simulação) no mapa atual e ao
+    /// alcance do jogador, com a distância do centro dele até o jogador.
+    ///
+    /// A área clicável é um círculo de raio `ANIMAL_CLICK_RADIUS` em volta do centro do animal
+    /// (`x + 8`, `y + 8`: a posição guardada é o canto do quadrado de 16 px). A distância
+    /// devolvida decide se as ferramentas de cuidado alcançam (`ANIMAL_CARE_REACH`).
+    pub fn animal_at_click(&self, wx: f32, wy: f32) -> Option<(usize, f32)> {
+        self.animals.iter().enumerate().find_map(|(i, a)| {
+            if a.map != self.map {
+                return None;
+            }
+            let ax = a.x + 8.0;
+            let ay = a.y + 8.0;
+            let dist_click = ((ax - wx).powi(2) + (ay - wy).powi(2)).sqrt();
+            let dist_player = ((ax - self.px).powi(2) + (ay - self.py).powi(2)).sqrt();
+            (dist_click <= ANIMAL_CLICK_RADIUS && dist_player <= ANIMAL_CLICK_REACH).then_some((i, dist_player))
+        })
+    }
+
     /// Mouse click on the world at simulation pixel coordinates `(wx, wy)`.
     ///
     /// Characters and animals under the cursor take priority; otherwise the left button uses
@@ -116,47 +169,32 @@ impl Game {
         let tx = (wx.floor() as i32) >> 4;
         let ty = (wy.floor() as i32) >> 4;
 
-        for i in 0..NPC_COUNT {
-            if self.npcs[i].map == self.map {
-                let dx_click = (self.npcs[i].x - wx).abs();
-                let dy_click = ((self.npcs[i].y - 6.0) - wy).abs();
-                let dist_player = ((self.npcs[i].x - self.px).powi(2) + (self.npcs[i].y - self.py).powi(2)).sqrt();
-                if dx_click <= 14.0 && dy_click <= 18.0 && dist_player <= 48.0 {
-                    let held = self.inv[self.selected_slot].item;
-                    if NPCS[i].vendor_kind > 0 {
-                        self.active_shop = NPCS[i].vendor_kind;
-                        self.push_sfx(SFX_DOOR);
-                    } else if !right_click && held != ITEM_NONE && !item_is_tool(held) {
-                        self.gift_to_npc(i, self.selected_slot);
-                    } else {
-                        self.talk_to_npc(i);
-                    }
-                    return;
-                }
+        if let Some(i) = self.npc_at_click(wx, wy) {
+            let held = self.inv[self.selected_slot].item;
+            if NPCS[i].vendor_kind > 0 {
+                self.active_shop = NPCS[i].vendor_kind;
+                self.push_sfx(SFX_DOOR);
+            } else if !right_click && held != ITEM_NONE && !item_is_tool(held) {
+                self.gift_to_npc(i, self.selected_slot);
+            } else {
+                self.talk_to_npc(i);
             }
+            return;
         }
 
-        for i in 0..self.animals.len() {
-            if self.animals[i].map == self.map {
-                let ax = self.animals[i].x + 8.0;
-                let ay = self.animals[i].y + 8.0;
-                let dist_click = ((ax - wx).powi(2) + (ay - wy).powi(2)).sqrt();
-                let dist_player = ((ax - self.px).powi(2) + (ay - self.py).powi(2)).sqrt();
-                if dist_click <= 14.0 && dist_player <= 44.0 {
-                    let held = self.inv[self.selected_slot].item;
-                    if !right_click && (held == ITEM_MILKER || held == ITEM_SHEARS || held == ITEM_FODDER) {
-                        // Care tools act on the animal that was clicked or tapped — not on
-                        // whichever one happens to stand nearest the player.
-                        if dist_player <= 26.0 && self.care_for_animal(i) {
-                            return;
-                        }
-                        self.use_active_item(tx, ty);
-                    } else {
-                        self.interact();
-                    }
+        if let Some((i, dist_player)) = self.animal_at_click(wx, wy) {
+            let held = self.inv[self.selected_slot].item;
+            if !right_click && (held == ITEM_MILKER || held == ITEM_SHEARS || held == ITEM_FODDER) {
+                // Care tools act on the animal that was clicked or tapped — not on
+                // whichever one happens to stand nearest the player.
+                if dist_player <= ANIMAL_CARE_REACH && self.care_for_animal(i) {
                     return;
                 }
+                self.use_active_item(tx, ty);
+            } else {
+                self.interact();
             }
+            return;
         }
 
         if right_click {
@@ -447,6 +485,37 @@ mod tests {
         assert_eq!(g.animals[sheep].affection, sheep_love + 25, "the clicked sheep is fed");
         assert_eq!(g.animals[cow].affection, cow_love, "the nearer cow is left alone");
         assert_eq!(g.inv[9].count, 2, "one fodder from the held stack");
+    }
+
+    #[test]
+    fn click_hit_tests_cover_exactly_the_documented_areas() {
+        let mut g = Game::new();
+        g.map = MapId::Farm;
+        g.px = 30.0 * 16.0;
+        g.py = 12.0 * 16.0;
+        for a in g.animals.iter_mut() {
+            a.map = MapId::Barn;
+        }
+        for n in g.npcs.iter_mut() {
+            n.map = MapId::Town;
+        }
+        // Animal: centre 20 px east of the player; the click circle has radius 14 (inclusive).
+        g.animals[0].map = MapId::Farm;
+        g.animals[0].x = g.px + 12.0;
+        g.animals[0].y = g.py - 8.0;
+        let (ax, ay) = (g.px + 20.0, g.py);
+        assert_eq!(g.animal_at_click(ax + ANIMAL_CLICK_RADIUS, ay), Some((0, 20.0)));
+        assert_eq!(g.animal_at_click(ax + ANIMAL_CLICK_RADIUS + 0.5, ay), None);
+        g.animals[0].x = g.px + ANIMAL_CLICK_REACH; // centre beyond the player's reach
+        assert_eq!(g.animal_at_click(g.px + ANIMAL_CLICK_REACH + 8.0, ay), None);
+        // Villager: the clickable box is centred 6 px above the feet.
+        g.npcs[0].map = MapId::Farm;
+        g.npcs[0].x = g.px + 30.0;
+        g.npcs[0].y = g.py;
+        let (nx, ny) = (g.npcs[0].x, g.npcs[0].y - NPC_CLICK_LIFT);
+        assert_eq!(g.npc_at_click(nx + NPC_CLICK_HALF_W, ny + NPC_CLICK_HALF_H), Some(0));
+        assert_eq!(g.npc_at_click(nx + NPC_CLICK_HALF_W + 0.5, ny), None);
+        assert_eq!(g.npc_at_click(nx, ny - NPC_CLICK_HALF_H - 0.5), None);
     }
 
     #[test]

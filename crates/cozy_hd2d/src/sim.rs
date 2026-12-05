@@ -415,16 +415,10 @@ pub fn gameplay_input(
 }
 
 /// Mirrors `click_world`'s character priority so clicks on nearby NPCs/animals still work when
-/// their tile is just outside tool reach.
+/// their tile is just outside tool reach. Uses the simulation's own hit-tests, so the two
+/// frontends cannot disagree about what is under the cursor.
 fn character_under(game: &Game, wx: f32, wy: f32) -> bool {
-    let npc = game.npcs.iter().any(|n| {
-        n.map == game.map && (n.x - wx).abs() <= 14.0 && ((n.y - 6.0) - wy).abs() <= 18.0 && ((n.x - game.px).powi(2) + (n.y - game.py).powi(2)).sqrt() <= 48.0
-    });
-    let animal = game.animals.iter().any(|a| {
-        let (ax, ay) = (a.x + 8.0, a.y + 8.0);
-        a.map == game.map && ((ax - wx).powi(2) + (ay - wy).powi(2)).sqrt() <= 14.0 && ((ax - game.px).powi(2) + (ay - game.py).powi(2)).sqrt() <= 44.0
-    });
-    npc || animal
+    game.npc_at_click(wx, wy).is_some() || game.animal_at_click(wx, wy).is_some()
 }
 
 fn dev_shortcuts(keys: &ButtonInput<KeyCode>, sim: &mut SimResource) {

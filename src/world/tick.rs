@@ -15,7 +15,7 @@ impl Game {
             self.swing_timer = (self.swing_timer - dt).max(0.0);
         }
 
-        let paused_modal = self.active_shop != 0 || self.active_dialogue_npc >= 0 || self.kitchen_open || !self.morning_summary.is_empty();
+        let paused_modal = self.modal_open();
 
         if !paused_modal {
             // Advance game clock: 1 real second = 7 in-game minutes (~2.8 min per full day, super fun pace!)

@@ -145,6 +145,11 @@ impl Game {
                 if dist_click <= 14.0 && dist_player <= 44.0 {
                     let held = self.inv[self.selected_slot].item;
                     if !right_click && (held == ITEM_MILKER || held == ITEM_SHEARS || held == ITEM_FODDER) {
+                        // Care tools act on the animal that was clicked or tapped — not on
+                        // whichever one happens to stand nearest the player.
+                        if dist_player <= 26.0 && self.care_for_animal(i) {
+                            return;
+                        }
                         self.use_active_item(tx, ty);
                     } else {
                         self.interact();
@@ -368,6 +373,80 @@ mod tests {
         assert_eq!(g.active_shop, 1, "the shop stays open until dismissed separately");
         g.press_interact();
         assert!(!g.modal_open());
+    }
+
+    #[test]
+    fn a_crop_planted_by_clicks_grows_when_watered_and_is_harvested_by_a_click() {
+        let mut g = Game::new();
+        g.map = MapId::Farm;
+        g.px = 12.5 * 16.0;
+        g.py = 12.5 * 16.0;
+        let free = |g: &Game, x: i32, y: i32| g.get_tile(MapId::Farm, x, y) == 0 && {
+            let p = g.farm_plots[y as usize * FARM_W + x as usize];
+            p.obstacle == 0 && !p.tilled && !p.has_crop
+        };
+        let (x, y) = [(13, 12), (12, 13), (13, 13), (11, 12), (12, 11)].into_iter().find(|&(x, y)| free(&g, x, y)).expect("a free grass tile next to the player");
+        let plot = |g: &Game| g.farm_plots[y as usize * FARM_W + x as usize];
+        let click = |g: &mut Game| g.click_world(x as f32 * 16.0 + 8.0, y as f32 * 16.0 + 8.0, false);
+        let slot_of = |g: &Game, item: u16| g.inv.iter().position(|s| s.item == item).unwrap();
+
+        g.select_slot(slot_of(&g, ITEM_HOE));
+        click(&mut g);
+        assert!(plot(&g).tilled, "hoe click tills");
+        g.select_slot(slot_of(&g, ITEM_SEED_BASE + CropKind::Turnip as u16));
+        click(&mut g);
+        assert!(plot(&g).has_crop, "seed click plants");
+        let days = CropKind::Turnip.def().days_to_grow as u32;
+        for _ in 0..days + 2 {
+            if plot(&g).harvest_ready {
+                break;
+            }
+            g.select_slot(slot_of(&g, ITEM_WATERING_CAN));
+            g.water_charges = g.max_water;
+            click(&mut g);
+            assert!(plot(&g).watered, "watering can click waters on day {}", g.day);
+            g.advance_day(false);
+            // Dismiss the morning summary (a modal blocks world clicks, as in the game).
+            g.close_modals();
+            g.map = MapId::Farm;
+            g.px = 12.5 * 16.0;
+            g.py = 12.5 * 16.0;
+        }
+        assert!(plot(&g).harvest_ready, "a watered turnip is ripe after {days} days");
+        let before = g.item_count(ITEM_CROP_BASE + CropKind::Turnip as u16);
+        let xp = g.skill_xp[0];
+        click(&mut g);
+        assert!(g.item_count(ITEM_CROP_BASE + CropKind::Turnip as u16) > before, "click harvests the turnip");
+        assert!(g.skill_xp[0] > xp, "harvest gives farming XP");
+        assert!(!plot(&g).has_crop, "turnips do not regrow");
+    }
+
+    #[test]
+    fn care_tools_act_on_the_clicked_animal_not_the_nearest_one() {
+        let mut g = Game::new();
+        let sheep = g.animals.iter().position(|a| a.kind == AnimalKind::Sheep).unwrap();
+        let cow = g.animals.iter().position(|a| a.kind == AnimalKind::Cow).unwrap();
+        g.map = MapId::Farm;
+        for a in g.animals.iter_mut() {
+            a.map = MapId::Barn;
+        }
+        g.px = 30.0 * 16.0;
+        g.py = 12.0 * 16.0;
+        // The cow stands right next to the player; the sheep a little further, still in reach.
+        g.animals[cow].map = MapId::Farm;
+        g.animals[cow].x = g.px - 8.0 + 10.0;
+        g.animals[cow].y = g.py - 8.0;
+        g.animals[sheep].map = MapId::Farm;
+        g.animals[sheep].x = g.px - 8.0 - 22.0;
+        g.animals[sheep].y = g.py - 8.0;
+        g.inv[9] = InvSlot { item: ITEM_FODDER, count: 3 };
+        g.select_slot(9);
+        let (cow_love, sheep_love) = (g.animals[cow].affection, g.animals[sheep].affection);
+        let (sx, sy) = (g.animals[sheep].x + 8.0, g.animals[sheep].y + 8.0);
+        g.click_world(sx, sy, false);
+        assert_eq!(g.animals[sheep].affection, sheep_love + 25, "the clicked sheep is fed");
+        assert_eq!(g.animals[cow].affection, cow_love, "the nearer cow is left alone");
+        assert_eq!(g.inv[9].count, 2, "one fodder from the held stack");
     }
 
     #[test]

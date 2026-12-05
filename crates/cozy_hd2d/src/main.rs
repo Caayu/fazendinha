@@ -38,7 +38,7 @@ use crate::{
     materials::{create_shared_materials, CozyMaterialsPlugin, GraphicsProfile, WaterMaterial, WindMaterial},
     persistence::SaveStore,
     scene::{animate_scene_fx, manage_scene, ActiveScene, SceneCache},
-    showcase::{automation_store, create_showcase_game, drive_automation, Automation},
+    showcase::{automation_store, create_showcase_game, drive_automation, soak_probe, Automation},
     sim::{gameplay_input, step_simulation, update_hover, DevMode, Hover, Screen, SimResource, UiState},
     ui::{
         hud::{update_fishing_widget, update_hud},
@@ -64,6 +64,8 @@ struct LaunchArgs {
     journey_dir: Option<PathBuf>,
     browser_bench: bool,
     bench_seconds: f32,
+    /// Leak soak: only the map-transition phase (mine floors included) for this many seconds.
+    soak_seconds: Option<f32>,
 }
 
 impl Default for LaunchArgs {
@@ -82,6 +84,7 @@ impl Default for LaunchArgs {
             journey_dir: None,
             browser_bench: false,
             bench_seconds: 8.0,
+            soak_seconds: None,
         }
     }
 }
@@ -126,6 +129,10 @@ fn parse_launch_args() -> LaunchArgs {
                 }
                 ("--journey", Some(v)) => {
                     cfg.journey_dir = Some(PathBuf::from(v));
+                    i += 1;
+                }
+                ("--soak-seconds", Some(v)) => {
+                    cfg.soak_seconds = v.parse().ok();
                     i += 1;
                 }
                 ("--bench-seconds", Some(v)) => {
@@ -212,7 +219,7 @@ fn main() {
         .insert_resource(Autosave { enabled: !automated, ..Default::default() })
         .insert_resource(telemetry)
         .insert_resource(Journey::new(launch.journey_dir.clone()))
-        .insert_resource(Automation::new(launch.capture_dir.clone(), launch.benchmark_out.clone(), launch.browser_bench, launch.bench_seconds, (launch.width, launch.height)))
+        .insert_resource(Automation::new(launch.capture_dir.clone(), launch.benchmark_out.clone(), launch.browser_bench, launch.bench_seconds, (launch.width, launch.height), launch.soak_seconds))
         .init_resource::<Hover>()
         .init_resource::<MenuState>()
         .init_resource::<PendingActions>()
@@ -230,7 +237,7 @@ fn main() {
                 manage_scene,
                 (sync_player, sync_reticle, sync_npcs, sync_animals, sync_plots, sync_splat, sync_placed, sync_coop_eggs, sync_mine_props, sync_meadow, sync_critters, sync_fishing, sync_weather).chain(),
                 (update_camera, animate_scene_fx, update_lighting, update_audio).chain(),
-                (update_hud, update_fishing_widget, refresh_overlay, drive_automation, drive_journey).chain(),
+                (update_hud, update_fishing_widget, refresh_overlay, soak_probe, drive_automation, drive_journey).chain(),
             )
                 .chain(),
         )

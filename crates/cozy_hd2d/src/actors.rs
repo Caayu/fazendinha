@@ -87,7 +87,7 @@ pub struct NpcHeart {
 
 #[derive(Component)]
 pub struct AnimalSprite {
-    index: usize,
+    pub(crate) index: usize,
 }
 
 #[derive(Component)]

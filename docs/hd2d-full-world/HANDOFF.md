@@ -1,0 +1,99 @@
+# Handoff — Cozy HD-2D, mundo completo
+
+Branch: `feat/cozy-hd2d-full-world` (a partir de `experiment/cozy-hd2d` @ `619b008`).
+Nada foi enviado (`push`), mesclado ou publicado. A `main` não foi tocada.
+
+## Como rodar
+
+Desktop (Windows, a partir de `crates/cozy_hd2d`):
+
+```powershell
+cargo run --release
+```
+
+Saves reais ficam em `%APPDATA%\FazendinhaValeVerde\hd2d`. Para testar sem tocar neles:
+
+```powershell
+cargo run --release -- --save-dir C:\temp\hd2d-teste
+```
+
+Navegador (WebGPU — Chrome/Edge recentes), a partir de `crates/cozy_hd2d`:
+
+```powershell
+cargo build --release --target wasm32-unknown-unknown
+```
+
+```powershell
+wasm-bindgen --target web --out-name cozy_hd2d --out-dir web/pkg --no-typescript target/wasm32-unknown-unknown/release/fazendinha_cozy_hd2d.wasm
+```
+
+```powershell
+node serve-web.mjs 8090
+```
+
+e abrir `http://localhost:8090/`. (`build-web.ps1` faz os dois primeiros passos, mas aborta no
+Windows PowerShell 5.1 porque o `cargo` escreve progresso no stderr — NEXT_TASKS #9.)
+
+Verificações automáticas:
+
+```powershell
+cargo test
+```
+
+(na raiz: núcleo; em `crates/cozy_hd2d`: cenas, mina, saves, UI)
+
+```powershell
+npm test
+```
+
+(na raiz: o jogo 2D sobre `web/fazendinha.wasm`, reconstruído com `npm run build`)
+
+```powershell
+cargo run --release -- --journey target/journey --width 1600 --height 900
+```
+
+(jornada de 57 passos por toques e teclas; relatório em `target/journey/journey.json`)
+
+```powershell
+cargo run --release -- --benchmark target/bench.json --width 2560 --height 1440 --bench-seconds 10
+```
+
+```powershell
+cargo run --release -- --benchmark target/soak.json --soak-seconds 600
+```
+
+(soak de transições; o JSON traz as sondas de entidades e assets a cada 30 s)
+
+## Controles
+
+W/A/S/D ou setas andam · clique esquerdo/toque usa o item no tile da retícula · clique direito ou
+E interage · Espaço age/fecha resumo e diálogo/recolhe a linha · 1–0 e roda escolhem o item ·
+I Mochila · H Habilidades · B Decorar · C Cozinha · R Moradores · M Mapa · G Mina · Esc fecha/pausa ·
+F2 esconde o HUD · F3 overlay de desempenho.
+
+## Roteiro sugerido para a validação manual
+
+A aprovação final é sua, jogando. Pontos que a automação **não** substitui:
+
+1. **Sensação de controle**: andar em diagonal, encostar em cercas/moradores, clicar em tiles a 2
+   de distância, usar a vara (alcance 4) — a retícula deve sempre mostrar o tile afetado.
+2. **Leitura visual**: cada um dos 11 mapas de dia, à noite e com chuva; os 4 biomas da mina
+   (andares 1, 30, 60, 90); as 4 estações na Fazenda e na Vila.
+3. **Pesca** com mouse (segurar botão) e com teclado (segurar Espaço).
+4. **Saves**: criar, sair pelo X da janela, reabrir e “Continuar”; no navegador, fechar a aba
+   no meio do dia e reabrir (deve voltar no ponto em que estava, com no máximo 1 s de diferença).
+5. **Importar saves do 2D** no navegador (título → “Importar saves do jogo 2D”) com uma fazenda
+   sua *copiada* — o original não é alterado, mas faça uma cópia antes por segurança.
+6. **Janela**: redimensionar, maximizar e mudar de monitor; a UI se ajusta (0,62×–2,2×).
+7. **Hardware modesto**: só a RX 7700 XT foi medida. Se tiver um notebook/GPU integrada, rode o
+   benchmark acima e me envie o `bench.json`.
+8. **Seu navegador**: a validação web automática usou o Chromium do painel do app Claude. Abra
+   também no Chrome ou Edge que você usa (`http://localhost:8090/`); `?bench=1` mede o
+   desempenho, e o resultado sai em `window.__hd2dModule.hd2d_bench_json()` no console.
+9. **Sessão longa**: jogar 1 h ou mais com o overlay F3 ligado e olhar a memória no Gerenciador de
+   Tarefas (OPEN-04 só foi medido em sessões de 5–10 min).
+
+## Estado
+
+Ver STATUS.md (resumo e portões), TEST_REPORT.md (evidências por portão), PERFORMANCE.md,
+BUG_REGISTRY.md e NEXT_TASKS.md.

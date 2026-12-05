@@ -136,8 +136,9 @@ pub fn update_hover(
     hover.cursor_sim = None;
     let game = &mut sim.game;
     if let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cam_q.single()) {
-        // Mouse cursor, or the finger on touch screens (the same pointer path for both).
-        if let Some(pos) = window.cursor_position().or_else(|| touches.first_pressed_position()) {
+        // The finger on touch screens, else the mouse cursor (the same pointer path for both).
+        // A finger wins: on a touch laptop the idle mouse cursor may rest over the window.
+        if let Some(pos) = touches.first_pressed_position().or_else(|| window.cursor_position()) {
             if let Ok(ray) = camera.viewport_to_world(cam_tf, pos) {
                 if let Some(d) = ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y)) {
                     let hit = ray.get_point(d);

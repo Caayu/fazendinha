@@ -1,0 +1,24 @@
+{
+"platform":"desktop",
+"resolution":[1920,1080],
+"surface_physical":[1920,1080],
+"total_seconds":144.1,
+"all_frames_recorded":58143,
+"session_stutters_over_50ms":2,
+"session_worst_frame_ms":218.4,
+"note":"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup and shader compilation included). No frame time is discarded.",
+"scenes":[
+{"name":"farm_day_walk","frames":3275,"seconds":10.00,"avg_fps":327.5,"p50_ms":2.99,"p95_ms":3.72,"p99_ms":4.42,"max_ms":6.48,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":1118,"switch_window_max_ms":218.4,"switch_window_over_50ms":2,"entities":1300,"scene_builds_ms":[]},
+{"name":"farm_night_walk","frames":3127,"seconds":10.00,"avg_fps":312.6,"p50_ms":3.15,"p95_ms":3.88,"p99_ms":4.42,"max_ms":6.41,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":630,"switch_window_max_ms":5.6,"switch_window_over_50ms":0,"entities":1300,"scene_builds_ms":[]},
+{"name":"farm_rain","frames":2984,"seconds":10.00,"avg_fps":298.4,"p50_ms":3.30,"p95_ms":4.08,"p99_ms":4.62,"max_ms":8.79,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":597,"switch_window_max_ms":5.0,"switch_window_over_50ms":0,"entities":1300,"scene_builds_ms":[]},
+{"name":"town_day_walk","frames":4029,"seconds":10.00,"avg_fps":402.8,"p50_ms":2.38,"p95_ms":3.42,"p99_ms":3.96,"max_ms":6.07,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":717,"switch_window_max_ms":24.7,"switch_window_over_50ms":0,"entities":1188,"scene_builds_ms":[13.3]},
+{"name":"town_night","frames":4089,"seconds":10.00,"avg_fps":408.8,"p50_ms":2.35,"p95_ms":3.30,"p99_ms":3.90,"max_ms":5.65,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":846,"switch_window_max_ms":4.8,"switch_window_over_50ms":0,"entities":1188,"scene_builds_ms":[]},
+{"name":"farmhouse","frames":3810,"seconds":10.00,"avg_fps":380.9,"p50_ms":2.50,"p95_ms":3.73,"p99_ms":4.33,"max_ms":5.38,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":997,"switch_window_max_ms":4.4,"switch_window_over_50ms":0,"entities":1300,"scene_builds_ms":[0.2]},
+{"name":"tavern","frames":4208,"seconds":10.00,"avg_fps":420.7,"p50_ms":2.24,"p95_ms":3.65,"p99_ms":4.08,"max_ms":6.10,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":983,"switch_window_max_ms":4.4,"switch_window_over_50ms":0,"entities":1188,"scene_builds_ms":[0.3]},
+{"name":"mountain","frames":3913,"seconds":10.00,"avg_fps":391.3,"p50_ms":2.31,"p95_ms":3.97,"p99_ms":4.26,"max_ms":5.83,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":837,"switch_window_max_ms":13.1,"switch_window_over_50ms":0,"entities":1188,"scene_builds_ms":[7.0]},
+{"name":"mine_floor_60","frames":5513,"seconds":10.00,"avg_fps":551.3,"p50_ms":1.78,"p95_ms":2.17,"p99_ms":2.48,"max_ms":4.73,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":1166,"switch_window_max_ms":5.0,"switch_window_over_50ms":0,"entities":1105,"scene_builds_ms":[0.5]},
+{"name":"farm_zoomed_out","frames":3651,"seconds":10.00,"avg_fps":365.0,"p50_ms":2.68,"p95_ms":3.19,"p99_ms":3.65,"max_ms":4.72,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":616,"switch_window_max_ms":5.3,"switch_window_over_50ms":0,"entities":1300,"scene_builds_ms":[]},
+{"name":"ui_shop_open","frames":5195,"seconds":10.00,"avg_fps":519.4,"p50_ms":1.89,"p95_ms":2.16,"p99_ms":2.44,"max_ms":6.76,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":1006,"switch_window_max_ms":14.4,"switch_window_over_50ms":0,"entities":1302,"scene_builds_ms":[0.3]},
+{"name":"map_transitions","frames":4825,"seconds":10.00,"avg_fps":482.5,"p50_ms":1.77,"p95_ms":3.94,"p99_ms":4.54,"max_ms":6.29,"frames_over_16_7ms":0,"frames_over_33ms":0,"frames_over_50ms":0,"switch_window_frames":0,"switch_window_max_ms":0.0,"switch_window_over_50ms":0,"entities":1107,"scene_builds_ms":[0.2,0.1,0.2,0.2]}
+]
+}

@@ -1,0 +1,51 @@
+# Notas de versão — Fazendinha Vale Verde · Cozy HD-2D (mundo completo)
+
+Versão candidata na branch `feat/cozy-hd2d-full-world`. Não publicada; aguarda a validação do
+usuário jogando.
+
+## O que muda para quem joga
+
+* **O mundo inteiro em HD-2D.** Os 11 mapas do jogo — Fazenda, Casa, Celeiro, Galinheiro, Vila
+  Mineral, Armazém, Rancho, Ferraria, Taverna, Montanha e a Mina de 100 andares em 4 biomas — com
+  as 4 estações, ciclo de dia e noite e chuva. Antes, o experimento ficava preso na Fazenda.
+* **Mesmas regras do jogo 2D.** A simulação é a mesma; o HD-2D só desenha e recebe comandos.
+  Lojas, presentes, culinária, habilidades, decoração, reforma da casa, mina, pesca, animais e
+  calendário funcionam igual.
+* **Interface completa**: título, 3 espaços de save, criação com nome, pausa, resumo da manhã,
+  diálogos com retrato, 4 lojas, cozinha, mochila (com troca de espaços), habilidades, decoração,
+  moradores, mapa ilustrado com “Dormir agora”, elevador da mina, confirmações.
+* **O que você vê é o que acontece.** A retícula mostra exatamente o tile que o clique/toque vai
+  afetar; fora do alcance ela fica vermelha e nada acontece. Cliques na interface nunca chegam ao
+  mundo.
+* **Toque** funciona na interface e no mundo (tablets e navegador); um dedo na tela tem
+  prioridade sobre o cursor do mouse.
+* **Saves de verdade**: desktop em `%APPDATA%\FazendinhaValeVerde\hd2d` com gravação atômica e
+  cópia de segurança; navegador em `localStorage` próprio, gravando também ao ocultar ou fechar a
+  aba. Importação explícita dos saves do jogo 2D (os originais não são tocados) e de arquivos
+  `.faz`.
+* **Desempenho** medido na máquina-alvo: muito acima das metas no desktop (1440p 164–503 FPS por
+  cena, 4K 274–325) e 120 FPS no navegador a 1920×1080 (teto da tela); ver PERFORMANCE.md.
+
+## Correções nesta etapa (destaques)
+
+* Fazenda apagada voltava ao reabrir o jogo (BUG-20).
+* Tocar/clicar um animal com ordenhadeira, tesoura ou feno agia no animal mais próximo do jogador,
+  não no tocado — corrigido no núcleo, vale também para o 2D (BUG-25).
+* Navegador: fechar a aba podia perder até 20 s de jogo (BUG-23).
+* Toque desviado para a posição do mouse em telas de toque (BUG-26).
+* Toast e janelas cobrindo a barra de botões e a hotbar (BUG-21); mina escura demais (BUG-22).
+
+Lista completa com causas raiz em BUG_REGISTRY.md.
+
+## Limitações conhecidas
+
+* Rolagem de painéis por arrastar o dedo ainda não existe (roda do mouse e teclado funcionam).
+* Importar `.faz` no navegador usa uma caixa de texto (`prompt`).
+* O primeiro quadro de algumas combinações de iluminação (primeira noite, primeira chuva) e o
+  início do jogo têm um engasgo único de compilação de shaders (60–220 ms).
+* O `.wasm` tem 63,8 MB (primeiro carregamento no navegador mais lento).
+* Navegador: o primeiro quadro do jogo leva até 2,1 s enquanto o navegador compila os shaders
+  (OPEN-05).
+* Desktop no Vulkan com FPS sem limite: a memória do processo sobe ~1,4 MB/min (OPEN-04); com
+  vsync, o padrão, ficou estável. Não vem das trocas de mapa.
+* Desempenho medido só na RX 7700 XT; hardware modesto não foi testado.

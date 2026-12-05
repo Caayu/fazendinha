@@ -20,6 +20,7 @@ use fazendinha_wasm::{
 
 use crate::{
     actors::MainCamera,
+    materials::{TerrainMaterial, WaterMaterial, WindMaterial, XrayMaterial},
     persistence::SaveStore,
     scene::SceneCache,
     sim::{Panel, Screen, SimResource, UiState},
@@ -308,12 +309,25 @@ pub struct Automation {
     pub surface: (u32, u32),
     /// Frames of the settle window that follows each scene switch (the switch hitch itself).
     pub settle: Vec<f32>,
+    /// Leak soak (`--soak-seconds`): skip the scenes and cycle maps and mine floors only.
+    pub soak: bool,
+    /// Soak leak probes (JSON objects): entities and scene assets counted every 30 s.
+    pub probes: Vec<String>,
+    next_probe: f32,
 }
 
 impl Automation {
-    pub fn new(capture_dir: Option<PathBuf>, benchmark_out: Option<PathBuf>, browser_bench: bool, record_seconds: f32, resolution: (u32, u32)) -> Self {
+    pub fn new(capture_dir: Option<PathBuf>, benchmark_out: Option<PathBuf>, browser_bench: bool, record_seconds: f32, resolution: (u32, u32), soak_seconds: Option<f32>) -> Self {
         let active = capture_dir.is_some() || benchmark_out.is_some() || browser_bench;
-        let steps = if capture_dir.is_some() { capture_steps() } else if active { benchmark_steps() } else { Vec::new() };
+        let soak = active && capture_dir.is_none() && soak_seconds.is_some();
+        let record_seconds = if soak { soak_seconds.unwrap_or(record_seconds) } else { record_seconds };
+        let steps = if capture_dir.is_some() {
+            capture_steps()
+        } else if active && !soak {
+            benchmark_steps()
+        } else {
+            Vec::new()
+        };
         Self {
             capture_dir,
             benchmark_out,
@@ -332,6 +346,9 @@ impl Automation {
             drain_until: None,
             surface: (0, 0),
             settle: Vec::new(),
+            soak,
+            probes: Vec::new(),
+            next_probe: 0.0,
         }
     }
 
@@ -520,26 +537,82 @@ pub fn drive_automation(
         Phase::Transitions => {
             // Cycle through every map quickly (scene cache warm after the first pass).
             auto.samples.push(time.delta_secs() * 1000.0);
-            let order = [MapId::Farm, MapId::Town, MapId::Farmhouse, MapId::GeneralStore, MapId::RanchShop, MapId::Blacksmith, MapId::Tavern, MapId::Barn, MapId::Coop, MapId::Mountain];
-            if auto.phase_frames % 12 == 0 {
-                let m = order[(auto.phase_frames / 12) as usize % order.len()];
+            // The soak also enters a new mine floor once per cycle (each one is a fresh build).
+            let order = [MapId::Farm, MapId::Town, MapId::Farmhouse, MapId::GeneralStore, MapId::RanchShop, MapId::Blacksmith, MapId::Tavern, MapId::Barn, MapId::Coop, MapId::Mountain, MapId::Mine];
+            let count = if auto.soak { order.len() } else { order.len() - 1 };
+            if auto.phase_frames.is_multiple_of(12) {
+                let k = (auto.phase_frames / 12) as usize;
+                let m = order[k % count];
                 let g = &mut sim.game;
-                g.map = m;
-                let (w, h) = g.map_dims(m);
-                g.px = w as f32 * 8.0;
-                g.py = h as f32 * 8.0;
+                if m == MapId::Mine {
+                    g.enter_mine_floor(1 + ((k / count) * 7 % 100) as u16);
+                } else {
+                    g.map = m;
+                    let (w, h) = g.map_dims(m);
+                    g.px = w as f32 * 8.0;
+                    g.py = h as f32 * 8.0;
+                }
             }
             if elapsed < auto.record_seconds.max(6.0) {
                 return;
             }
-            let builds: Vec<String> = cache.build_log[auto.builds_seen.min(cache.build_log.len())..].iter().map(|(_, ms)| format!("{ms:.1}")).collect();
-            let line = result_json("map_transitions", &auto.samples, &[], entities.iter().count(), &builds);
-            auto.results.push(line);
+            let new_builds = &cache.build_log[auto.builds_seen.min(cache.build_log.len())..];
+            let builds: Vec<String> = new_builds.iter().map(|(_, ms)| format!("{ms:.1}")).collect();
+            if auto.soak {
+                let max = new_builds.iter().map(|(_, ms)| *ms).fold(0.0f32, f32::max);
+                let avg = new_builds.iter().map(|(_, ms)| *ms).sum::<f32>() / new_builds.len().max(1) as f32;
+                let line = result_json("soak_map_and_mine_transitions", &auto.samples, &[], entities.iter().count(), &[]);
+                auto.results.push(line);
+                let summary = format!("{{\"name\":\"soak_summary\",\"transitions\":{},\"scene_builds\":{},\"build_avg_ms\":{avg:.2},\"build_max_ms\":{max:.2},\"cached_scenes_at_end\":{},\"probes\":[{}]}}", auto.phase_frames / 12, new_builds.len(), cache.scenes.len(), auto.probes.join(","));
+                auto.results.push(summary);
+            } else {
+                let line = result_json("map_transitions", &auto.samples, &[], entities.iter().count(), &builds);
+                auto.results.push(line);
+            }
             auto.phase = Phase::Done;
             finish(&mut auto, &telemetry, &mut exit);
         }
         Phase::Done => {}
     }
+}
+
+/// The crate's own material kinds, counted by the soak probe.
+type CustomMaterialAssets<'w> = (Res<'w, Assets<TerrainMaterial>>, Res<'w, Assets<WaterMaterial>>, Res<'w, Assets<WindMaterial>>, Res<'w, Assets<XrayMaterial>>);
+
+/// Leak probe for the soak: every 30 s, counts the entities and every asset kind that scenes and
+/// actors create. A leak per transition or per mine floor shows up here as a count that keeps
+/// growing, whatever the graphics driver does with its own memory.
+#[allow(clippy::too_many_arguments)]
+pub fn soak_probe(
+    mut auto: ResMut<Automation>,
+    cache: Res<SceneCache>,
+    time: Res<Time<Real>>,
+    entities: Query<Entity>,
+    meshes: Res<Assets<Mesh>>,
+    images: Res<Assets<Image>>,
+    std_mats: Res<Assets<StandardMaterial>>,
+    ext_mats: CustomMaterialAssets,
+) {
+    if !auto.soak || auto.phase != Phase::Transitions {
+        return;
+    }
+    let t = time.elapsed_secs();
+    if t < auto.next_probe {
+        return;
+    }
+    auto.next_probe = t + 30.0;
+    let (terrain, water, wind, xray) = ext_mats;
+    let line = format!(
+        "{{\"t\":{t:.0},\"scene_builds\":{},\"cached_scenes\":{},\"entities\":{},\"meshes\":{},\"images\":{},\"std_materials\":{},\"custom_materials\":{}}}",
+        cache.build_log.len(),
+        cache.scenes.len(),
+        entities.iter().count(),
+        meshes.len(),
+        images.len(),
+        std_mats.len(),
+        terrain.len() + water.len() + wind.len() + xray.len()
+    );
+    auto.probes.push(line);
 }
 
 fn walk(sim: &mut SimResource, t: f32) {

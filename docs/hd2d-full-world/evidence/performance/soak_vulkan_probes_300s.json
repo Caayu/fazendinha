@@ -1,0 +1,14 @@
+{
+"platform":"desktop",
+"resolution":[1920,1080],
+"surface_physical":[1920,1080],
+"total_seconds":300.0,
+"all_frames_recorded":147714,
+"session_stutters_over_50ms":2,
+"session_worst_frame_ms":171.9,
+"note":"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup and shader compilation included). No frame time is discarded.",
+"scenes":[
+{"name":"soak_map_and_mine_transitions","frames":147714,"seconds":300.01,"avg_fps":492.4,"p50_ms":1.72,"p95_ms":4.00,"p99_ms":4.52,"max_ms":171.91,"frames_over_16_7ms":5,"frames_over_33ms":2,"frames_over_50ms":2,"switch_window_frames":0,"switch_window_max_ms":0.0,"switch_window_over_50ms":0,"entities":1301,"scene_builds_ms":[]},
+{"name":"soak_summary","transitions":12309,"scene_builds":1128,"build_avg_ms":0.57,"build_max_ms":12.48,"cached_scenes_at_end":11,"probes":[{"t":0,"scene_builds":1,"cached_scenes":1,"entities":1300,"meshes":65,"images":135,"std_materials":70,"custom_materials":56},{"t":30,"scene_builds":119,"cached_scenes":11,"entities":1110,"meshes":127,"images":174,"std_materials":107,"custom_materials":58},{"t":60,"scene_builds":229,"cached_scenes":11,"entities":1183,"meshes":138,"images":177,"std_materials":110,"custom_materials":58},{"t":90,"scene_builds":339,"cached_scenes":11,"entities":1100,"meshes":114,"images":177,"std_materials":110,"custom_materials":58},{"t":120,"scene_builds":452,"cached_scenes":11,"entities":1107,"meshes":114,"images":177,"std_materials":110,"custom_materials":58},{"t":150,"scene_builds":565,"cached_scenes":11,"entities":1098,"meshes":114,"images":177,"std_materials":110,"custom_materials":58},{"t":180,"scene_builds":678,"cached_scenes":11,"entities":1098,"meshes":114,"images":177,"std_materials":110,"custom_materials":58},{"t":210,"scene_builds":791,"cached_scenes":11,"entities":1107,"meshes":114,"images":177,"std_materials":110,"custom_materials":58},{"t":240,"scene_builds":904,"cached_scenes":11,"entities":1107,"meshes":114,"images":177,"std_materials":110,"custom_materials":58},{"t":270,"scene_builds":1016,"cached_scenes":11,"entities":1098,"meshes":114,"images":177,"std_materials":110,"custom_materials":58}]}
+]
+}

@@ -157,6 +157,7 @@ pub fn discard_staged_exit_save() {
 }
 
 /// Writes the staged exit save once. Returns whether a save was written.
+#[cfg(any(test, target_arch = "wasm32"))]
 fn write_staged(backend: &mut Backend) -> bool {
     let writes = STAGED_EXIT_SAVE.with(|s| std::mem::take(&mut *s.borrow_mut()));
     !writes.is_empty() && writes.iter().all(|(key, value)| backend.set(key, value, true).is_ok())

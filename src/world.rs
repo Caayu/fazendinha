@@ -1996,16 +1996,7 @@ impl Game {
 
         // Check animal care tools (Milker, Shears, Fodder, or Petting!)
         if let Some(aidx) = self.find_nearby_animal(26.0) {
-            if held == ITEM_MILKER && self.animals[aidx].kind == AnimalKind::Cow {
-                self.milk_cow(aidx);
-                return;
-            }
-            if held == ITEM_SHEARS && self.animals[aidx].kind == AnimalKind::Sheep {
-                self.shear_sheep(aidx);
-                return;
-            }
-            if held == ITEM_FODDER {
-                self.hand_feed_animal(aidx);
+            if self.care_for_animal(aidx) {
                 return;
             }
             if held == ITEM_NONE {
@@ -2620,6 +2611,37 @@ impl Game {
         });
         self.spawn_particles(ax, ay, 5, hex(0xFF4769), 1);
         self.show_toast(&format!("{} adorou o carinho! ({}/5 ❤️)", name, hearts));
+    }
+
+    /// Uses the held care tool on one animal: milker on a cow, shears on a sheep, fodder on
+    /// any. Returns whether the tool applied to that animal.
+    pub(crate) fn care_for_animal(&mut self, idx: usize) -> bool {
+        let held = self.inv[self.selected_slot].item;
+        let kind = self.animals[idx].kind;
+        let applies = match held {
+            ITEM_MILKER => kind == AnimalKind::Cow,
+            ITEM_SHEARS => kind == AnimalKind::Sheep,
+            ITEM_FODDER => true,
+            _ => false,
+        };
+        if !applies {
+            return false;
+        }
+        // Face the animal, as `use_active_item` faces its target tile.
+        let (dx, dy) = (self.animals[idx].x + 8.0 - self.px, self.animals[idx].y + 8.0 - self.py);
+        self.pdir = if dx.abs() > dy.abs() {
+            if dx > 0.0 { 3 } else { 2 }
+        } else if dy > 0.0 {
+            0
+        } else {
+            1
+        };
+        match held {
+            ITEM_MILKER => self.milk_cow(idx),
+            ITEM_SHEARS => self.shear_sheep(idx),
+            _ => self.hand_feed_animal(idx),
+        }
+        true
     }
 
     fn hand_feed_animal(&mut self, idx: usize) {

@@ -1,0 +1,14 @@
+{
+"platform":"desktop",
+"resolution":[1920,1080],
+"surface_physical":[1920,1080],
+"total_seconds":600.0,
+"all_frames_recorded":290954,
+"session_stutters_over_50ms":2,
+"session_worst_frame_ms":172.9,
+"note":"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup and shader compilation included). No frame time is discarded.",
+"scenes":[
+{"name":"soak_map_and_mine_transitions","frames":290954,"seconds":600.02,"avg_fps":484.9,"p50_ms":1.76,"p95_ms":3.97,"p99_ms":4.58,"max_ms":172.85,"frames_over_16_7ms":6,"frames_over_33ms":2,"frames_over_50ms":2,"switch_window_frames":0,"switch_window_max_ms":0.0,"switch_window_over_50ms":0,"entities":1108,"scene_builds_ms":[]},
+{"name":"soak_summary","transitions":24246,"scene_builds":2213,"build_avg_ms":0.56,"build_max_ms":13.07,"cached_scenes_at_end":11}
+]
+}

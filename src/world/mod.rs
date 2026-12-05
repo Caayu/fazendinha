@@ -1,3 +1,52 @@
+//! O estado do mundo (`Game`) e o coração do núcleo de simulação do Fazendinha Vale Verde.
+//!
+//! # Onde fica na arquitetura
+//!
+//! `Game` é a **fonte da verdade** do jogo: um struct Rust comum, sem engine, que guarda tudo o
+//! que existe no mundo (calendário, jogador, mapas, animais, aldeões, inventário e as filas de
+//! eventos para a interface). Os dois frontends trabalham sobre ele:
+//!
+//! * o **jogo 2D do navegador** (`web/` + `src/render`): o JavaScript chama as funções
+//!   exportadas em `src/wasm_api.rs`, que operam sobre uma instância global de `Game`, e o
+//!   renderizador de `src/render` desenha cada quadro no framebuffer `Game::fb`;
+//! * o **app HD-2D em Bevy** (`crates/cozy_hd2d`): guarda um `Game` dentro de um `Resource` e
+//!   chama `Game::tick` uma vez por quadro; o ECS só cuida da apresentação (malhas, sprites, luz,
+//!   som), lendo o estado depois de cada passo.
+//!
+//! Nenhum frontend decide regra de jogo: eles traduzem entrada em chamadas a `Game` e desenham o
+//! resultado.
+//!
+//! # Organização
+//!
+//! Os métodos de `Game` ficam espalhados em vários blocos `impl Game`, um por domínio. Neste
+//! diretório (`src/world/`):
+//!
+//! * `mod.rs` (este arquivo): o struct, `Game::new` e os serviços que todos os outros usam — RNG,
+//!   fila de sons, toasts, partículas e inventário;
+//! * `tick.rs`: o passo da simulação (relógio, movimento, IA, partículas ambientes);
+//! * `calendar.rs`: a virada do dia;
+//! * `terrain.rs`: consultas ao grid de tiles (dimensões, leitura, vizinhança, solidez);
+//! * `movement.rs`: colisão entre personagens e movimento do jogador;
+//! * `warps.rs`: portas e transições entre mapas;
+//! * `villagers.rs` e `livestock.rs`: aldeões e animais;
+//! * `maps.rs` (construção dos mapas), `actions.rs` (interagir / usar o item da mão),
+//!   `farming.rs` e `fishing.rs`;
+//! * `traffic_tests.rs`: cenários de espaço compartilhado (só em testes).
+//!
+//! Fora daqui: `src/commands.rs` (comandos da interface e modais), `src/mine.rs`,
+//! `src/progression.rs`, `src/cooking.rs`, `src/save.rs`, `src/traffic.rs` (regras de espaço
+//! compartilhado) e `src/tiles.rs` (catálogo de tiles).
+//!
+//! Ordem de leitura sugerida: este arquivo → `tick.rs` → `movement.rs` → `terrain.rs` →
+//! `livestock.rs` e `villagers.rs` (com `src/traffic.rs` ao lado) → `warps.rs` → `calendar.rs`.
+//!
+//! # Unidades
+//!
+//! * posições em **pixels da simulação**: 16 por tile, `y` cresce para o sul;
+//! * `tx`/`ty` em **tiles** (`tx = px >> 4`, divisão por 16 arredondando para baixo);
+//! * tempo em **segundos reais** (`dt`) ou em **minutos de jogo** (`Game::minutes`; o relógio anda
+//!   7 minutos de jogo por segundo real).
+
 use crate::npcs::*;
 use crate::cooking::*;
 use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
@@ -5,6 +54,9 @@ use crate::progression::{PlacedDecoration, PlacedStructure, SKILL_COUNT};
 use crate::render::*;
 use crate::types::*;
 
+// Submódulos: cada um acrescenta um bloco `impl Game` de um domínio (ver a lista no topo). São
+// privados, mas os métodos `pub` que declaram continuam visíveis onde `Game` for visível — a
+// visibilidade de um método vem do seu próprio `pub`, não do módulo em que ele está.
 mod actions;
 mod calendar;
 mod farming;
@@ -17,141 +69,365 @@ mod tick;
 mod villagers;
 mod warps;
 
+// ---- Tamanhos dos mapas, em tiles ----
+//
+// Cada mapa é um array de tamanho fixo dentro de `Game` (`[u8; W * H]`), indexado por
+// `y * W + x`. Mudar um tamanho exige refazer o layout em `maps.rs` e as coordenadas escritas
+// à mão (portas em `warps.rs`, zonas em `src/traffic.rs`, rotas em `villagers.rs`).
+
+/// Largura da fazenda, em tiles.
+///
+/// Também define o índice `y * FARM_W + x` dos canteiros gravado no save (`PLOTS` em `save.rs`):
+/// mudar o valor invalida saves antigos.
 pub const FARM_W: usize = 44;
+/// Altura da fazenda, em tiles.
 pub const FARM_H: usize = 32;
+/// Largura da Vila Mineral, em tiles.
 pub const TOWN_W: usize = 48;
+/// Altura da Vila Mineral, em tiles.
 pub const TOWN_H: usize = 34;
+/// Largura da trilha da montanha (entre a vila e a mina), em tiles.
 pub const MOUNTAIN_W: usize = 32;
+/// Altura da trilha da montanha, em tiles.
 pub const MOUNTAIN_H: usize = 26;
+/// Largura de todos os interiores (casa, lojas, celeiro, galinheiro), em tiles.
 pub const INDOOR_W: usize = 16;
+/// Altura de todos os interiores, em tiles.
 pub const INDOOR_H: usize = 12;
 
-// Sound event IDs popped by JS WebAudio synth
+// ---- Ids de efeitos sonoros ----
+//
+// A simulação não toca som: ela enfileira um id (`push_sfx`) e cada frontend esvazia a fila
+// (`pop_sfx`) a cada quadro e sintetiza o som — o 2D com WebAudio em `web/app.js`
+// (`audio.playSfx`), o HD-2D com tons gerados em `crates/cozy_hd2d/src/audio.rs` (`sfx_tone`).
+// O HD-2D também espia a fila sem consumi-la (`crates/cozy_hd2d/src/animator.rs`) para escolher
+// a animação da ação. Os números são um contrato com esses consumidores (o 2D usa até o literal
+// 8 para a moeda): não renumerar. O valor 0 é reservado para "fila vazia".
+
+/// Som da enxada arando a terra.
 pub const SFX_HOE: u8 = 1;
+/// Som de água: regador e pesca.
 pub const SFX_WATER: u8 = 2;
+/// Som do machado.
 pub const SFX_CHOP: u8 = 3;
+/// Som da picareta (na fazenda e na mina).
 pub const SFX_PICK: u8 = 4;
+/// Som da foice.
 pub const SFX_SCYTHE: u8 = 5;
+/// Som de plantar; também ao abastecer o cocho.
 pub const SFX_PLANT: u8 = 6;
+/// Som de colheita: culturas, ovos, flores e peixes recolhidos.
 pub const SFX_HARVEST: u8 = 7;
+/// Som de moedas: vendas, pagamento da caixa de envio, achados valiosos.
 pub const SFX_COIN: u8 = 8;
+/// Mugido da vaca (carinho, ordenha, compra).
 pub const SFX_COW: u8 = 9;
+/// Cacarejo da galinha.
 pub const SFX_CHICKEN: u8 = 10;
+/// Balido da ovelha.
 pub const SFX_SHEEP: u8 = 11;
+/// Som de afeição: presentes, eventos de coração, ração na mão.
 pub const SFX_HEART: u8 = 12;
+/// Som de porta: transições de mapa; também ao abrir loja e em conversas comuns.
 pub const SFX_DOOR: u8 = 13;
+/// Som de conquista: melhorias, níveis, receitas aprendidas, casamento.
 pub const SFX_UPGRADE: u8 = 14;
+/// Som de comer (e de cozinhar).
 pub const SFX_EAT: u8 = 15;
+/// Som de ação recusada (sem energia, sem dinheiro, mochila cheia...).
 pub const SFX_ERROR: u8 = 16;
 
+/// O estado completo de uma partida: a fonte da verdade compartilhada pelos dois frontends.
+///
+/// É um struct comum (nada de ECS), com campos públicos agrupados por assunto. Os grids dos
+/// mapas, o pool de partículas e a fila de sons são arrays de tamanho fixo guardados dentro do
+/// próprio struct. Quem muda o estado é a própria simulação (`tick`, ações, comandos); os
+/// frontends escrevem diretamente só a entrada (`input_mask`, `hover_tx`/`hover_ty`), chamam
+/// métodos para o resto e leem os campos para desenhar (ferramentas de desenvolvimento, jornadas
+/// automáticas e testes também ajustam campos à mão).
+///
+/// O que vai para o save está em `save.rs` (`Game::export_save`); os campos descritos abaixo como
+/// "não vai para o save" recomeçam do valor de `new` ao carregar.
 pub struct Game {
+    /// Estado do gerador pseudoaleatório xorshift32 (ver `rand_u32`).
+    ///
+    /// Só `rand_u32` o lê e escreve. Começa numa semente fixa em `new`, não vai para o save e
+    /// nunca pode valer 0 (zero é ponto fixo do xorshift).
     pub rng: u32,
+    /// Quantos passos (`tick`) já rodaram, com volta ao passar de `u32::MAX`.
+    ///
+    /// Serve só a efeitos "a cada N quadros" (fumaça, partículas ambientes, pulinho dos pardais)
+    /// e às animações do renderizador 2D; as regras de jogo não dependem dele (ver o teste
+    /// `shared_space_is_deterministic_and_ignores_the_frame_counter`). Não vai para o save.
     pub tick_count: u32,
-    /// Shared-space rules: keep-clear zones, yielding, deterministic wander (not saved).
+    /// Regras de espaço compartilhado (`src/traffic.rs`).
+    ///
+    /// Zonas de passagem livre, desvio ao ser empurrado e o vagar determinístico dos animais. Não
+    /// vai para o save: o estado dura poucos segundos de cada vez.
     pub traffic: crate::traffic::Traffic,
 
-    // Calendar & Clock
-    pub day: u32,          // 1..=14 per season
+    // ---- Calendário e relógio ----
+    /// Dia da estação, `1..=14` (cada estação tem 14 dias). Avança em `advance_day`.
+    pub day: u32,
+    /// Estação atual, no ciclo Primavera → Verão → Outono → Inverno.
     pub season: Season,
+    /// Ano, a partir de 1; aumenta quando o Inverno vira Primavera.
     pub year: u32,
+    /// Clima do dia, sorteado na virada do dia (`advance_day`).
+    ///
+    /// Chuva rega os canteiros arados, abriga os animais e leva os aldeões para dentro.
     pub weather: Weather,
-    pub minutes: f32,      // 360.0 (06:00) .. 1560.0 (02:00 AM)
+    /// Relógio do dia, em minutos de jogo desde a meia-noite.
+    ///
+    /// Vai de 360,0 (06:00) a 1560,0 (02:00 da madrugada seguinte, quando o jogador desmaia);
+    /// valores acima de 1440 são a madrugada, então `minutes / 60` passa de 24. Anda 7 minutos
+    /// de jogo por segundo real em `tick` e fica parado enquanto há modal aberto.
+    pub minutes: f32,
 
-    // Player
+    // ---- Jogador ----
+    /// Mapa onde o jogador está. Muda em `check_warps`, na mina e em `advance_day`.
     pub map: MapId,
+    /// Posição x do jogador, em pixels da simulação: o centro da sua caixa de colisão.
     pub px: f32,
+    /// Posição y do jogador, em pixels da simulação (`y` cresce para o sul).
     pub py: f32,
-    pub pdir: u8,          // 0=down, 1=up, 2=left, 3=right
+    /// Para onde o jogador olha: 0 = baixo (sul), 1 = cima, 2 = esquerda, 3 = direita.
+    ///
+    /// Define o tile à frente (`front_tile`), alvo padrão das ações.
+    pub pdir: u8,
+    /// Fase da animação de caminhada do jogador.
+    ///
+    /// Cresce 9 unidades por segundo real enquanto ele anda e volta a 0 quando para. O renderizador
+    /// 2D usa a parte inteira módulo 4 como quadro do sprite; o HD-2D a divide por 4,5 para achar o
+    /// quadro do clipe de caminhada.
     pub walk_anim: f32,
+    /// Segundos reais que ainda faltam do gesto de ferramenta (0,22 s a 0,32 s ao usar uma).
+    ///
+    /// Só animação: `tick` desconta `dt`; o 2D desenha o golpe e o HD-2D detecta golpes novos
+    /// quando o valor sobe.
     pub swing_timer: f32,
+    /// Energia atual, em pontos. Ferramentas gastam, comida recupera, a virada do dia restaura.
     pub energy: i32,
+    /// Energia máxima (150). Nada a altera depois de `new` e ela não vai para o save.
     pub max_energy: i32,
+    /// Ouro disponível.
     pub gold: u32,
+    /// Ouro dos itens postos hoje na caixa de envio; pago na virada do dia.
     pub pending_shipping_gold: u32,
+    /// Quanto a caixa de envio pagou na última virada do dia.
+    ///
+    /// Escrito por `advance_day`; hoje nenhum outro código o lê, e ele não vai para o save.
     pub last_shipped_gold: u32,
+    /// Ouro ganho na partida inteira (vendas diretas e caixa de envio).
+    ///
+    /// Hoje nenhum código o lê, e ele não vai para o save.
     pub total_earned: u32,
 
-    // Watering can & Tool levels (indices 0..5 for Hoe, WateringCan, Axe, Pickaxe, Scythe)
+    // ---- Regador, ferramentas e progressão ----
+    /// Cargas de água no regador; cada rega gasta uma. Reabastece em água, poço ou fonte.
     pub water_charges: i32,
+    /// Capacidade do regador: 40, mais 30 a cada melhoria do regador na ferraria.
     pub max_water: i32,
-    pub tool_levels: [u8; 5], // 1=Normal, 2=Cobre, 3=Prata, 4=Ouro, 5=Mithril
+    /// Nível (1 a 5) de cada ferramenta básica, indexado por `item - 1`.
+    ///
+    /// Índices: 0 enxada, 1 regador, 2 machado, 3 picareta, 4 foice. Níveis: 1 = normal, 2 = cobre,
+    /// 3 = prata, 4 = ouro, 5 = mithril (máximo).
+    pub tool_levels: [u8; 5],
+    /// Pescaria em andamento: a máquina de estados `FishingMode` e o minijogo (`fishing.rs`).
     pub fishing: FishingState,
+    /// Quantos peixes de cada espécie (índice em `FISHES`) já foram pescados.
     pub fish_caught: [u16; FISH_COUNT],
+    /// XP acumulado por habilidade (índices `SKILL_*` de `progression.rs`).
     pub skill_xp: [u32; SKILL_COUNT],
+    /// Pontos de habilidade ainda não gastos na árvore de progressão.
     pub skill_points: u16,
+    /// Nós da árvore já desbloqueados: o nó `i` de `NODES` acende o bit `1 << i`.
     pub skill_unlocks: u16,
+    /// Estruturas fabricadas e colocadas na fazenda (espantalhos e irrigadores).
     pub structures: Vec<PlacedStructure>,
+    /// Decorações compradas e colocadas pelo jogador (na fazenda e na casa).
     pub decorations: Vec<PlacedDecoration>,
+    /// Nível de reforma da casa: 0 (inicial) a 2.
     pub house_level: u8,
+    /// Cor escolhida para o telhado da casa: 0, 1 ou 2.
     pub house_style: u8,
+    /// Receitas aprendidas: a receita `i` de `COOKING_RECIPES` acende o bit `1 << i`.
     pub recipe_unlocks: u16,
+    /// Modal da cozinha aberto. Como os outros modais, pausa o relógio (`modal_open`).
     pub kitchen_open: bool,
+    /// Efeito de comida ativo (`BUFF_*` de `cooking.rs`), ou `BUFF_NONE`.
     pub buff_kind: u8,
+    /// Minutos de jogo que restam do efeito de comida; `tick` desconta junto com o relógio.
     pub buff_minutes: f32,
 
-    // Inventory
+    // ---- Inventário ----
+    /// Os `INV_SIZE` (24) espaços do inventário.
+    ///
+    /// Os `HOTBAR_SIZE` (10) primeiros formam a barra rápida. `ITEM_NONE` marca espaço vazio.
     pub inv: [InvSlot; INV_SIZE],
+    /// Índice do espaço selecionado (o item "na mão"), em `0..INV_SIZE`.
     pub selected_slot: usize,
 
-    // Input state
-    pub input_mask: u8,    // bit0=up, 1=down, 2=left, 3=right
+    // ---- Entrada ----
+    /// Teclas de movimento seguradas, escritas pelos frontends a cada quadro.
+    ///
+    /// Bit 0 (valor 1) = cima, bit 1 (2) = baixo, bit 2 (4) = esquerda, bit 3 (8) = direita.
+    pub input_mask: u8,
+    /// Coluna do tile destacado pelo cursor (2D) ou pela retícula (HD-2D); -1 = nenhum.
+    ///
+    /// Escrito pelos frontends; o renderizador 2D desenha o destaque nesse tile.
     pub hover_tx: i32,
+    /// Linha do tile destacado; -1 = nenhum.
     pub hover_ty: i32,
 
-    // Maps & Farm
+    // ---- Mapas e fazenda ----
+    /// Grid de tiles da fazenda (ids de `src/tiles.rs`), em ordem de linhas: `y * FARM_W + x`.
     pub farm_tiles: [u8; FARM_W * FARM_H],
+    /// Estado de cada canteiro da fazenda, no mesmo índice de `farm_tiles`.
+    ///
+    /// Arado, regado, cultura e dias de crescimento, obstáculo (pedra, galho, mato...).
     pub farm_plots: [FarmPlot; FARM_W * FARM_H],
+    /// Grid de tiles da Vila Mineral.
     pub town_tiles: [u8; TOWN_W * TOWN_H],
+    /// Grid de tiles da trilha da montanha.
     pub mountain_tiles: [u8; MOUNTAIN_W * MOUNTAIN_H],
-    pub indoor_tiles: [[u8; INDOOR_W * INDOOR_H]; 7], // Farmhouse, General, Ranch, Blacksmith, Tavern, Barn, Coop
+    /// Grids dos sete interiores, todos `INDOOR_W × INDOOR_H`.
+    ///
+    /// Ordem: 0 casa da fazenda, 1 armazém, 2 rancho, 3 ferraria, 4 taverna, 5 celeiro,
+    /// 6 galinheiro (a mesma usada por `get_tile`).
+    pub indoor_tiles: [[u8; INDOOR_W * INDOOR_H]; 7],
+    /// Grid do andar atual da mina, refeito a cada andar por `generate_mine_floor`.
     pub mine_tiles: [u8; MINE_W * MINE_H],
+    /// Dano acumulado em cada rocha do andar, paralelo a `mine_tiles`.
+    ///
+    /// Cada golpe soma a força da picareta; a rocha quebra ao atingir a sua dureza.
     pub mine_damage: [u8; MINE_W * MINE_H],
+    /// Andar atual da mina, em `1..=MINE_FLOORS`.
     pub mine_floor: u16,
+    /// Andar mais fundo já alcançado (limita o elevador da mina).
     pub mine_deepest: u16,
+    /// Rochas quebradas no andar atual; a escada abre quando chega a `mine_stairs_needed`.
     pub mine_broken: u8,
+    /// Semente do layout do andar atual da mina.
+    ///
+    /// Sorteada (`rand_u32`) ao entrar num andar e misturada com o número do andar e a posição
+    /// de cada tile em `generate_mine_floor`.
     pub mine_seed: u32,
+    /// Baús de marco já abertos: bit `andar / 10 - 1` para os andares 10, 20, …, 100.
     pub mine_chests: u16,
-    pub coop_eggs: [u8; INDOOR_W * INDOOR_H],         // 0=none, 1=egg, 2=golden_egg
+    /// Ovos nos ninhos do galinheiro, um valor por tile do interior.
+    ///
+    /// 0 = nada, 1 = ovo, 2 = ovo dourado. Não vai para o save.
+    pub coop_eggs: [u8; INDOOR_W * INDOOR_H],
 
-    // Livestock & Pasture
+    // ---- Animais e pasto ----
+    /// Os animais da fazenda (vacas, galinhas, ovelhas), em qualquer mapa.
+    ///
+    /// O índice é a identidade do animal nas tabelas de `traffic` e nos testes.
     pub animals: Vec<Animal>,
+    /// Porções de ração no cocho.
+    ///
+    /// Cada ração posta rende 3; `advance_day` desconta uma por animal que não comeu no dia.
     pub trough_feed: u16,
 
-    // Villagers & Romances
+    // ---- Aldeões e romance ----
+    /// Estado dos 9 aldeões (`NPC_COUNT`), indexado pelo id de `NPCS`.
+    ///
+    /// Os 5 primeiros (`0..ROMANCE_COUNT`) são os pretendentes; os 4 últimos, os lojistas.
     pub npcs: [NpcState; NPC_COUNT],
+    /// Id do aldeão com quem o jogador se casou, se casou.
     pub married_to: Option<usize>,
 
-    // Particles & Ambient Wildlife
+    // ---- Partículas e bichinhos do cenário ----
+    /// Pool fixo de 160 partículas; slots com `active == false` estão livres.
+    ///
+    /// Efeitos de ação, fumaça, chuva, pétalas; nada é alocado ao soltar partículas. Desenhadas
+    /// pelo renderizador 2D; o HD-2D tem partículas próprias.
     pub particles: [Particle; 160],
+    /// Os 14 bichinhos do cenário (borboletas e pardais).
+    ///
+    /// Animados em `tick` e desenhados pelos dois frontends.
     pub critters: [Critter; 14],
 
-    // UI Modal / Event feedback for JS frontend
-    pub active_shop: u8,          // 0=none, 1=GeneralStore, 2=Ranch, 3=Blacksmith, 4=Tavern
-    pub active_dialogue_npc: i32, // -1 = none, 0..8 = NPC id
+    // ---- Modais e mensagens para a interface ----
+    /// Loja aberta: 0 = nenhuma, 1 = armazém, 2 = rancho, 3 = ferraria, 4 = taverna.
+    ///
+    /// O mesmo código de `NpcDef::vendor_kind`. Diferente de 0 conta como modal aberto.
+    pub active_shop: u8,
+    /// Aldeão cujo diálogo está aberto (`0..NPC_COUNT`), ou -1 quando nenhum.
+    ///
+    /// É `i32` por causa do -1, que vai assim mesmo para o JSON da UI.
+    pub active_dialogue_npc: i32,
+    /// Fala principal do diálogo aberto.
     pub dialogue_text: String,
+    /// Linha secundária do diálogo (evento de coração, receita aprendida, afeição ganha).
     pub dialogue_sub: String,
+    /// Mensagem curta de rodapé (toast) exibida pelos HUDs.
     pub toast_text: String,
+    /// Segundos reais que o toast ainda fica visível; `tick` desconta.
     pub toast_timer: f32,
+    /// Resumo da manhã escrito por `advance_day`.
+    ///
+    /// Enquanto não estiver vazio é um modal (pausa o relógio); o jogador o dispensa e ele volta
+    /// a ficar vazio.
     pub morning_summary: String,
+    /// Dica de contexto do HUD (por exemplo `[E / Clique] Conversar com Ann`).
+    ///
+    /// Recalculada no fim de cada `tick` por `update_context_hint`.
     pub context_hint: String,
 
-    // Audio queue
+    // ---- Fila de sons (ver `push_sfx` / `pop_sfx`) ----
+    /// Buffer circular de ids `SFX_*` à espera de um frontend.
+    ///
+    /// Cabem 15: uma posição fica sempre vazia (ver `push_sfx`).
     pub sfx_queue: [u8; 16],
+    /// Próxima posição a ler (`pop_sfx`).
     pub sfx_head: usize,
+    /// Próxima posição a escrever (`push_sfx`). A fila está vazia quando `sfx_head == sfx_tail`.
     pub sfx_tail: usize,
 
-    // Framebuffers in WASM memory
+    // ---- Buffers lidos pelo JavaScript direto da memória do WASM ----
+    //
+    // Ficam dentro do `Game` (e não em variáveis locais) porque a função exportada devolve um
+    // ponteiro para eles: o buffer precisa continuar vivo depois que ela retorna, até o JS ler.
+    /// Framebuffer do renderizador 2D: `SCREEN_W * SCREEN_H` (480 × 270) pixels.
+    ///
+    /// Cada `u32` está no formato de `render::rgba` (R no byte mais baixo), que na memória
+    /// little-endian do WASM fica R, G, B, A — o layout que `ImageData` espera. `render_frame`
+    /// (`wasm_api.rs`) devolve o ponteiro.
     pub fb: Vec<u32>,
+    /// Ícone de item 16 × 16, desenhado sob demanda por `render_item_icon`.
     pub icon_buf: [u32; 16 * 16],
+    /// Retrato de aldeão 48 × 48, desenhado sob demanda por `render_portrait`.
     pub portrait_buf: [u32; 48 * 48],
+    /// JSON com o estado da interface, montado por `build_ui_json` (`wasm_api.rs`).
     pub ui_json: String,
+    /// Texto do save exportado por `export_save` (`wasm_api.rs`).
     pub save_json: String,
 }
 
+/// Cenários de espaço compartilhado (portas, porteira, ponte) rodando o `tick` real.
 #[cfg(test)]
 mod traffic_tests;
 
 impl Game {
+    /// Cria uma partida nova: Dia 1 da Primavera do Ano 1, 06:00, o jogador na fazenda.
+    ///
+    /// Monta o estado em duas etapas:
+    ///
+    /// 1. o literal do struct fixa os valores iniciais (650 de ouro, 150 de energia, regador
+    ///    com 40 cargas, ferramentas no nível 1, sementes fixas do RNG e da mina);
+    /// 2. as chamadas seguintes preenchem o que depende de lógica: os mapas (`build_maps`), o
+    ///    primeiro andar da mina, o inventário e os animais iniciais (`setup_starter_state`),
+    ///    os bichinhos do cenário, os aldeões pela agenda das 06:00 e os animais.
+    ///
+    /// Os aldeões nascem com `map: MapId::Farmhouse`, um valor provisório: como `place_npc` só
+    /// reposiciona quem muda de mapa, isso garante que `update_npc_schedules` ponha cada um no
+    /// seu lugar.
+    ///
+    /// Determinística: como todas as sementes são fixas, duas chamadas produzem o mesmo estado
+    /// (os testes de determinismo dependem disso). Aloca o framebuffer e reserva capacidade para
+    /// os textos de UI e save.
     pub fn new() -> Self {
         let mut g = Self {
             rng: 0xC0FFEE42,
@@ -161,8 +437,9 @@ impl Game {
             season: Season::Primavera,
             year: 1,
             weather: Weather::Sunny,
-            minutes: 360.0, // 06:00 AM
+            minutes: 360.0, // 06:00
             map: MapId::Farm,
+            // Na frente da casa da fazenda: tile (11, 8), em pixels.
             px: 11.5 * 16.0,
             py: 8.2 * 16.0,
             pdir: 0,
@@ -196,6 +473,7 @@ impl Game {
             town_tiles: [0; TOWN_W * TOWN_H],
             mountain_tiles: [0; MOUNTAIN_W * MOUNTAIN_H],
             indoor_tiles: [[0; INDOOR_W * INDOOR_H]; 7],
+            // 41 = `tiles::CAVE_FLOOR`; `generate_mine_floor` logo abaixo refaz o andar.
             mine_tiles: [41; MINE_W * MINE_H],
             mine_damage: [0; MINE_W * MINE_H],
             mine_floor: 1,
@@ -206,6 +484,8 @@ impl Game {
             coop_eggs: [0; INDOOR_W * INDOOR_H],
             animals: Vec::with_capacity(16),
             trough_feed: 6,
+            // Valores provisórios (mapa, posição): `update_npc_schedules` posiciona cada um.
+            // 50 pontos de amizade = meio coração (100 por coração).
             npcs: core::array::from_fn(|id| NpcState {
                 id,
                 map: MapId::Farmhouse,
@@ -255,10 +535,35 @@ impl Game {
         g.setup_starter_state();
         g.init_critters();
         g.update_npc_schedules();
+        // Redundante: `update_npc_schedules` já termina chamando `sync_animal_locations`.
         g.sync_animal_locations();
         g
     }
 
+    /// Sorteia o próximo número pseudoaleatório de 32 bits (xorshift32 de Marsaglia).
+    ///
+    /// **Algoritmo**: três "xor com deslocamento" sobre o estado `x`, com o trio (13, 17, 5):
+    ///
+    /// ```text
+    /// x ^= x << 13
+    /// x ^= x >> 17
+    /// x ^= x << 5
+    /// ```
+    ///
+    /// Cada passo é uma transformação linear invertível sobre os 32 bits; com esse trio, qualquer
+    /// estado diferente de zero percorre todos os 2³² − 1 valores não nulos antes de se repetir.
+    /// Zero é ponto fixo (0 gera 0 para sempre), por isso a semente nunca é 0. É barato (O(1),
+    /// só deslocamentos e xor) e suficiente para sorteios de jogo; não serve para criptografia.
+    ///
+    /// **Por que determinismo importa**: a mesma semente e a mesma sequência de chamadas dão
+    /// sempre os mesmos sorteios (clima, colheitas, mina, partículas). Isso torna testes,
+    /// jornadas automáticas e reproduções de bugs repetíveis. Como o estado é um só para o jogo
+    /// inteiro, cada número depende de *quantas* chamadas vieram antes — e as partículas
+    /// ambientes de `tick` também sorteiam, então a sequência muda com o número de quadros. Por
+    /// isso o vagar dos animais usa um hash por animal (`Traffic::next_decision`) em vez daqui.
+    ///
+    /// Uso típico: `rand_u32() % n` para um inteiro em `0..n` (o viés do módulo é desprezível
+    /// para `n` pequeno). Efeito colateral: avança `rng`.
     #[inline]
     pub fn rand_u32(&mut self) -> u32 {
         let mut x = self.rng;
@@ -269,6 +574,13 @@ impl Game {
         x
     }
 
+    /// Enfileira um efeito sonoro (`SFX_*`) para os frontends tocarem.
+    ///
+    /// A fila é um buffer circular de `sfx_queue.len()` (16) posições: `sfx_tail` aponta onde
+    /// escrever e `sfx_head` onde ler, e os dois dão a volta com `% len`. Uma posição fica
+    /// sempre vazia para distinguir "cheia" (`tail + 1 == head`, módulo 16) de "vazia"
+    /// (`tail == head`), então cabem 15 sons. Com a fila cheia o som novo é descartado em
+    /// silêncio: a fila nunca cresce. O(1).
     pub fn push_sfx(&mut self, sfx: u8) {
         let next = (self.sfx_tail + 1) % self.sfx_queue.len();
         if next != self.sfx_head {
@@ -277,6 +589,11 @@ impl Game {
         }
     }
 
+    /// Retira o som mais antigo da fila; devolve 0 quando ela está vazia.
+    ///
+    /// Os frontends chamam em laço até receber 0, a cada quadro: o 2D pela exportação
+    /// `pop_sfx` de `wasm_api.rs` (laço em `web/app.js`), o HD-2D em
+    /// `crates/cozy_hd2d/src/audio.rs`. Por isso nenhum `SFX_*` vale 0. O(1).
     pub fn pop_sfx(&mut self) -> u8 {
         if self.sfx_head == self.sfx_tail {
             return 0;
@@ -286,16 +603,43 @@ impl Game {
         s
     }
 
+    /// Mostra uma mensagem curta (toast) por 3,8 segundos reais, substituindo a anterior.
+    ///
+    /// Reaproveita a `String` existente (`clear` + `push_str`), que só realoca se o texto novo
+    /// não couber. `tick` desconta `toast_timer`; os HUDs dos dois frontends exibem `toast_text`
+    /// enquanto o timer for positivo.
     pub fn show_toast(&mut self, msg: &str) {
         self.toast_text.clear();
         self.toast_text.push_str(msg);
         self.toast_timer = 3.8;
     }
 
+    /// Solta até `count` partículas em volta de `(wx, wy)`, em pixels da simulação.
+    ///
+    /// * `color`: cor no formato de `render::rgba`;
+    /// * `kind`: tipo da partícula (0 pixel com gravidade, 1 coração, 2 água, 3 folha/pétala,
+    ///   4 brilho, 5 fumaça — ver `Particle`).
+    ///
+    /// Percorre o pool fixo `particles` ocupando os slots livres; com o pool cheio, solta menos
+    /// (ou nenhuma). Cada partícula consome dois sorteios do RNG:
+    ///
+    /// ```text
+    /// r1 = (rand % 100) / 50 - 1.0      em [-1,0; 0,98]: espalhamento horizontal
+    /// r2 = (rand % 100) / 50 - 1.3      em [-1,3; 0,68]: puxado para cima (y negativo)
+    /// posição = (wx + 4·r1, wy + 3·r2)                 até ±4 px em x
+    /// vx      = 26·r1                                  px/s
+    /// vy      = -18 - 10·|r2|   corações (1) e fumaça (5): sobem devagar
+    ///         = 28·r2 - 10      demais: um "estouro", quase sempre para cima
+    /// vida    = 1,1 s (coração) ou 0,55 s
+    /// ```
+    ///
+    /// O(tamanho do pool) por chamada; não aloca. Quem desenha é o renderizador 2D.
     pub fn spawn_particles(&mut self, wx: f32, wy: f32, count: usize, color: u32, kind: u8) {
         let mut spawned = 0;
         for i in 0..self.particles.len() {
             if !self.particles[i].active {
+                // Sorteia antes de pegar `&mut self.particles[i]`: `rand_u32` também precisa
+                // de `&mut self`, e o borrow checker não deixa os dois empréstimos juntos.
                 let r1 = (self.rand_u32() % 100) as f32 / 50.0 - 1.0;
                 let r2 = (self.rand_u32() % 100) as f32 / 50.0 - 1.3;
                 let p = &mut self.particles[i];
@@ -317,11 +661,20 @@ impl Game {
         }
     }
 
+    /// Coloca `count` unidades de `item` no inventário; devolve se coube.
+    ///
+    /// 1. `ITEM_NONE` ou `count == 0`: nada a fazer, devolve `true`;
+    /// 2. itens que não são ferramenta empilham no primeiro espaço que já tem o mesmo item (a
+    ///    soma satura em `u16::MAX`: o excesso some);
+    /// 3. senão, ocupam o primeiro espaço vazio;
+    /// 4. sem espaço: devolve `false` e o inventário fica como estava.
+    ///
+    /// Ferramentas nunca empilham: cada uma ocupa um espaço. O(`INV_SIZE`).
     pub fn add_item(&mut self, item: u16, mut count: u16) -> bool {
         if item == ITEM_NONE || count == 0 {
             return true;
         }
-        // Stack with existing
+        // Empilha com um espaço que já tem o item.
         if !item_is_tool(item) {
             for s in self.inv.iter_mut() {
                 if s.item == item {
@@ -330,7 +683,7 @@ impl Game {
                 }
             }
         }
-        // Empty slot
+        // Senão, o primeiro espaço vazio; `count` zerado sinaliza que coube.
         for s in self.inv.iter_mut() {
             if s.item == ITEM_NONE {
                 s.item = item;
@@ -342,6 +695,10 @@ impl Game {
         count == 0
     }
 
+    /// Gasta `qty` unidades do espaço `slot`, se houver o bastante; devolve se gastou.
+    ///
+    /// Índice inválido, espaço vazio ou quantidade insuficiente: devolve `false` sem mudar nada.
+    /// Esvaziar o espaço o marca como `ITEM_NONE`.
     pub fn consume_slot(&mut self, slot: usize, qty: u16) -> bool {
         if slot >= INV_SIZE || self.inv[slot].item == ITEM_NONE || self.inv[slot].count < qty {
             return false;

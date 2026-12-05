@@ -2,6 +2,7 @@
 //! e solidez — a base de colisão, picking e renderização.
 
 use super::*;
+use crate::tiles::{self, obstacle};
 
 impl Game {
     pub fn map_dims(&self, map: MapId) -> (usize, usize) {
@@ -17,7 +18,7 @@ impl Game {
     pub fn get_tile(&self, map: MapId, tx: i32, ty: i32) -> u8 {
         let (w, h) = self.map_dims(map);
         if tx < 0 || ty < 0 || tx >= w as i32 || ty >= h as i32 {
-            return 15;
+            return tiles::TREE;
         }
         let idx = (ty as usize) * w + (tx as usize);
         match map {
@@ -38,10 +39,10 @@ impl Game {
     pub fn tile_neighbors(&self, map: MapId, tx: i32, ty: i32, tile: u8) -> u8 {
         let same = |nt: u8| -> bool {
             match tile {
-                1 => matches!(nt, 1 | 2 | 7),
-                2 => matches!(nt, 1 | 2 | 5 | 7 | 16),
-                3 => matches!(nt, 3 | 5),
-                4 => matches!(nt, 4 | 6),
+                tiles::DIRT_PATH => matches!(nt, tiles::DIRT_PATH | tiles::COBBLESTONE | tiles::DOOR_MAT),
+                tiles::COBBLESTONE => matches!(nt, tiles::DIRT_PATH | tiles::COBBLESTONE | tiles::WOOD_FLOOR | tiles::DOOR_MAT | tiles::FOUNTAIN),
+                tiles::WATER => matches!(nt, tiles::WATER | tiles::WOOD_FLOOR),
+                tiles::FENCE => matches!(nt, tiles::FENCE | tiles::WALL),
                 _ => nt == tile,
             }
         };
@@ -84,12 +85,37 @@ impl Game {
             return true;
         }
         let t = self.get_tile(map, tx, ty);
-        if matches!(t, 3 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 19..=25 | 27 | 28 | 30..=33 | 35 | 37..=39 | 42..=46 | 49 | 52 | 53 | 54) {
+        if matches!(
+            t,
+            tiles::WATER
+                | tiles::FENCE
+                | tiles::WALL
+                | tiles::COUNTER
+                | tiles::SHIPPING_BIN
+                | tiles::WELL
+                | tiles::TROUGH
+                | tiles::BED
+                | tiles::STREETLAMP
+                | tiles::TREE
+                | tiles::FOUNTAIN
+                | tiles::NESTING_BOX
+                | tiles::BERRY_BUSH..=tiles::POTTED_PLANT
+                | tiles::BENCH
+                | tiles::LOG_PILE
+                | tiles::RAISED_PLANTER..=tiles::SPRINKLER_PLUS
+                | tiles::DECOR_FENCE
+                | tiles::DECOR_TABLE..=tiles::DECOR_LAMP
+                | tiles::CAVE_WALL..=tiles::CRYSTAL_VEIN
+                | tiles::CHEST
+                | tiles::CLIFF
+                | tiles::SIGN
+                | tiles::STOVE
+        ) {
             return true;
         }
         if map == MapId::Farm {
             let obs = self.farm_plots[(ty as usize) * FARM_W + (tx as usize)].obstacle;
-            if matches!(obs, 2 | 3 | 4) {
+            if matches!(obs, obstacle::STONE | obstacle::BRANCH | obstacle::ORE_ROCK) {
                 return true; // Rocks & branches block walking until cleared!
             }
         }

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::progression::NODE_MASTER_SEASONING;
+use crate::tiles::{self, obstacle};
 
 impl Game {
     pub(super) fn update_context_hint(&mut self) {
@@ -11,21 +12,21 @@ impl Game {
         if self.map == MapId::Mine {
             let tile = self.get_tile(self.map, fx, fy);
             self.context_hint = match tile {
-                43..=46 => "[Picareta + Espaço / Clique] Quebrar rocha".into(),
-                49 => "[E / Clique] Abrir baú de marco".into(),
-                50 => format!("Escada selada · {}/{} rochas", self.mine_broken, self.mine_stairs_needed()),
-                51 => "[E / Clique] Coletar Cogumelo Luminoso".into(),
-                47 => "Elevador de saída · caminhe sobre ele".into(),
-                48 => "Escada revelada · caminhe sobre ela".into(),
+                tiles::ROCK..=tiles::CRYSTAL_VEIN => "[Picareta + Espaço / Clique] Quebrar rocha".into(),
+                tiles::CHEST => "[E / Clique] Abrir baú de marco".into(),
+                tiles::STAIRS_SEALED => format!("Escada selada · {}/{} rochas", self.mine_broken, self.mine_stairs_needed()),
+                tiles::MUSHROOM => "[E / Clique] Coletar Cogumelo Luminoso".into(),
+                tiles::LIFT => "Elevador de saída · caminhe sobre ele".into(),
+                tiles::STAIRS_OPEN => "Escada revelada · caminhe sobre ela".into(),
                 _ => format!("Mina {} / {} · {}", self.mine_floor, MINE_FLOORS, crate::mine::mine_biome(self.mine_floor)),
             };
             return;
         }
-        if self.map == MapId::Mountain && self.get_tile(self.map, fx, fy) == 40 {
+        if self.map == MapId::Mountain && self.get_tile(self.map, fx, fy) == tiles::CAVE_ENTRANCE {
             self.context_hint.push_str("Entrada da Mina · caminhe pela abertura da caverna");
             return;
         }
-        if self.map == MapId::Farmhouse && self.get_tile(self.map, fx, fy) == 54 {
+        if self.map == MapId::Farmhouse && self.get_tile(self.map, fx, fy) == tiles::STOVE {
             self.context_hint.push_str("[E / Clique] Cozinhar no fogão · [C] livro de receitas");
             return;
         }
@@ -92,9 +93,9 @@ impl Game {
                         if let Some(ck) = CropKind::from_u8(plot.crop) {
                             self.context_hint.push_str(&format!("[E / Clique] Colher {} maduro!", ck.def().name));
                         }
-                    } else if plot.obstacle == 7 {
+                    } else if plot.obstacle == obstacle::EGG {
                         self.context_hint.push_str("[E / Clique] Coletar Ovo Fresco!");
-                    } else if plot.obstacle == 5 {
+                    } else if plot.obstacle == obstacle::WILDFLOWER {
                         self.context_hint.push_str("[E / Clique] Colher Flor Silvestre!");
                     }
                 }
@@ -113,14 +114,14 @@ impl Game {
             }
             return;
         }
-        if self.map == MapId::Farmhouse && t == 54 {
+        if self.map == MapId::Farmhouse && t == tiles::STOVE {
             self.kitchen_open = true;
             self.push_sfx(SFX_DOOR);
             return;
         }
 
         // Shop counter inside any shop!
-        if t == 8 {
+        if t == tiles::COUNTER {
             self.active_shop = match self.map {
                 MapId::GeneralStore => 1,
                 MapId::RanchShop => 2,
@@ -135,7 +136,7 @@ impl Game {
         }
 
         // Bed -> Sleep!
-        if t == 13 {
+        if t == tiles::BED {
             self.advance_day(false);
             return;
         }
@@ -152,13 +153,13 @@ impl Game {
         }
 
         // Shipping bin
-        if t == 10 {
+        if t == tiles::SHIPPING_BIN {
             self.ship_selected_item();
             return;
         }
 
         // Feed trough
-        if t == 12 {
+        if t == tiles::TROUGH {
             self.fill_trough();
             return;
         }
@@ -246,24 +247,24 @@ impl Game {
             self.place_decoration(tx, ty);
             return;
         }
-        if tile == 54 && self.map == MapId::Farmhouse {
+        if tile == tiles::STOVE && self.map == MapId::Farmhouse {
             self.kitchen_open = true;
             self.push_sfx(SFX_DOOR);
             return;
         }
-        if tile == 8 {
+        if tile == tiles::COUNTER {
             self.interact();
             return;
         }
-        if tile == 13 {
+        if tile == tiles::BED {
             self.advance_day(false);
             return;
         }
-        if tile == 10 && held != ITEM_NONE && !item_is_tool(held) {
+        if tile == tiles::SHIPPING_BIN && held != ITEM_NONE && !item_is_tool(held) {
             self.ship_selected_item();
             return;
         }
-        if tile == 12 {
+        if tile == tiles::TROUGH {
             self.fill_trough();
             return;
         }
@@ -294,7 +295,7 @@ impl Game {
         let (food_buff_kind, food_buff_minutes) = food_buff(held);
         if restore > 0 && (self.energy < self.max_energy || food_buff_kind != BUFF_NONE) && item_is_seed(held).is_none() {
             // Only eat if not clicking shipping bin or NPC
-            if tile != 10 {
+            if tile != tiles::SHIPPING_BIN {
                 self.energy = (self.energy + restore).min(self.max_energy);
                 if food_buff_kind != BUFF_NONE {
                     self.buff_kind = food_buff_kind;
@@ -314,7 +315,7 @@ impl Game {
             if self.map == MapId::Farm && tx >= 0 && ty >= 0 && (tx as usize) < FARM_W && (ty as usize) < FARM_H {
                 let idx = (ty as usize) * FARM_W + (tx as usize);
                 let plot = &mut self.farm_plots[idx];
-                if plot.tilled && !plot.has_crop && plot.obstacle == 0 {
+                if plot.tilled && !plot.has_crop && plot.obstacle == obstacle::NONE {
                     plot.has_crop = true;
                     plot.crop = crop_kind as u8;
                     plot.days_grown = 0;
@@ -334,7 +335,7 @@ impl Game {
         // Using one of the 5 Core Farm Tools!
         if (ITEM_HOE..=ITEM_SCYTHE).contains(&held) {
             //Refill watering can at any water tile or well without spending energy!
-            if held == ITEM_WATERING_CAN && matches!(tile, 3 | 11 | 16) {
+            if held == ITEM_WATERING_CAN && matches!(tile, tiles::WATER | tiles::WELL | tiles::FOUNTAIN) {
                 self.water_charges = self.max_water;
                 self.swing_timer = 0.32;
                 self.push_sfx(SFX_WATER);

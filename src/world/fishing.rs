@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::progression::{NODE_GENEROUS_ANGLER, NODE_STEADY_HAND, NODE_TREASURE_HUNTER, SKILL_FISHING};
+use crate::tiles;
 
 impl Game {
     pub fn find_cast_water_tile(&self, target_tx: i32, target_ty: i32) -> Option<(i32, i32, u8)> {
@@ -10,7 +11,7 @@ impl Game {
         let pty = (self.py as i32) >> 4;
         if target_tx >= 0 && target_ty >= 0 && (target_tx - ptx).abs() <= 4 && (target_ty - pty).abs() <= 4 {
             let t = self.get_tile(self.map, target_tx, target_ty);
-            if matches!(t, 3 | 16) {
+            if matches!(t, tiles::WATER | tiles::FOUNTAIN) {
                 return Some((target_tx, target_ty, t));
             }
         }
@@ -24,7 +25,7 @@ impl Game {
             let wx = ptx + dx * dist;
             let wy = pty + dy * dist;
             let t = self.get_tile(self.map, wx, wy);
-            if matches!(t, 3 | 16) {
+            if matches!(t, tiles::WATER | tiles::FOUNTAIN) {
                 return Some((wx, wy, t));
             }
         }
@@ -55,7 +56,7 @@ impl Game {
                 7 // Rei Dourado!
             } else if night_or_rain && r < 48 {
                 6 // Enguia da Chuva!
-            } else if wtile == 16 {
+            } else if wtile == tiles::FOUNTAIN {
                 if r < 65 { 3 } else { 0 } // Carpa Rosada na Fonte!
             } else if self.map == MapId::Town {
                 if r < 42 {

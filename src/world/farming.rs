@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::progression::{NODE_HARVEST_HANDS, SKILL_FARMING};
+use crate::tiles::{self, obstacle};
 
 impl Game {
     pub(super) fn compute_tool_area(&self, tx: i32, ty: i32, item: u16, tier: u8) -> Vec<(i32, i32)> {
@@ -47,9 +48,9 @@ impl Game {
             ITEM_HOE => {
                 self.push_sfx(SFX_HOE);
                 // Prevent tilling inside fenced animal pasture (x 26..=40, y 3..=13)
-                if tile == 0 && !((26..=40).contains(&tx) && (3..=13).contains(&ty)) {
+                if tile == tiles::GRASS && !((26..=40).contains(&tx) && (3..=13).contains(&ty)) {
                     let obs = self.farm_plots[idx].obstacle;
-                    if obs == 0 && !self.farm_plots[idx].tilled {
+                    if obs == obstacle::NONE && !self.farm_plots[idx].tilled {
                         self.farm_plots[idx].tilled = true;
                         if self.weather == Weather::Rainy {
                             self.farm_plots[idx].watered = true;
@@ -83,13 +84,13 @@ impl Game {
             }
             ITEM_AXE => {
                 self.push_sfx(SFX_CHOP);
-                if self.farm_plots[idx].obstacle == 3 {
-                    self.farm_plots[idx].obstacle = 0;
+                if self.farm_plots[idx].obstacle == obstacle::BRANCH {
+                    self.farm_plots[idx].obstacle = obstacle::NONE;
                     self.add_item(ITEM_WOOD, 2);
                     self.spawn_particles(wx, wy, 8, hex(0xB57845), 0);
                     return true;
-                } else if self.farm_plots[idx].obstacle == 1 {
-                    self.farm_plots[idx].obstacle = 0;
+                } else if self.farm_plots[idx].obstacle == obstacle::WEED {
+                    self.farm_plots[idx].obstacle = obstacle::NONE;
                     self.spawn_particles(wx, wy, 5, hex(0x59B548), 0);
                     return true;
                 }
@@ -99,13 +100,13 @@ impl Game {
                 self.push_sfx(SFX_PICK);
                 if self.retrieve_structure(tx, ty) { return true; }
                 let obs = self.farm_plots[idx].obstacle;
-                if obs == 2 {
-                    self.farm_plots[idx].obstacle = 0;
+                if obs == obstacle::STONE {
+                    self.farm_plots[idx].obstacle = obstacle::NONE;
                     self.add_item(ITEM_STONE, 2);
                     self.spawn_particles(wx, wy, 8, hex(0x9BA4B5), 0);
                     return true;
-                } else if obs == 4 {
-                    self.farm_plots[idx].obstacle = 0;
+                } else if obs == obstacle::ORE_ROCK {
+                    self.farm_plots[idx].obstacle = obstacle::NONE;
                     self.add_item(ITEM_STONE, 1);
                     self.add_item(ITEM_ORE, 2);
                     self.spawn_particles(wx, wy, 10, hex(0xFFA03B), 4);
@@ -121,13 +122,13 @@ impl Game {
             ITEM_SCYTHE => {
                 self.push_sfx(SFX_SCYTHE);
                 let obs = self.farm_plots[idx].obstacle;
-                if obs == 6 {
-                    self.farm_plots[idx].obstacle = 0;
+                if obs == obstacle::TALL_GRASS {
+                    self.farm_plots[idx].obstacle = obstacle::NONE;
                     self.add_item(ITEM_FODDER, 2);
                     self.spawn_particles(wx, wy, 7, hex(0x8BE05C), 0);
                     return true;
-                } else if obs == 1 {
-                    self.farm_plots[idx].obstacle = 0;
+                } else if obs == obstacle::WEED {
+                    self.farm_plots[idx].obstacle = obstacle::NONE;
                     if (self.rand_u32() & 3) == 0 {
                         let seed_off = (self.rand_u32() % 4) as u16;
                         self.add_item(ITEM_SEED_BASE + seed_off, 1);
@@ -164,16 +165,16 @@ impl Game {
         let wx = (tx * 16 + 8) as f32;
         let wy = (ty * 16 + 8) as f32;
 
-        if self.farm_plots[idx].obstacle == 7 {
-            self.farm_plots[idx].obstacle = 0;
+        if self.farm_plots[idx].obstacle == obstacle::EGG {
+            self.farm_plots[idx].obstacle = obstacle::NONE;
             self.add_item(ITEM_EGG, 1);
             self.push_sfx(SFX_HARVEST);
             self.spawn_particles(wx, wy, 7, hex(0xFFF3B0), 4);
             self.show_toast("Ovo Fresco coletado! 🥚");
             return true;
         }
-        if self.farm_plots[idx].obstacle == 5 {
-            self.farm_plots[idx].obstacle = 0;
+        if self.farm_plots[idx].obstacle == obstacle::WILDFLOWER {
+            self.farm_plots[idx].obstacle = obstacle::NONE;
             self.add_item(ITEM_WILDFLOWER, 1);
             self.push_sfx(SFX_HARVEST);
             self.spawn_particles(wx, wy, 6, hex(0xFF85AD), 4);

@@ -2,6 +2,7 @@ use crate::types::*;
 use crate::cooking::BUFF_MINING;
 use crate::progression::{NODE_LAPIDARY, NODE_MOUNTAIN_ECHO, NODE_PROSPECTOR_EYE, SKILL_MINING};
 use crate::render::hex;
+use crate::tiles;
 use crate::world::{Game, SFX_COIN, SFX_DOOR, SFX_ERROR, SFX_PICK, SFX_UPGRADE};
 
 pub const MINE_W: usize = 36;
@@ -40,7 +41,7 @@ impl Game {
                 let idx = y * MINE_W + x;
                 self.mine_damage[idx] = 0;
                 if x == 0 || y == 0 || x == MINE_W - 1 || y == MINE_H - 1 {
-                    self.mine_tiles[idx] = 42;
+                    self.mine_tiles[idx] = tiles::CAVE_WALL;
                     continue;
                 }
                 let near_entry = x <= 6 && y <= 6;
@@ -58,33 +59,33 @@ impl Game {
                 let wall_cluster = cluster_x < 3 && cluster_y < 2
                     && mix(self.mine_seed ^ ((x / 10) as u32) ^ ((y / 8) as u32).wrapping_mul(7919)) % 4 != 0;
                 self.mine_tiles[idx] = if near_entry || near_stairs || route || (self.mine_floor % 10 == 0 && near_chest) {
-                    41
+                    tiles::CAVE_FLOOR
                 } else if wall_cluster {
-                    42
+                    tiles::CAVE_WALL
                 } else if roll < 13 {
-                    43
+                    tiles::ROCK
                 } else if roll < 20 {
-                    44
+                    tiles::ORE_VEIN
                 } else if roll < 23 && self.mine_floor >= 12 {
-                    45
+                    tiles::GEM_VEIN
                 } else if roll < 25 && self.mine_floor >= 45 {
-                    46
+                    tiles::CRYSTAL_VEIN
                 } else if roll == 99 {
-                    51
+                    tiles::MUSHROOM
                 } else {
-                    41
+                    tiles::CAVE_FLOOR
                 };
             }
         }
-        self.mine_tiles[MINE_ENTRY.1 * MINE_W + MINE_ENTRY.0] = 47;
+        self.mine_tiles[MINE_ENTRY.1 * MINE_W + MINE_ENTRY.0] = tiles::LIFT;
         if self.mine_floor < MINE_FLOORS {
             self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] =
-                if self.mine_broken >= self.mine_stairs_needed() { 48 } else { 50 };
+                if self.mine_broken >= self.mine_stairs_needed() { tiles::STAIRS_OPEN } else { tiles::STAIRS_SEALED };
         }
         if self.mine_floor % 10 == 0 {
             let bit = 1 << (self.mine_floor / 10 - 1);
             if self.mine_chests & bit == 0 {
-                self.mine_tiles[13 * MINE_W + 18] = 49;
+                self.mine_tiles[13 * MINE_W + 18] = tiles::CHEST;
             }
         }
     }
@@ -136,8 +137,8 @@ impl Game {
         }
         let idx = ty as usize * MINE_W + tx as usize;
         let tile = self.mine_tiles[idx];
-        if !(43..=46).contains(&tile) { return false; }
-        let item = match tile { 43 => ITEM_STONE, 44 if self.mine_floor >= 26 => ITEM_IRON, 44 => ITEM_ORE, 45 => ITEM_GEM, _ => ITEM_CRYSTAL };
+        if !(tiles::ROCK..=tiles::CRYSTAL_VEIN).contains(&tile) { return false; }
+        let item = match tile { tiles::ROCK => ITEM_STONE, tiles::ORE_VEIN if self.mine_floor >= 26 => ITEM_IRON, tiles::ORE_VEIN => ITEM_ORE, tiles::GEM_VEIN => ITEM_GEM, _ => ITEM_CRYSTAL };
         if !self.inv.iter().any(|slot| slot.item == item || slot.item == ITEM_NONE) {
             self.show_toast("Mochila cheia! Guarde ou venda itens antes de minerar.");
             self.push_sfx(SFX_ERROR);
@@ -150,7 +151,7 @@ impl Game {
             return true;
         }
         let strength = 1 + u8::from(self.tool_levels[3] >= 3) + u8::from(self.tool_levels[3] >= 5);
-        let toughness = match tile { 43 => 1, 44 => 2, _ => 3 };
+        let toughness = match tile { tiles::ROCK => 1, tiles::ORE_VEIN => 2, _ => 3 };
         self.mine_damage[idx] = self.mine_damage[idx].saturating_add(strength);
         self.energy -= cost;
         self.swing_timer = 0.32;
@@ -162,18 +163,18 @@ impl Game {
             self.show_toast("A rocha rachou! Mais um golpe de picareta.");
             return true;
         }
-        self.mine_tiles[idx] = 41;
+        self.mine_tiles[idx] = tiles::CAVE_FLOOR;
         self.mine_damage[idx] = 0;
         self.mine_broken = self.mine_broken.saturating_add(1);
-        let extra = if (tile == 44 && self.has_node(NODE_PROSPECTOR_EYE) && self.rand_u32() % 4 == 0)
-            || (tile >= 45 && self.has_node(NODE_LAPIDARY) && self.rand_u32() % 3 == 0) { 1 } else { 0 };
-        let amount = 1 + extra + u16::from(tile == 44 && self.buff_active(BUFF_MINING));
+        let extra = if (tile == tiles::ORE_VEIN && self.has_node(NODE_PROSPECTOR_EYE) && self.rand_u32() % 4 == 0)
+            || (tile >= tiles::GEM_VEIN && self.has_node(NODE_LAPIDARY) && self.rand_u32() % 3 == 0) { 1 } else { 0 };
+        let amount = 1 + extra + u16::from(tile == tiles::ORE_VEIN && self.buff_active(BUFF_MINING));
         self.add_item(item, amount);
-        self.gain_skill_xp(SKILL_MINING, if tile == 43 { 6 } else { 12 });
-        if tile >= 45 { self.push_sfx(SFX_COIN); }
+        self.gain_skill_xp(SKILL_MINING, if tile == tiles::ROCK { 6 } else { 12 });
+        if tile >= tiles::GEM_VEIN { self.push_sfx(SFX_COIN); }
         if self.mine_floor < MINE_FLOORS && self.mine_broken >= self.mine_stairs_needed()
-            && self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] == 50 {
-            self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] = 48;
+            && self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] == tiles::STAIRS_SEALED {
+            self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] = tiles::STAIRS_OPEN;
             self.push_sfx(SFX_UPGRADE);
             self.show_toast(&format!("Escada revelada! Vá até o sudeste do andar {}.", self.mine_floor));
         } else {
@@ -186,7 +187,7 @@ impl Game {
         if self.map != MapId::Mine || tx < 0 || ty < 0 || tx >= MINE_W as i32 || ty >= MINE_H as i32 { return false; }
         let idx = ty as usize * MINE_W + tx as usize;
         match self.mine_tiles[idx] {
-            49 => {
+            tiles::CHEST => {
                 let bit = 1 << (self.mine_floor / 10 - 1);
                 let item = if self.mine_floor >= 50 { ITEM_CRYSTAL } else { ITEM_GEM };
                 if !self.inv.iter().any(|slot| slot.item == item || slot.item == ITEM_NONE) {
@@ -194,7 +195,7 @@ impl Game {
                     return true;
                 }
                 self.mine_chests |= bit;
-                self.mine_tiles[idx] = 41;
+                self.mine_tiles[idx] = tiles::CAVE_FLOOR;
                 self.add_item(item, 2);
                 let bonus = 100 + self.mine_floor as u32 * 20;
                 self.gold = self.gold.saturating_add(bonus);
@@ -204,9 +205,9 @@ impl Game {
                 self.show_toast(&format!("Baú do andar {}: 2 {} + {}g + 30 energia!", self.mine_floor, item_name(item), bonus));
                 true
             }
-            51 => {
+            tiles::MUSHROOM => {
                 if self.add_item(ITEM_CAVE_MUSHROOM, 1) {
-                    self.mine_tiles[idx] = 41;
+                    self.mine_tiles[idx] = tiles::CAVE_FLOOR;
                     self.push_sfx(SFX_COIN);
                     self.show_toast("Cogumelo Luminoso coletado! Recupera energia.");
                 } else {
@@ -214,7 +215,7 @@ impl Game {
                 }
                 true
             }
-            50 => {
+            tiles::STAIRS_SEALED => {
                 self.show_toast(&format!("Quebre {}/{} rochas para revelar a escada.", self.mine_stairs_needed() - self.mine_broken.min(self.mine_stairs_needed()), self.mine_stairs_needed()));
                 true
             }

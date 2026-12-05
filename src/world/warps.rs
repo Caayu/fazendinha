@@ -1,6 +1,7 @@
 //! Transições entre mapas: portas, saídas de borda e a entrada/saída da mina.
 
 use super::*;
+use crate::tiles;
 
 impl Game {
     pub(super) fn check_warps(&mut self) {
@@ -56,7 +57,7 @@ impl Game {
                     self.show_toast("Fazenda Vale Verde");
                     return;
                 }
-                if self.get_tile(MapId::Town, tx, ty) == 7 {
+                if self.get_tile(MapId::Town, tx, ty) == tiles::DOOR_MAT {
                     let dest = if tx == 10 && ty == 8 {
                         Some(MapId::GeneralStore)
                     } else if tx == 10 && ty == 25 {

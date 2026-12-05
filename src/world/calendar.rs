@@ -2,6 +2,7 @@
 //! crescimento das culturas, produção dos animais e o resumo da manhã.
 
 use super::*;
+use crate::tiles::{self, obstacle};
 
 impl Game {
     pub fn advance_day(&mut self, passed_out: bool) {
@@ -65,8 +66,8 @@ impl Game {
             let rx = (self.rand_u32() as usize) % (FARM_W - 4) + 2;
             let ry = (self.rand_u32() as usize) % (FARM_H - 4) + 2;
             let idx = ry * FARM_W + rx;
-            if self.farm_tiles[idx] == 0 && !self.farm_plots[idx].tilled && self.farm_plots[idx].obstacle == 0 {
-                self.farm_plots[idx].obstacle = if (self.rand_u32() & 1) == 0 { 6 } else { 5 };
+            if self.farm_tiles[idx] == tiles::GRASS && !self.farm_plots[idx].tilled && self.farm_plots[idx].obstacle == obstacle::NONE {
+                self.farm_plots[idx].obstacle = if (self.rand_u32() & 1) == 0 { obstacle::TALL_GRASS } else { obstacle::WILDFLOWER };
             }
         }
 

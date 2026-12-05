@@ -1,3 +1,4 @@
+use crate::tiles::{self, obstacle};
 use crate::types::*;
 use crate::world::{Game, FARM_H, FARM_W, INDOOR_H, INDOOR_W, SFX_ERROR, SFX_UPGRADE};
 
@@ -164,8 +165,8 @@ impl Game {
         let base = self.get_tile(self.map, tx, ty);
         let free = if kind <= 1 {
             let plot = self.farm_plots[ty as usize * FARM_W + tx as usize];
-            base == 0 && !plot.tilled && !plot.has_crop && plot.obstacle == 0
-        } else { base == 5 };
+            base == tiles::GRASS && !plot.tilled && !plot.has_crop && plot.obstacle == obstacle::NONE
+        } else { base == tiles::WOOD_FLOOR };
         if !free {
             self.show_toast("Espaço ocupado. Escolha um chão livre.");
             self.push_sfx(SFX_ERROR);
@@ -173,8 +174,8 @@ impl Game {
         }
         self.consume_slot(self.selected_slot, 1);
         self.decorations.push(PlacedDecoration { map: self.map, x: tx as u8, y: ty as u8, kind });
-        if kind <= 1 { self.farm_tiles[ty as usize * FARM_W + tx as usize] = 34 + kind; }
-        else { self.indoor_tiles[0][ty as usize * INDOOR_W + tx as usize] = 34 + kind; }
+        if kind <= 1 { self.farm_tiles[ty as usize * FARM_W + tx as usize] = tiles::DECOR_PATH + kind; }
+        else { self.indoor_tiles[0][ty as usize * INDOOR_W + tx as usize] = tiles::DECOR_PATH + kind; }
         self.push_sfx(SFX_UPGRADE);
         self.show_toast("Decoração colocada! Use a picareta para recolher.");
         true
@@ -188,8 +189,8 @@ impl Game {
             return true;
         }
         self.decorations.remove(pos);
-        if decor.map == MapId::Farm { self.farm_tiles[ty as usize * FARM_W + tx as usize] = 0; }
-        else { self.indoor_tiles[0][ty as usize * INDOOR_W + tx as usize] = 5; }
+        if decor.map == MapId::Farm { self.farm_tiles[ty as usize * FARM_W + tx as usize] = tiles::GRASS; }
+        else { self.indoor_tiles[0][ty as usize * INDOOR_W + tx as usize] = tiles::WOOD_FLOOR; }
         self.show_toast("Decoração recolhida com a picareta.");
         true
     }
@@ -291,14 +292,14 @@ impl Game {
         }
         let idx = ty as usize * FARM_W + tx as usize;
         let plot = self.farm_plots[idx];
-        if self.farm_tiles[idx] != 0 || plot.tilled || plot.has_crop || plot.obstacle != 0 {
+        if self.farm_tiles[idx] != tiles::GRASS || plot.tilled || plot.has_crop || plot.obstacle != obstacle::NONE {
             self.push_sfx(SFX_ERROR);
             self.show_toast("Espaço ocupado. Coloque em grama livre.");
             return false;
         }
         self.consume_slot(self.selected_slot, 1);
         self.structures.push(PlacedStructure { x: tx as u8, y: ty as u8, kind });
-        self.farm_tiles[idx] = 31 + kind;
+        self.farm_tiles[idx] = tiles::SCARECROW + kind;
         if kind > 0 { self.water_with_sprinklers(); }
         self.push_sfx(SFX_UPGRADE);
         self.show_toast("Estrutura instalada na fazenda!");
@@ -314,7 +315,7 @@ impl Game {
             return true;
         }
         self.structures.remove(pos);
-        self.farm_tiles[ty as usize * FARM_W + tx as usize] = 0;
+        self.farm_tiles[ty as usize * FARM_W + tx as usize] = tiles::GRASS;
         self.show_toast("Estrutura recolhida com a picareta.");
         true
     }

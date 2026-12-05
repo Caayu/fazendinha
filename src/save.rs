@@ -11,6 +11,7 @@ use crate::cooking::{BUFF_MINING, BUFF_NONE, COOKING_RECIPES};
 use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
 use crate::npcs::{NPC_COUNT, ROMANCE_COUNT};
 use crate::progression::{xp_for_level, PlacedDecoration, PlacedStructure, NODES, SKILL_COUNT};
+use crate::tiles::{self, obstacle};
 use crate::types::*;
 use crate::world::*;
 
@@ -124,7 +125,7 @@ impl Game {
 
         out.push_str("PLOTS");
         for (idx, p) in g.farm_plots.iter().enumerate() {
-            if p.tilled || p.has_crop || p.obstacle != 0 {
+            if p.tilled || p.has_crop || p.obstacle != obstacle::NONE {
                 let _ = write!(
                     out,
                     "|{}:{},{},{},{},{},{},{}",
@@ -175,15 +176,15 @@ impl Game {
     pub fn import_save_unchecked(&mut self, data: &str) {
         let g = self;
         for structure in &g.structures {
-            g.farm_tiles[structure.y as usize * FARM_W + structure.x as usize] = 0;
+            g.farm_tiles[structure.y as usize * FARM_W + structure.x as usize] = tiles::GRASS;
         }
         g.structures.clear();
         for decor in &g.decorations {
             if decor.map == MapId::Farm {
-                g.farm_tiles[decor.y as usize * FARM_W + decor.x as usize] = 0;
+                g.farm_tiles[decor.y as usize * FARM_W + decor.x as usize] = tiles::GRASS;
             } else {
                 g.indoor_tiles[0][decor.y as usize * INDOOR_W + decor.x as usize] =
-                    if decor.y == 4 && (decor.x == 12 || decor.x == 13) { 54 } else { 5 };
+                    if decor.y == 4 && (decor.x == 12 || decor.x == 13) { tiles::STOVE } else { tiles::WOOD_FLOOR };
             }
         }
         g.decorations.clear();
@@ -279,8 +280,8 @@ impl Game {
                         }
                         let idx = vals[1] as usize * FARM_W + vals[0] as usize;
                         let plot = g.farm_plots[idx];
-                        if g.farm_tiles[idx] == 0 && !plot.tilled && !plot.has_crop && plot.obstacle == 0 {
-                            g.farm_tiles[idx] = 31 + vals[2];
+                        if g.farm_tiles[idx] == tiles::GRASS && !plot.tilled && !plot.has_crop && plot.obstacle == obstacle::NONE {
+                            g.farm_tiles[idx] = tiles::SCARECROW + vals[2];
                             g.structures.push(PlacedStructure { x: vals[0], y: vals[1], kind: vals[2] });
                         }
                     }
@@ -329,12 +330,12 @@ impl Game {
                         }
                         if map == MapId::Farm {
                             let plot = g.farm_plots[y * FARM_W + x];
-                            if plot.tilled || plot.has_crop || plot.obstacle != 0 {
+                            if plot.tilled || plot.has_crop || plot.obstacle != obstacle::NONE {
                                 continue;
                             }
-                            g.farm_tiles[y * FARM_W + x] = 34 + vals[3];
+                            g.farm_tiles[y * FARM_W + x] = tiles::DECOR_PATH + vals[3];
                         } else {
-                            g.indoor_tiles[0][y * INDOOR_W + x] = 34 + vals[3];
+                            g.indoor_tiles[0][y * INDOOR_W + x] = tiles::DECOR_PATH + vals[3];
                         }
                         g.decorations.push(PlacedDecoration { map, x: x as u8, y: y as u8, kind: vals[3] });
                     }
@@ -434,10 +435,10 @@ impl Game {
         // Preserve crops and gathered objects from older saves where new scenery now sits.
         for idx in 0..g.farm_tiles.len() {
             let plot = &g.farm_plots[idx];
-            if matches!(g.farm_tiles[idx], 15 | 19 | 21 | 27 | 28 | 31)
-                && (plot.tilled || plot.has_crop || plot.obstacle != 0)
+            if matches!(g.farm_tiles[idx], tiles::TREE | tiles::BERRY_BUSH | tiles::HAY_BALE | tiles::BENCH | tiles::LOG_PILE | tiles::SCARECROW)
+                && (plot.tilled || plot.has_crop || plot.obstacle != obstacle::NONE)
             {
-                g.farm_tiles[idx] = 0;
+                g.farm_tiles[idx] = tiles::GRASS;
             }
         }
         g.update_npc_schedules();

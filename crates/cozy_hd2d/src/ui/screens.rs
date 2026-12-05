@@ -1,8 +1,45 @@
-//! Full-screen overlays: title screen and save slots, pause menu, confirmation prompts, the
-//! simulation's modals (morning summary, dialogue, shops, kitchen) and the player's panels.
+//! Overlays de tela cheia: tela de título e espaços de save, menu de pausa, prompt de
+//! confirmação, os modais da simulação (resumo da manhã, diálogo, lojas, cozinha) e os painéis
+//! do jogador (mochila, habilidades, decoração, moradores, atlas, elevador da mina). Também
+//! moram aqui a aplicação das ações da UI (`apply_actions`), o teclado dos menus e o autosave.
 //!
-//! The overlay is rebuilt only when a signature of what it shows changes (like the 2D game's
-//! `lastModalSignature`), so menus cost nothing while nothing changes.
+//! # Reconstrução por assinatura (hash)
+//!
+//! Em vez de atualizar campo a campo como o HUD, o overlay inteiro é *reconstruído*, mas só
+//! quando muda o que ele mostra (como o `lastModalSignature` do jogo 2D), então menus parados
+//! não custam nada além de um hash por quadro. A cada quadro `refresh_overlay` faz:
+//!
+//! ```text
+//! view = current_view(ui, menu, game)           // que tela/modal está no topo
+//! sig  = signature(view, ui, menu, store, game) // hash u64 de tudo o que essa tela exibe
+//! se sig == menu.last_sig: fim                  // caso comum: custo = calcular o hash
+//! senão: apaga os filhos de OverlayRoot e chama build_view (recria a árvore toda)
+//! ```
+//!
+//! `signature` usa os traits `std::hash::Hash`/`Hasher`: cada valor relevante é "alimentado" num
+//! `DefaultHasher` com `.hash(&mut h)` (inteiros, `bool`, `String`, `Option`, tuplas e enums com
+//! `#[derive(Hash)]` já implementam `Hash`) e `h.finish()` devolve o resumo de 64 bits. A ideia
+//! lembra uma UI de "modo imediato" (como o `OnGUI` da Unity), mas a árvore de nós do Bevy é
+//! reaproveitada enquanto o hash não muda.
+//!
+//! O contrato: **todo dado que a tela exibe precisa entrar na assinatura**; o que ficar de fora
+//! só aparece atualizado na próxima reconstrução provocada por outra mudança. Dado demais só
+//! custa reconstruções extras. Valores `f32` não implementam `Hash` e entram quantizados
+//! (`(ui.volume * 10.0) as i32`; posição do jogador em blocos de 64 px no atlas).
+//!
+//! # Leitura do `Game` sem duplicar regras
+//!
+//! Os construtores (`shop_modal`, `skills_panel`...) recebem `&Game` dentro de `Cx` e só leem.
+//! Cada botão carrega uma `Action`; `apply` a converte numa chamada a um método do `Game`
+//! (`shop_buy_item`, `unlock_node`, `craft_recipe`...), que revalida a regra. O `enabled` dos
+//! botões é uma prévia para o jogador; alguns preços e limites são repetidos aqui só para
+//! exibir, e o núcleo continua decidindo.
+//!
+//! # Ordem de leitura
+//!
+//! `MenuState`/`View`/`current_view` → `signature` → `refresh_overlay`/`build_view` → uma tela
+//! qualquer (`shop_modal` é a mais completa) → `apply` (o que cada botão faz) → `menu_keys` e
+//! autosave, no fim.
 
 use std::hash::{Hash, Hasher};
 
@@ -33,54 +70,91 @@ use crate::{
     sim::{Panel, Screen, SimResource, UiState},
 };
 
+/// Marcador da raiz do overlay: o nó de tela cheia cujos filhos `refresh_overlay` recria.
 #[derive(Component)]
 pub struct OverlayRoot;
 
+/// Página do menu principal (também usada pelo fluxo "carregar outro save" da pausa).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MenuPage {
+    /// Tela de título (o valor padrão, marcado com `#[default]` para o `derive(Default)`).
     #[default]
     Title,
+    /// Lista dos espaços de save.
     Slots,
+    /// Digitação do nome de uma fazenda nova.
     Create,
 }
 
+/// Estado próprio dos menus e painéis, que não pertence à simulação.
+///
+/// O `Game` guarda o que é do jogo (loja aberta, diálogo...); aqui ficam escolhas de
+/// apresentação (aba ativa, texto digitado, mensagem do menu) e a memória do padrão de
+/// reconstrução (`last_sig`, `last_view`, `scroll_y`). Escrito por `apply`, `menu_keys` e
+/// `refresh_overlay`, e também pela automação (`journey.rs`, `showcase.rs`, `warmup.rs`).
 #[derive(Resource, Default)]
 pub struct MenuState {
+    /// Página atual do menu (título, espaços ou criação).
     pub page: MenuPage,
+    /// A lista de espaços foi aberta para carregar (muda só o título da janela).
     pub slots_load: bool,
-    /// The slot list was opened from the pause menu ("Carregar outro save").
+    /// A lista de espaços foi aberta pelo menu de pausa ("Carregar outro save").
     pub from_pause: bool,
+    /// Nome digitado na tela de criação (até `NAME_MAX` caracteres).
     pub name_input: String,
+    /// Índice (a partir de 0) do espaço onde a fazenda nova será criada.
     pub create_slot: usize,
-    /// `(text, is_error)` shown on menus.
+    /// `(texto, é_erro)` mostrado nos menus (verde para sucesso, vermelho para erro).
     pub message: Option<(String, bool)>,
+    /// Aba de venda ativa na loja aberta.
     pub shop_sell: bool,
+    /// Última loja vista (`Game::active_shop`); quando muda, a loja abre na aba de compra.
     pub last_shop: u8,
+    /// Aba da mochila: 0 itens, 1 rebanho, 2 plantações, 3 peixes.
     pub bag_tab: u8,
+    /// Habilidade cuja trilha a árvore mostra (0 a `SKILL_COUNT - 1`).
     pub skill_tab: u8,
+    /// Espaço do inventário escolhido como origem de uma troca (o primeiro clique).
     pub swap_source: Option<usize>,
+    /// Assinatura (hash) da última tela construída; igual à atual = nada a refazer.
     last_sig: u64,
+    /// Última `View` construída; decide se a rolagem é preservada na reconstrução.
     last_view: Option<View>,
+    /// Rolagem (pixels de UI) aplicada à coluna da janela na reconstrução atual.
     scroll_y: f32,
 }
 
+/// Que tela o overlay mostra: entra na assinatura e escolhe o construtor em `build_view`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
+    /// Nada (jogo sem modal nem painel); o prompt de confirmação ainda pode aparecer.
     None,
-    /// Shader warm-up (an opaque loading panel over the looks being prepared).
+    /// Aquecimento de shaders: painel de carregamento opaco sobre os visuais sendo preparados.
     Loading,
+    /// Tela de título.
     Title,
+    /// Lista de espaços de save.
     Slots,
+    /// Criação de fazenda.
     Create,
+    /// Menu de pausa.
     Pause,
+    /// Resumo da manhã (`Game::morning_summary`).
     Morning,
+    /// Diálogo com morador (`Game::active_dialogue_npc`).
     Dialogue,
+    /// Loja aberta (`Game::active_shop`, de 1 a 4).
     Shop(u8),
+    /// Cozinha aberta pela simulação (`Game::kitchen_open`).
     Kitchen,
+    /// Painel do jogador aberto pela barra de ferramentas ou por atalho de teclado.
     Panel(Panel),
 }
 
-/// What the overlay shows right now (modal priority follows the 2D game).
+/// O que o overlay mostra agora; a prioridade dos modais segue a do jogo 2D.
+///
+/// Ordem: carregamento > tela do menu ou da pausa > (em jogo) resumo da manhã > diálogo >
+/// loja > cozinha > painel > nada. Função pura (só lê), barata de chamar todo quadro.
 pub fn current_view(ui: &UiState, menu: &MenuState, game: &Game) -> View {
     if ui.loading.is_some() {
         return View::Loading;
@@ -114,20 +188,43 @@ pub fn current_view(ui: &UiState, menu: &MenuState, game: &Game) -> View {
     }
 }
 
+/// Resumo de 64 bits de tudo o que a tela `view` exibe; muda sempre que ela precisa ser refeita.
+///
+/// Padrão `Hash`/`Hasher`: cria um `DefaultHasher`, alimenta cada valor com `.hash(&mut h)`
+/// (tuplas agrupam vários valores numa chamada) e lê o resultado com `h.finish()`. Entram:
+///
+/// * sempre: a view, o carregamento, o prompt, o estado de `MenuState`, som/volume e
+///   `SaveStore::revision`;
+/// * só em modais e painéis: ouro, mapa, inventário, nós aprendidos, animais, moradores, textos
+///   de diálogo e os demais campos do `Game` que algum deles mostra.
+///
+/// Regra de manutenção: quem passar a exibir um dado novo do `Game` deve acrescentá-lo aqui, ou
+/// a tela ficará desatualizada até outra mudança. Uma colisão (dois estados com o mesmo u64)
+/// também pularia uma reconstrução; com 64 bits isso é improvável. Custo por quadro: O(espaços
+/// do inventário + nós + animais + moradores), sem alocar além das cópias de `String` do
+/// prompt.
 fn signature(view: View, ui: &UiState, menu: &MenuState, store: &SaveStore, g: &Game) -> u64 {
+    // `DefaultHasher::new()` usa chaves fixas: o mesmo conteúdo dá o mesmo u64 a cada quadro.
     let mut h = std::collections::hash_map::DefaultHasher::new();
     view.hash(&mut h);
     ui.loading.hash(&mut h);
+    // Do prompt bastam título e corpo, que o identificam.
     ui.confirm.as_ref().map(|c| (c.title.clone(), c.body.clone())).hash(&mut h);
     (menu.page, menu.slots_load, menu.from_pause, &menu.name_input, menu.create_slot, &menu.message).hash(&mut h);
+    // `f32` não implementa `Hash`: o volume entra quantizado em décimos.
     (menu.shop_sell, menu.bag_tab, menu.skill_tab, menu.swap_source, ui.muted, (ui.volume * 10.0) as i32).hash(&mut h);
+    // `revision` muda a cada mudança nos saves: a lista de espaços se redesenha.
     store.revision.hash(&mut h);
+    // Telas de menu não mostram o `Game`; os modais e painéis, sim.
     match view {
         View::None | View::Loading | View::Title | View::Slots | View::Create | View::Pause => {}
         _ => {
+            // Campos escalares que algum modal ou painel exibe (`as u8`: esses enums do núcleo não
+            // derivam `Hash`).
             (g.gold, g.map as u8, g.selected_slot, g.tool_levels, g.house_level, g.house_style, g.recipe_unlocks, g.skill_points, g.skill_xp).hash(&mut h);
             (g.trough_feed, g.mine_floor, g.mine_deepest, g.mine_broken, g.active_dialogue_npc, g.active_shop, g.kitchen_open, g.fish_caught).hash(&mut h);
             (&g.dialogue_text, &g.dialogue_sub, &g.morning_summary, g.day, g.season as u8).hash(&mut h);
+            // Coleções: cada elemento entra no hash (mudar o tamanho também muda o hash).
             for s in &g.inv {
                 (s.item, s.count).hash(&mut h);
             }
@@ -140,6 +237,8 @@ fn signature(view: View, ui: &UiState, menu: &MenuState, store: &SaveStore, g: &
             for n in &g.npcs {
                 (n.points, n.status as u8, n.map as u8).hash(&mut h);
             }
+            // Só o atlas mostra a posição do jogador, em blocos de 64 px (4 tiles), para não
+            // reconstruir o painel a cada passo.
             if view == View::Panel(Panel::Atlas) {
                 ((g.px / 64.0) as i32, (g.py / 64.0) as i32).hash(&mut h);
             }
@@ -148,6 +247,10 @@ fn signature(view: View, ui: &UiState, menu: &MenuState, store: &SaveStore, g: &
     h.finish()
 }
 
+/// Cria a raiz vazia do overlay (tela cheia, `GlobalZIndex(20)`: acima do HUD, que usa 10).
+///
+/// Chamada por `setup_ui`. `GlobalZIndex` ordena nós em relação à tela inteira, enquanto
+/// `ZIndex` só ordena entre irmãos.
 pub fn spawn_overlay_root(commands: &mut Commands) {
     commands.spawn((
         Name::new("OverlayRoot"),
@@ -158,46 +261,68 @@ pub fn spawn_overlay_root(commands: &mut Commands) {
     ));
 }
 
+/// Contexto passado a todos os construtores de tela (para não repetir oito parâmetros).
+///
+/// `Cx<'a>` guarda referências emprestadas com o mesmo tempo de vida `'a` (uma chamada de
+/// `refresh_overlay`). `icons` e `images` são `&mut` porque ícones novos são criados sob
+/// demanda; o resto é só leitura (`game` em especial: os construtores nunca mudam o jogo).
 struct Cx<'a> {
+    /// Fontes da UI.
     fonts: &'a UiFonts,
+    /// Cache de ícones (pode ganhar entradas).
     icons: &'a mut UiIcons,
+    /// Armazém de imagens onde os ícones novos entram.
     images: &'a mut Assets<Image>,
+    /// O jogo, só para leitura.
     game: &'a Game,
+    /// Estado dos menus (abas, mensagem, texto digitado).
     menu: &'a MenuState,
+    /// Saves (lista de espaços, perfil ativo, local de gravação).
     store: &'a SaveStore,
+    /// Estado da UI (tela, som, prompt, carregamento).
     ui: &'a UiState,
+    /// Rolagem a restaurar na coluna da janela (pixels de UI).
     scroll_y: f32,
 }
 
 impl Cx<'_> {
+    /// Ícone do item `id`, no nível atual da ferramenta se for uma.
     fn item(&mut self, id: u16) -> Handle<Image> {
         let tier = item_tier(self.game, id);
         self.icons.item(self.images, id, tier)
     }
 
+    /// Retrato do morador `npc` com humor `mood` (0 a 2).
     fn portrait(&mut self, npc: usize, mood: u8) -> Handle<Image> {
         self.icons.portrait(self.images, npc, mood)
     }
 }
 
+/// Atalho de `text` com as fontes de `cx` (descarta a entidade criada).
 fn t(p: &mut ChildSpawnerCommands, cx: &Cx, s: &str, px: f32, color: Color, bold: bool) {
     text(p, cx.fonts, s, px, color, bold);
 }
 
+/// Botão de texto de 14 px na camada do overlay.
 fn btn(p: &mut ChildSpawnerCommands, cx: &Cx, label: &str, action: Action, kind: BtnKind, enabled: bool) {
     button_with(p, cx.fonts, label, None, action, kind, enabled, LAYER_OVERLAY, 14.0);
 }
 
+/// Botão com o ícone do item `item` e um rótulo, na camada do overlay.
 fn btn_icon(p: &mut ChildSpawnerCommands, cx: &mut Cx, label: &str, item: u16, action: Action, kind: BtnKind, enabled: bool) {
     let icon = cx.item(item);
     button_with(p, cx.fonts, label, Some(icon), action, kind, enabled, LAYER_OVERLAY, 14.0);
 }
 
+/// Etiqueta arredondada com texto de 12 px em negrito, fundo `bg` e texto `fg`.
+///
+/// `align_self: FlexStart` impede que ela estique na largura da coluna onde está.
 fn badge(p: &mut ChildSpawnerCommands, cx: &Cx, s: &str, bg: Color, fg: Color) {
     p.spawn((Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)), border_radius: BorderRadius::all(Val::Px(8.0)), align_self: AlignSelf::FlexStart, ..Default::default() }, BackgroundColor(bg), Pickable::IGNORE))
         .with_children(|b| t(b, cx, s, 12.0, fg, true));
 }
 
+/// Linha com `MenuState::message`, se houver: verde para sucesso, vermelho para erro.
 fn message_line(p: &mut ChildSpawnerCommands, cx: &Cx) {
     if let Some((msg, err)) = &cx.menu.message {
         let (bg, fg) = if *err { (Color::srgb(0.99, 0.88, 0.85), BAD) } else { (Color::srgb(0.88, 0.96, 0.85), GOOD) };
@@ -206,7 +331,20 @@ fn message_line(p: &mut ChildSpawnerCommands, cx: &Cx) {
     }
 }
 
-/// A centered paper window with a header and a scrollable body.
+/// Janela de papel centralizada: cabeçalho fixo e corpo rolável preenchido por `body`.
+///
+/// * `title`: texto do cabeçalho; `width`: largura em pixels lógicos (no máximo 94% da tela);
+/// * `close`: ação do botão "Fechar (Esc)", se houver; `gold`: mostra o ouro no cabeçalho;
+/// * `body`: closure chamada uma vez para criar o conteúdo.
+///
+/// Layout: coluna flexbox com `max_height: 100%` e `overflow: clip`. O cabeçalho tem
+/// `flex_shrink: 0` (nunca encolhe); o corpo tem `flex_grow`/`flex_shrink: 1`,
+/// `min_height: 0` (pode ficar menor que o conteúdo, a regra clássica do flexbox) e
+/// `overflow: scroll_y`, então só ele rola. O corpo começa no `ScrollPosition` guardado em
+/// `cx.scroll_y`, para a reconstrução não pular de volta ao topo.
+///
+/// A closure recebe `cx` como parâmetro em vez de capturá-lo: `window` já tem o empréstimo
+/// `&mut` de `cx` e o Rust não permite dois `&mut` vivos ao mesmo tempo.
 fn window(p: &mut ChildSpawnerCommands, cx: &mut Cx, title: &str, width: f32, close: Option<Action>, gold: bool, body: impl FnOnce(&mut ChildSpawnerCommands, &mut Cx)) {
     let scroll = cx.scroll_y;
     p.spawn((
@@ -226,6 +364,7 @@ fn window(p: &mut ChildSpawnerCommands, cx: &mut Cx, title: &str, width: f32, cl
         RelativeCursorPosition::default(),
     ))
     .with_children(|w| {
+        // Cabeçalho: título à esquerda; ouro e botão de fechar à direita (`SpaceBetween`).
         w.spawn((
             Node {
                 flex_direction: FlexDirection::Row,
@@ -253,6 +392,7 @@ fn window(p: &mut ChildSpawnerCommands, cx: &mut Cx, title: &str, width: f32, cl
                 }
             });
         });
+        // Corpo rolável.
         w.spawn((
             Node {
                 flex_direction: FlexDirection::Column,
@@ -272,6 +412,7 @@ fn window(p: &mut ChildSpawnerCommands, cx: &mut Cx, title: &str, width: f32, cl
     });
 }
 
+/// Título de seção (16 px) com uma nota opcional menor ao lado.
 fn section(p: &mut ChildSpawnerCommands, cx: &Cx, title: &str, note: &str) {
     p.spawn((row(10.0), Pickable::IGNORE)).with_children(|r| {
         t(r, cx, title, 16.0, INK, true);
@@ -282,8 +423,24 @@ fn section(p: &mut ChildSpawnerCommands, cx: &Cx, title: &str, note: &str) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Rebuild
+// Reconstrução
 
+/// Sistema que reconstrói o overlay quando a assinatura da tela muda.
+///
+/// Roda no fim de `Update`, depois da simulação e das ações. Passos:
+///
+/// ```text
+/// 1. ajustes de MenuState (aba da loja, seleção de troca)
+/// 2. view = current_view(...); sig = signature(...)
+/// 3. sig == last_sig → fim (caso comum)
+/// 4. guarda a rolagem se a view é a mesma; apaga os filhos de OverlayRoot
+/// 5. cria o véu de fundo da view (UiBlocker em LAYER_OVERLAY) e chama build_view
+/// 6. se há prompt, build_confirm por cima
+/// ```
+///
+/// Reconstruir tudo é simples e não deixa estado velho para trás; o custo (recriar todas as
+/// entidades da tela) só é pago no quadro em que algo visível mudou. `Query<Entity,
+/// With<OverlayRoot>>` pede só o id das entidades que têm o marcador.
 #[allow(clippy::too_many_arguments)]
 pub fn refresh_overlay(
     mut commands: Commands,
@@ -297,39 +454,48 @@ pub fn refresh_overlay(
     mut menu: ResMut<MenuState>,
     store: Res<SaveStore>,
 ) {
+    // let-else: sai cedo se a raiz não existir.
     let Ok(root) = root_q.single() else { return };
+    // Loja diferente da última: começa na aba de compra.
     if sim.game.active_shop != menu.last_shop {
         menu.last_shop = sim.game.active_shop;
         menu.shop_sell = false;
     }
     let view = current_view(&ui, &menu, &sim.game);
+    // A seleção de troca só vale enquanto a mochila está aberta.
     if !matches!(view, View::Panel(Panel::Bag)) && menu.swap_source.is_some() {
         menu.swap_source = None;
     }
     let sig = signature(view, &ui, &menu, &store, &sim.game);
+    // O coração do padrão: mesmo hash = mesma tela; nada a fazer neste quadro.
     if sig == menu.last_sig {
         return;
     }
+    // Mesma tela com dados novos (ex.: comprou algo): mantém a rolagem; tela nova: topo.
     let keep_scroll = menu.last_view == Some(view);
     let current_scroll = scroll_q.iter().next().map(|s| s.0.y).unwrap_or(0.0);
     menu.scroll_y = if keep_scroll { current_scroll } else { 0.0 };
     menu.last_sig = sig;
     menu.last_view = Some(view);
+    // Apaga a árvore antiga (recursivamente). Os comandos de apagar e criar são aplicados juntos
+    // depois do sistema, então nenhum quadro é desenhado com a tela vazia.
     commands.entity(root).despawn_children();
     if view == View::None && ui.confirm.is_none() {
         return;
     }
+    // Daqui em diante só leitura: reempresta o `ResMut` como `&` para guardar em `Cx`.
     let menu: &MenuState = &menu;
     let mut cx = Cx { fonts: &fonts, icons: &mut icons, images: &mut images, game: &sim.game, menu, store: &store, ui: &ui, scroll_y: menu.scroll_y };
     commands.entity(root).with_children(|p| {
         if view != View::None {
             let dim = match view {
                 View::Title => Color::srgba(0.08, 0.10, 0.12, 0.18),
-                // Opaque: the looks being prepared behind it are not for the player.
+                // Opaco: os visuais sendo preparados atrás dele não são para o jogador.
                 View::Loading => LOADING_BG,
                 _ => BACKDROP,
             };
-            // In-game windows sit between the toolbar and the hotbar, leaving both uncovered.
+            // Janelas do jogo ficam entre a barra de ferramentas e a hotbar, sem cobrir nenhuma
+            // delas.
             let in_game = !matches!(view, View::Loading | View::Title | View::Slots | View::Create | View::Pause);
             let pad = if in_game { UiRect { left: Val::Px(24.0), right: Val::Px(24.0), top: Val::Px(100.0), bottom: Val::Px(96.0) } } else { UiRect::all(Val::Px(24.0)) };
             p.spawn((
@@ -348,12 +514,16 @@ pub fn refresh_overlay(
             ))
             .with_children(|b| build_view(b, &mut cx, view));
         }
+        // O prompt vem por último, acima da tela (`ZIndex(5)` em `build_confirm`).
         if let Some(c) = &ui.confirm {
             build_confirm(p, &mut cx, c);
         }
     });
 }
 
+/// Chama o construtor da `view` dentro do véu de fundo `p`.
+///
+/// A cozinha aberta pela simulação e o painel da cozinha usam a mesma tela.
 fn build_view(p: &mut ChildSpawnerCommands, cx: &mut Cx, view: View) {
     match view {
         View::None => {}
@@ -375,6 +545,10 @@ fn build_view(p: &mut ChildSpawnerCommands, cx: &mut Cx, view: View) {
     }
 }
 
+/// Cria o prompt de confirmação: véu escuro em tela cheia e cartão com "sim" e "Cancelar".
+///
+/// Véu e cartão são `UiBlocker(LAYER_CONFIRM)`, então nada abaixo recebe hover ou clique.
+/// `ZIndex(5)` desenha o prompt acima do irmão (o véu da tela).
 fn build_confirm(p: &mut ChildSpawnerCommands, cx: &mut Cx, c: &Confirm) {
     p.spawn((
         Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..Default::default() },
@@ -405,9 +579,14 @@ fn build_confirm(p: &mut ChildSpawnerCommands, cx: &mut Cx, c: &Confirm) {
 // ---------------------------------------------------------------------------------------------
 // Menus
 
-/// Night-blue behind the loading card (the page's loading screen has the same colour).
+/// Azul-noite atrás do cartão de carregamento (a tela de carregamento da página usa a mesma cor).
 const LOADING_BG: Color = Color::srgb(0.071, 0.094, 0.141);
 
+/// Cartão de carregamento com a barra de progresso das cenas do aquecimento de shaders.
+///
+/// `ui.loading = (feitas, total)`, escrito por `warmup.rs`; a barra tem largura
+/// `feitas / total` (`max(1)` evita dividir por zero). `BoxShadow` desenha uma sombra
+/// projetada sob o cartão.
 fn loading_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let (done, all) = cx.ui.loading.unwrap_or((0, 1));
     let share = (done as f32 / all.max(1) as f32).clamp(0.0, 1.0);
@@ -448,6 +627,11 @@ fn loading_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Tela de título: logotipo, Continuar (save mais recente), Iniciar, Carregar e importações.
+///
+/// O cartão fica à esquerda (`margin` de 4% e véu com `JustifyContent::FlexStart`) para deixar
+/// a fazenda visível ao fundo, e rola sozinho (`UiScroll`) em janelas baixas. O tempo relativo
+/// ("salvo há 5 min") é calculado na construção e não entra na assinatura.
 fn title_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let latest = cx.store.latest();
     let legacy = cx.store.legacy_saves().len();
@@ -496,6 +680,7 @@ fn title_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
             });
         }
         btn(c, cx, "Importar save (.faz)", Action::ImportSave, BtnKind::Ghost, true);
+        // `cfg!` vira um `bool` constante; ao contrário de `#[cfg]`, os dois lados ainda compilam.
         if !cfg!(target_arch = "wasm32") {
             btn(c, cx, "Sair do jogo", Action::Quit, BtnKind::Ghost, true);
         }
@@ -505,6 +690,11 @@ fn title_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Lista dos `SLOT_LIMIT` espaços de save, cada um com resumo e Jogar/Exportar/Apagar (ou
+/// "Criar fazenda aqui", se vazio).
+///
+/// A etiqueta "em jogo" marca o perfil ativo quando a lista foi aberta pela pausa. Save
+/// danificado mostra o aviso e desabilita "Jogar".
 fn slots_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let title = if cx.menu.slots_load { "Carregar fazenda" } else { "Iniciar jogo · escolha um espaço" };
     window(p, cx, title, 720.0, None, false, |b, cx| {
@@ -552,10 +742,13 @@ fn slots_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Tela de criação: campo com o nome digitado e "Criar e começar" (só com nome não vazio).
 fn create_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let slot = cx.menu.create_slot;
     window(p, cx, &format!("Nova fazenda · espaço {}", slot + 1), 560.0, None, false, |b, cx| {
         t(b, cx, "Nome da fazenda", 15.0, INK, true);
+        // Campo de texto "falso": cartão branco com o nome e uma barra como cursor; as teclas são
+        // tratadas por `menu_keys`.
         b.spawn((
             Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(8.0)), min_height: Val::Px(44.0), ..Default::default() },
             BackgroundColor(Color::WHITE),
@@ -572,6 +765,7 @@ fn create_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Menu de pausa: continuar, salvar, carregar outro save, sair para o menu, som e volume.
 fn pause_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Menu do jogo", 460.0, None, false, |b, cx| {
         btn(b, cx, "Continuar", Action::Resume, BtnKind::Primary, true);
@@ -594,8 +788,9 @@ fn pause_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Simulation modals
+// Modais da simulação
 
+/// Modal do resumo da manhã (`Game::morning_summary`), fechado por "Levantar da cama".
 fn morning_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Novo amanhecer na Fazenda Vale Verde!", 620.0, None, false, |b, cx| {
         b.spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(12.0), ..Default::default() }, Pickable::IGNORE)).with_children(|c| {
@@ -607,6 +802,7 @@ fn morning_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Nome do estado de relacionamento para a UI.
 fn status_name(s: RelationStatus) -> &'static str {
     match s {
         RelationStatus::Single => "Solteiro(a)",
@@ -615,12 +811,18 @@ fn status_name(s: RelationStatus) -> &'static str {
     }
 }
 
+/// Modal de diálogo: retrato, corações e estado (pretendentes), fala atual e presentes.
+///
+/// Lê `active_dialogue_npc` (índice em `NPCS` e `game.npcs`) e os textos do diálogo do `Game`.
+/// Corações = `pontos / 100`. Os botões de presente usam `Action::Gift(espaço)`; a regra
+/// (aceitar ou não, quanto vale) fica em `Game::gift_dialogue_npc`.
 fn dialogue_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let g = cx.game;
     let id = g.active_dialogue_npc.max(0) as usize;
     let Some(npc) = g.npcs.get(id) else { return };
     let def = &NPCS[id.min(NPCS.len() - 1)];
     let hearts_n = npc.points / 100;
+    // Humor do retrato: sorri com 2+ corações e ganha um coraçãozinho com 6+.
     let mood = if hearts_n >= 6 { 2 } else if hearts_n >= 2 { 1 } else { 0 };
     let status = npc.status;
     window(p, cx, &format!("{} · {}", def.name, def.role), 760.0, Some(Action::CloseAll), false, |b, cx| {
@@ -648,6 +850,8 @@ fn dialogue_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
         });
         if def.romanceable {
             section(b, cx, "Entregar presente, Buquê ou Pena Azul da mochila", "");
+            // Filtro só da UI: oferece itens de id ≥ 30 (colheitas em diante; 80 e 81 já estão
+            // nessa faixa). O núcleo (`gift_to_npc`) só recusa espaço vazio e ferramentas.
             let gifts: Vec<(usize, u16, u16)> = cx.game.inv.iter().enumerate().filter(|(_, s)| s.count > 0 && (s.item >= 30 || s.item == 80 || s.item == 81)).map(|(i, s)| (i, s.item, s.count)).collect();
             if gifts.is_empty() {
                 t(b, cx, &format!("Colha plantações, ovos, flores ou compre bolos, Buquê e Pena Azul nas lojas para presentear {}!", def.name), 13.0, INK_SOFT, false);
@@ -662,6 +866,9 @@ fn dialogue_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Lojas da vila, indexadas por `Game::active_shop - 1`: `(morador em NPCS, título, saudação)`.
+///
+/// O índice do morador escolhe o retrato do vendedor no topo da loja.
 const VENDORS: [(usize, &str, &str); 4] = [
     (5, "Armazém Geral do Jeff · 12 sementes e romance", "Temos todas as 12 sementes para sua fazenda! Culturas na estação ideal rendem +30% de ouro!"),
     (6, "Rancho Yodel do Barley · vacas, galinhas e ovelhas", "Cuide bem das suas vacas, galinhas e ovelhas! Dê carinho e feno todos os dias!"),
@@ -669,6 +876,12 @@ const VENDORS: [(usize, &str, &str); 4] = [
     (8, "Pousada e Taverna do Doug · refeições e energia", "Pratos quentinhos restauram sua energia na hora ou conquistam corações na Vila Mineral!"),
 ];
 
+/// Cartão de oferta: ícone do item, título, linha de detalhes, etiqueta opcional e botões.
+///
+/// * `extra`: `(texto, destaque)`; com destaque a etiqueta fica dourada;
+/// * `buttons`: `(rótulo, ação, habilitado)`; o primeiro é `Primary`, os demais `Secondary`.
+///
+/// Também serve de cartão informativo (sem botões) nos catálogos da mochila e na oficina.
 fn shop_card(p: &mut ChildSpawnerCommands, cx: &mut Cx, item: u16, title: &str, meta: &str, extra: Option<(&str, bool)>, buttons: Vec<(String, Action, bool)>) {
     let icon = cx.item(item);
     p.spawn((card(Val::Px(262.0)), Pickable::IGNORE)).with_children(|c| {
@@ -691,7 +904,14 @@ fn shop_card(p: &mut ChildSpawnerCommands, cx: &mut Cx, item: u16, title: &str, 
     });
 }
 
+/// Modal de loja: saudação do vendedor, abas comprar/vender e a grade de ofertas da loja `shop`.
+///
+/// `shop`: 1 Armazém (sementes, vara, buquê, pena), 2 Rancho (animais, feno, ferramentas),
+/// 3 Ferraria (melhorias e minério), 4 Taverna (refeições). Preços vêm de `item_buy_price`,
+/// `CROPS`, `AnimalKind::buy_price` e `tool_upgrade_cost`; alguns cartões repetem o preço no
+/// rótulo. `enabled` = dá para pagar (prévia; `Game::shop_buy_item` e afins validam a compra).
 fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
+    // `clamp` protege o índice: lojas vão de 1 a 4.
     let (npc, title, greet) = VENDORS[(shop.clamp(1, 4) - 1) as usize];
     window(p, cx, title, 920.0, Some(Action::CloseAll), true, |b, cx| {
         let g = cx.game;
@@ -707,16 +927,20 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
             btn(r, cx, "Comprar / Aprimorar", Action::ShopTab(false), if cx.menu.shop_sell { BtnKind::Tab } else { BtnKind::TabActive }, true);
             btn(r, cx, "Vender colheitas e produtos", Action::ShopTab(true), if cx.menu.shop_sell { BtnKind::TabActive } else { BtnKind::Tab }, true);
         });
+        // Aba de venda: grade própria e fim.
         if cx.menu.shop_sell {
             sell_grid(b, cx);
             return;
         }
         b.spawn((wrap_row(10.0), Pickable::IGNORE)).with_children(|grid| match shop {
+            // 1: Armazém Geral (sementes e itens de romance).
             1 => {
                 for (i, crop) in CROPS.iter().enumerate() {
+                    // Sementes ocupam os ids 10.. na ordem de `CROPS` (`ITEM_SEED_BASE` no núcleo).
                     let seed = 10 + i as u16;
                     let price = crop.seed_price;
                     let regrow = if crop.regrow_days > 0 { format!(" · rebrota ({}d)", crop.regrow_days) } else { String::new() };
+                    // Colheita vendida na estação ideal rende +30% (`item_sell_price`).
                     let bonus = crop.best_season == g.season;
                     let badge_text = if bonus { "Estação ideal (+30% de ouro!)".to_string() } else { format!("Bônus em: {}", crop.best_season.name()) };
                     shop_card(
@@ -738,6 +962,7 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
                     shop_card(grid, cx, item, title, meta, None, vec![(format!("Comprar ({price}g)"), Action::BuyItem(item, 1), g.gold >= price)]);
                 }
             }
+            // 2: Rancho (animais, feno e ferramentas de criação).
             2 => {
                 for (kind_id, kind, icon, title, meta) in [
                     (0u32, AnimalKind::Chicken, 50u16, "Comprar galinha", "Bota ovos frescos (e ovos dourados com 4+ corações) todas as manhãs!"),
@@ -745,26 +970,35 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
                     (2, AnimalKind::Sheep, 54, "Comprar ovelha lanuda", "Produz lã valiosa a cada 3 dias com a tosquiadeira!"),
                 ] {
                     let price = kind.buy_price();
+                    // 14 = `ANIMAL_CAPACITY` do núcleo, repetido aqui só para a prévia do botão.
                     let room = g.animals.len() < 14;
                     shop_card(grid, cx, icon, title, meta, None, vec![(format!("Adotar {} ({}g)", kind.name(), price), Action::BuyAnimal(kind_id), room && g.gold >= price)]);
                 }
+                // Preços escritos à mão nestes rótulos repetem `item_buy_price` (63 feno, 6
+                // ordenhadeira, 7 tosquiadeira).
                 shop_card(grid, cx, 63, "Feno / ração animal", "Abasteça o cocho do pasto para manter os animais felizes!", None, vec![("x1 (20g)".into(), Action::BuyItem(63, 1), g.gold >= 20), ("x5 (100g)".into(), Action::BuyItem(63, 5), g.gold >= 100)]);
                 shop_card(grid, cx, 6, "Ordenhadeira", "Ferramenta para ordenhar suas vacas.", None, vec![("Comprar (250g)".into(), Action::BuyItem(6, 1), g.gold >= 250)]);
                 shop_card(grid, cx, 7, "Tosquiadeira", "Ferramenta para tosquiar a lã das ovelhas.", None, vec![("Comprar (250g)".into(), Action::BuyItem(7, 1), g.gold >= 250)]);
             }
+            // 3: Ferraria (melhoria das ferramentas e minério).
             3 => {
                 let names = ["Enxada", "Regador", "Machado", "Picareta", "Foice"];
+                // Índice = nível atual em `tool_levels` (1 Normal ... 5 Mithril).
                 let labels = ["", "Normal", "Cobre (1x3)", "Prata (3x2)", "Ouro (3x3)", "Mithril (3x3)"];
                 for (idx, name) in names.iter().enumerate() {
                     let cur = g.tool_levels[idx];
+                    // `(ouro, minérios, rótulo)` do próximo nível, lidos do núcleo.
                     let (gold, ore, next_label) = tool_upgrade_cost(cur + 1);
                     let maxed = cur >= 5;
                     let meta = if maxed { "Nível máximo (Mithril)!".to_string() } else { format!("Próximo: {next_label} ({gold}g + {ore} minérios)") };
+                    // 62 = minério brilhante (`ITEM_ORE`), gasto junto com o ouro.
                     let buttons = if maxed { vec![] } else { vec![(format!("Aprimorar ({gold}g)"), Action::UpgradeTool(idx), g.gold >= gold && g.item_count(62) >= ore as u32)] };
                     shop_card(grid, cx, idx as u16 + 1, &format!("{} ({})", name, labels[cur.min(5) as usize]), &meta, maxed.then_some(("Mestre", true)), buttons);
                 }
+                // Preço repetido de `item_buy_price(62)`.
                 shop_card(grid, cx, 62, "Minério brilhante", "Usado para forjar melhorias nas suas 5 ferramentas!", None, vec![("x1 (110g)".into(), Action::BuyItem(62, 1), g.gold >= 110), ("x2 (220g)".into(), Action::BuyItem(62, 2), g.gold >= 220)]);
             }
+            // 4: Taverna (refeições).
             _ => {
                 for (item, desc) in [(70u16, "+35 energia · amado por Cliff!"), (71, "+65 energia · amado por Ann e Cliff!"), (73, "+55 energia · favorito da Karen!"), (72, "+90 energia · presente amado de romance!")] {
                     let price = item_buy_price(item);
@@ -775,6 +1009,10 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
     });
 }
 
+/// Grade de venda: um cartão por espaço do inventário com item vendável (preço > 0).
+///
+/// Ferramentas (id < 10) ficam de fora; o preço vem de `item_sell_price`, que considera a
+/// estação (bônus de colheita na estação ideal). Vende 1 unidade ou a pilha toda.
 fn sell_grid(b: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let g = cx.game;
     let items: Vec<(usize, u16, u16, u32)> = g
@@ -806,8 +1044,13 @@ fn sell_grid(b: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Caderno de receitas: cada receita com professor, ingredientes (tenho/preciso) e "Preparar".
+///
+/// Receita conhecida = bit ligado em `recipe_unlocks`. "Preparar" só fica habilitado em casa
+/// (`MapId::Farmhouse`) e com todos os ingredientes; `Game::cook_recipe` confere de novo.
 fn kitchen_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let g = cx.game;
+    // `recipe_unlocks` é um campo de bits: bit i ligado = receita i aprendida.
     let learned = (0..COOKING_RECIPES.len()).filter(|i| g.recipe_unlocks & (1 << i) != 0).count();
     let at_home = g.map == MapId::Farmhouse;
     window(p, cx, &format!("Caderno de receitas · {}/{} descobertas", learned, COOKING_RECIPES.len()), 900.0, Some(Action::CloseAll), false, |b, cx| {
@@ -820,9 +1063,13 @@ fn kitchen_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
             for (i, r) in COOKING_RECIPES.iter().enumerate() {
                 let known = g.recipe_unlocks & (1 << i) != 0;
                 let teacher = NPCS[r.teacher].name;
+                // `(item, quantidade pedida, quantidade na mochila)`; id 0 marca posição vazia da
+                // receita.
                 let ingredients: Vec<(u16, u16, u32)> = r.ingredients.iter().filter(|(it, _)| *it != 0).map(|&(it, q)| (it, q, g.item_count(it))).collect();
                 let ready = known && at_home && ingredients.iter().all(|(_, q, have)| *have >= *q as u32);
                 let icon = if known { Some(cx.item(r.item)) } else { None };
+                // Ícones resolvidos antes de montar o cartão (`cx.item` pede `&mut`: pode criar a
+                // textura).
                 let ing_icons: Vec<Handle<Image>> = ingredients.iter().map(|(it, _, _)| cx.item(*it)).collect();
                 grid.spawn((card(Val::Px(275.0)), Pickable::IGNORE)).with_children(|c| {
                     c.spawn((row(10.0), Pickable::IGNORE)).with_children(|h| {
@@ -856,6 +1103,8 @@ fn kitchen_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                                 });
                             }
                         });
+                        // +60 min com "Tempero de Mestre" (regra do núcleo repetida só para
+                        // exibir).
                         let minutes = if r.minutes > 0 { format!(" ({} min)", r.minutes + if g.has_node(NODE_MASTER_SEASONING) { 60 } else { 0 }) } else { String::new() };
                         t(c, cx, &format!("+{} energia · {}{}", item_edible_energy(r.item), r.note, minutes), 12.0, INK, false);
                         btn(c, cx, "Preparar prato", Action::Cook(i), BtnKind::Primary, ready);
@@ -868,8 +1117,13 @@ fn kitchen_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Player panels
+// Painéis do jogador
 
+/// Mochila com quatro abas: inventário (com troca de espaços), rebanho, plantações e peixes.
+///
+/// Na aba de itens cada espaço é um botão `InvCell`: o primeiro clique escolhe a origem
+/// (`MenuState::swap_source`, destacada), o segundo troca. Os 10 primeiros espaços são a hotbar
+/// (fundo `Secondary`); os demais usam o estilo `Tab`.
 fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Mochila, animais, plantações e pesca", 900.0, Some(Action::CloseAll), true, |b, cx| {
         let g = cx.game;
@@ -893,6 +1147,9 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                         let icon = has.then(|| cx.item(s.item));
                         let selected = cx.menu.swap_source == Some(i);
                         let kind = if selected { BtnKind::TabActive } else if i < HOTBAR_SIZE { BtnKind::Secondary } else { BtnKind::Tab };
+                        // O botão nasce com o `Node` padrão de `button_with`; `insert` troca o
+                        // `Node` inteiro (cada tipo de componente aparece uma vez por entidade) por
+                        // uma célula 92×70 em coluna.
                         let cell = button_with(grid, cx.fonts, "", None, Action::InvCell(i), kind, true, LAYER_OVERLAY, 12.0);
                         grid.commands().entity(cell).insert(Node {
                             width: Val::Px(92.0),
@@ -904,6 +1161,7 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                             border_radius: BorderRadius::all(Val::Px(9.0)),
                             ..Default::default()
                         });
+                        // `&UiFonts` é `Copy`: cópia da referência para a closure abaixo.
                         let fonts = cx.fonts;
                         grid.commands().entity(cell).with_children(|c| {
                             if let Some(ic) = icon {
@@ -913,6 +1171,7 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                             if i < HOTBAR_SIZE {
                                 c.spawn((Text::new(if i == 9 { "0".to_string() } else { (i + 1).to_string() }), fonts.font(11.0, true), TextColor(INK_SOFT), Node { position_type: PositionType::Absolute, left: Val::Px(5.0), top: Val::Px(2.0), ..Default::default() }, Pickable::IGNORE));
                             }
+                            // Mesma regra do HUD: ferramentas (id < 10) não mostram "1".
                             if has && (s.count > 1 || s.item >= 10) {
                                 c.spawn((Text::new(s.count.to_string()), fonts.font(12.0, true), TextColor(INK), Node { position_type: PositionType::Absolute, right: Val::Px(6.0), top: Val::Px(2.0), ..Default::default() }, Pickable::IGNORE));
                             }
@@ -920,6 +1179,7 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                     }
                 });
             }
+            // 1: rebanho.
             1 => {
                 t(b, cx, &format!("Ração disponível nos cochos do pasto: {} porções. Use a ordenhadeira nas vacas, a tosquiadeira nas ovelhas e recolha os ovos das galinhas!", g.trough_feed), 13.0, INK_SOFT, false);
                 if g.animals.is_empty() {
@@ -933,6 +1193,7 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                             AnimalKind::Sheep => 54,
                         };
                         let icon = cx.item(icon_item);
+                        // 100 pontos de afeto = 1 coração; animais vão até 5.
                         let hearts_n = (a.affection / 100).min(5);
                         grid.spawn((card(Val::Px(268.0)), Pickable::IGNORE)).with_children(|c| {
                             c.spawn((row(8.0), Pickable::IGNORE)).with_children(|r| {
@@ -948,6 +1209,7 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                     }
                 });
             }
+            // 2: catálogo das plantações (só informativo).
             2 => {
                 b.spawn((wrap_row(10.0), Pickable::IGNORE)).with_children(|grid| {
                     for (i, c) in CROPS.iter().enumerate() {
@@ -956,6 +1218,7 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                     }
                 });
             }
+            // 3: catálogo dos peixes, com quantos de cada já foram pescados.
             _ => {
                 t(b, cx, "Use a vara de pesca no lago da fazenda, no rio da Vila Mineral ou na fonte da praça!", 13.0, INK_SOFT, false);
                 b.spawn((wrap_row(10.0), Pickable::IGNORE)).with_children(|grid| {
@@ -969,6 +1232,12 @@ fn bag_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Árvore de habilidades: abas por habilidade com barra de XP, nós da trilha e a oficina.
+///
+/// Cada aba é um `button_with` vazio cujo `Node` é trocado por uma coluna (nome, barra, XP).
+/// Os nós mostram por que estão bloqueados (nível, pré-requisito, ponto) e só habilitam
+/// "Aprender" quando `Game::unlock_node` aceitaria. Na aba de Cultivo aparece a oficina
+/// (`RECIPES`) e na de Culinária uma dica sobre receitas.
 fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Árvore de habilidades", 940.0, Some(Action::CloseAll), false, |b, cx| {
         let g = cx.game;
@@ -981,8 +1250,12 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
         b.spawn((wrap_row(8.0), Pickable::IGNORE)).with_children(|r| {
             for i in 0..SKILL_COUNT {
                 let level = g.skill_level(i);
+                // XP acumulado para chegar ao nível atual e ao próximo (`25 · (n − 1) · n`, até o
+                // nível 10).
                 let start = xp_for_level(level);
                 let next = xp_for_level((level + 1).min(10));
+                // Progresso dentro do nível, em %:
+                // (xp − xp do nível) / (xp do próximo − xp do nível).
                 let pct = if level >= 10 { 100.0 } else { ((g.skill_xp[i].saturating_sub(start)) as f32 / (next - start).max(1) as f32 * 100.0).clamp(0.0, 100.0) };
                 let kind = if tab == i { BtnKind::TabActive } else { BtnKind::Tab };
                 let e = button_with(r, cx.fonts, "", None, Action::SkillTab(i as u8), kind, true, LAYER_OVERLAY, 13.0);
@@ -1007,6 +1280,7 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                 });
             }
         });
+        // Nós da trilha da aba atual, do nível exigido mais baixo ao mais alto.
         let mut nodes: Vec<usize> = (0..NODES.len()).filter(|&n| NODES[n].skill == tab).collect();
         nodes.sort_by_key(|&n| NODES[n].level);
         if nodes.is_empty() {
@@ -1018,6 +1292,7 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                 let level = g.skill_level(node.skill);
                 let prereq_ok = node.prerequisite.is_none_or(|p| g.has_node(p));
                 let unlocked = g.has_node(n);
+                // Prévia da regra de `Game::unlock_node` (que revalida tudo ao clicar).
                 let eligible = !unlocked && g.skill_points > 0 && level >= node.level && prereq_ok;
                 let reason = if unlocked {
                     "Aprendida".to_string()
@@ -1030,6 +1305,7 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                 } else {
                     "Aprender (1 ponto)".to_string()
                 };
+                // Estágio só decorativo, pelo nível exigido.
                 let stage = match node.level {
                     0..=2 => "I · Fundamentos",
                     3..=4 => "II · Especialização",
@@ -1048,9 +1324,11 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                 });
             }
         });
+        // 2 = `SKILL_COOKING`: receitas vêm dos moradores.
         if tab == 2 {
             t(b, cx, "Converse com moradores para aprender receitas. Veja o caderno de receitas com C.", 13.0, INK_SOFT, false);
         }
+        // 0 = `SKILL_FARMING`: a oficina de fabricação fica nesta aba.
         if tab == 0 {
             section(b, cx, "Oficina da Fazenda", "Fabrique, equipe pela mochila e coloque na grama. Use a picareta para recolher.");
             b.spawn((wrap_row(10.0), Pickable::IGNORE)).with_children(|grid| {
@@ -1067,6 +1345,8 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Ateliê de decoração: peças de jardim e de interior à venda e a reforma da casa (nível e
+/// cor do telhado).
 fn decor_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Ateliê de decoração", 900.0, Some(Action::CloseAll), true, |b, cx| {
         let g = cx.game;
@@ -1078,6 +1358,7 @@ fn decor_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
             section(b, cx, title, note);
             b.spawn((wrap_row(10.0), Pickable::IGNORE)).with_children(|grid| {
                 for &item in items {
+                    // `(preço, peças por compra)` vêm do núcleo; item sem oferta é pulado.
                     let Some((price, count)) = decor_offer(item) else { continue };
                     let meta = if count > 1 { format!("{count} peças · {price}g · na mochila: {}", g.item_count(item)) } else { format!("{price}g · na mochila: {}", g.item_count(item)) };
                     shop_card(grid, cx, item, item_name(item), &meta, None, vec![("Comprar".into(), Action::BuyDecor(item), g.gold >= price)]);
@@ -1089,6 +1370,8 @@ fn decor_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
             let lvl = g.house_level.min(2) as usize;
             let desc = ["Casa clássica", "Varanda e floreiras", "Janelas de sótão e acabamento especial"][lvl];
             t(c, cx, &format!("Nível {} de 3 · {}", lvl + 1, desc), 15.0, INK, true);
+            // Preço da próxima reforma pelo nível atual (0 → 300g, 1 → 800g; 2 = casa completa),
+            // repetido de `Game::upgrade_house` para exibir.
             match [300u32, 800].get(lvl) {
                 Some(&price) => btn(c, cx, &format!("Reformar ({price}g)"), Action::UpgradeHouse, BtnKind::Primary, g.gold >= price),
                 None => {
@@ -1105,6 +1388,9 @@ fn decor_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
+/// Diário de moradores: pretendentes (corações, estado, presentes favoritos) e comerciantes.
+///
+/// Para cada morador mostra retrato, onde ele está agora (`npc.map`) e a biografia de `NPCS`.
 fn residents_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Diário de moradores e romances · Vila Mineral", 900.0, Some(Action::CloseAll), false, |b, cx| {
         let g = cx.game;
@@ -1115,6 +1401,7 @@ fn residents_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                 for (i, def) in NPCS.iter().enumerate().filter(|(_, d)| d.romanceable == romance) {
                     let n = &g.npcs[i];
                     let hearts_n = n.points / 100;
+                    // Retrato apaixonado (humor 2) a partir de 5 corações aqui; o diálogo usa 6.
                     let portrait = cx.portrait(i, if romance && hearts_n >= 5 { 2 } else { 1 });
                     list.spawn((card(Val::Percent(100.0)), Pickable::IGNORE)).with_children(|c| {
                         c.spawn((Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(12.0), ..Default::default() }, Pickable::IGNORE)).with_children(|r| {
@@ -1145,7 +1432,11 @@ fn residents_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
-/// Region on the atlas strip (0 farm, 1 town, 2 mountain) and position inside it (0..1).
+/// Região na faixa do atlas (0 fazenda, 1 vila, 2 montanha) e posição dentro dela (0 a 1).
+///
+/// Em mapas abertos a posição vem do jogador: `px / 16` (pixels da simulação → tiles) dividido
+/// pela largura do mapa em tiles, limitado a 5–95% (x) e 8–92% (y) para o alfinete não sair da
+/// região. Interiores têm um ponto fixo sobre o prédio desenhado na faixa.
 fn atlas_spot(g: &Game) -> (usize, f32, f32) {
     let (w, h) = g.map_dims(g.map);
     let fx = (g.px / 16.0 / w as f32).clamp(0.05, 0.95);
@@ -1165,6 +1456,8 @@ fn atlas_spot(g: &Game) -> (usize, f32, f32) {
     }
 }
 
+/// Atlas: faixa com as três regiões desenhadas (prédios, lago, rio), alfinete "VOCÊ", cartões
+/// das regiões e o atalho "Dormir agora".
 fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Atlas do Vale Verde", 960.0, Some(Action::CloseAll), false, |b, cx| {
         let g = cx.game;
@@ -1172,6 +1465,8 @@ fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
         t(b, cx, "UM VALE INTEIRO PARA EXPLORAR · OESTE → LESTE", 12.0, INK_SOFT, true);
         b.spawn((Node { flex_direction: FlexDirection::Row, height: Val::Px(230.0), column_gap: Val::Px(0.0), border_radius: BorderRadius::all(Val::Px(14.0)), overflow: Overflow::clip(), ..Default::default() }, Pickable::IGNORE))
             .with_children(|strip| {
+                // Por região: nome, cor de fundo e retângulos `(x, y, largura, altura, cor)` em
+                // frações da região (0 a 1), desenhados como nós absolutos em porcentagem.
                 let regions: [(&str, Color, &[(f32, f32, f32, f32, Color)]); 3] = [
                     (
                         "Fazenda Vale Verde",
@@ -1193,7 +1488,7 @@ fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                     strip
                         .spawn((Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), height: Val::Percent(100.0), ..Default::default() }, BackgroundColor(*base), Pickable::IGNORE))
                         .with_children(|r| {
-                            // Road across the valley.
+                            // Estrada que atravessa o vale.
                             r.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Percent(46.0), height: Val::Px(10.0), ..Default::default() }, BackgroundColor(Color::srgb(0.80, 0.66, 0.44)), Pickable::IGNORE));
                             for &(x, y, w, h, c) in shapes.iter() {
                                 r.spawn((
@@ -1204,6 +1499,8 @@ fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                             }
                             r.spawn((Node { position_type: PositionType::Absolute, left: Val::Px(8.0), bottom: Val::Px(6.0), padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..Default::default() }, BackgroundColor(Color::srgba(1.0, 0.98, 0.92, 0.85)), Pickable::IGNORE))
                                 .with_children(|l| t(l, cx, name, 13.0, INK, true));
+                            // Marcador: a margem negativa (−14, −30 px) põe a ponta do alfinete de
+                            // 28 px no ponto.
                             if ri == region {
                                 r.spawn((
                                     Node { position_type: PositionType::Absolute, left: Val::Percent(fx * 100.0), top: Val::Percent(fy * 100.0), margin: UiRect { left: Val::Px(-14.0), top: Val::Px(-30.0), ..Default::default() }, flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..Default::default() },
@@ -1248,13 +1545,19 @@ fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     });
 }
 
-/// Elevator stops offered for a save: the entrance and every fifth floor reached so far.
+/// Paradas do elevador para um save: a entrada (andar 1) e cada quinto andar já alcançado.
+///
+/// `deepest` é o andar mais fundo alcançado (`Game::mine_deepest`), limitado a `MINE_FLOORS`.
+/// Ex.: `deepest = 12` → `[1, 5, 10]`. Repete a regra de `Game::travel_mine`; o teste
+/// `lift_panel_offers_exactly_the_floors_the_core_accepts` (em `scene/mine.rs`) garante que as
+/// duas concordam.
 pub fn lift_floors(deepest: u16) -> Vec<u16> {
     let mut floors = vec![1u16];
     floors.extend((5..=deepest.min(fazendinha_wasm::mine::MINE_FLOORS)).step_by(5));
     floors
 }
 
+/// Painel da mina: profundidade, dicas e os botões do elevador (só na Montanha ou na mina).
 fn mine_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Mina do Vale · 100 andares", 820.0, Some(Action::CloseAll), false, |b, cx| {
         let g = cx.game;
@@ -1292,24 +1595,37 @@ fn mine_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Actions
+// Ações
 
-/// Requests a save outside the periodic autosave (after cooking, crafting, buying decor...).
+/// Estado do autosave: relógio periódico, pedido avulso e o dia visto por último.
+///
+/// Pedidos (`request`) chegam fora do ciclo periódico, depois de ações importantes (cozinhar,
+/// fabricar, comprar decoração...); `autosave_system` grava no mesmo quadro em que os vê.
 #[derive(Resource)]
 pub struct Autosave {
+    /// Segundos de jogo (só na tela `Playing`) desde o último save.
     pub timer: f32,
+    /// Pedido de save fora do ciclo periódico.
     pub request: bool,
+    /// `(dia, estação, ano)` visto no quadro anterior; quando muda, é manhã nova e o jogo salva.
     pub last_day: (u32, u8, u32),
+    /// Quantos saves foram feitos nesta sessão.
     pub saves: u32,
+    /// Falso em execuções automatizadas (captura, benchmark, gravação): o autosave fica desligado.
     pub enabled: bool,
 }
 
 impl Default for Autosave {
+    /// Autosave ligado, sem pedidos e sem dia registrado (`(0, 0, 0)`).
     fn default() -> Self {
         Self { timer: 0.0, request: false, last_day: (0, 0, 0), saves: 0, enabled: true }
     }
 }
 
+/// Grava o jogo no perfil ativo e zera o relógio do autosave.
+///
+/// Devolve `Err` com a mensagem para o jogador (pt-BR) se não há perfil ativo ou se a gravação
+/// falhou.
 fn save_current(store: &mut SaveStore, game: &Game, autosave: &mut Autosave) -> Result<(), String> {
     if store.active().is_none() {
         return Err("Nenhum espaço de save ativo.".into());
@@ -1322,6 +1638,10 @@ fn save_current(store: &mut SaveStore, game: &Game, autosave: &mut Autosave) -> 
     r
 }
 
+/// Troca o jogo em execução por `game` e entra na tela de jogo.
+///
+/// `epoch += 1` avisa a cena 3D para se reconstruir do zero (o `Game` inteiro mudou); o relógio
+/// é descongelado, o movimento zerado, painel e prompt fechados e o menu volta ao título.
 fn begin_play(sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, game: Game) {
     sim.game = game;
     sim.epoch += 1;
@@ -1336,6 +1656,10 @@ fn begin_play(sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, gam
     menu.swap_source = None;
 }
 
+/// Sistema que aplica, em ordem, todas as ações enfileiradas neste quadro.
+///
+/// Roda logo depois de `ui_pointer_system` e `menu_keys`, antes da simulação; `drain(..)`
+/// esvazia a fila. `MessageWriter<AppExit>` envia a mensagem que fecha o app.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_actions(
     mut pending: ResMut<PendingActions>,
@@ -1352,10 +1676,25 @@ pub fn apply_actions(
     }
 }
 
+/// Aplica uma ação: muda o estado da UI e dos menus e chama os métodos do `Game` que têm a
+/// regra.
+///
+/// É o único lugar onde um clique vira efeito. Grupos:
+///
+/// * menus e saves: `SaveStore` (carregar, criar, apagar, exportar, importar) e `begin_play`;
+/// * pausa e som: `UiState`;
+/// * HUD e painéis: só com o jogo rodando (`in_game`);
+/// * regras de jogo: `Game::shop_buy_item`, `unlock_node`, `craft_recipe`, `travel_mine`...;
+///   quando a ação muda progresso importante e dá certo, pede autosave.
+///
+/// Erros viram `MenuState::message` (menus) ou um aviso no jogo (`Game::show_toast`). Recursiva
+/// em `Continue` (vira `PlaySlot`) e em `ConfirmYes` (aplica a ação do prompt).
 #[allow(clippy::too_many_arguments)]
 fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, store: &mut SaveStore, autosave: &mut Autosave, exit: &mut MessageWriter<AppExit>) {
+    // Ações do HUD (painéis, hotbar, pausa) só valem com o jogo rodando.
     let in_game = ui.screen == Screen::Playing;
     match action {
+        // Recursão: "Continuar" é "Jogar" no perfil mais recente.
         Action::Continue => match store.latest() {
             Some(p) => apply(Action::PlaySlot(p.id), sim, ui, menu, store, autosave, exit),
             None => menu.message = Some(("Nenhuma fazenda salva ainda.".into(), true)),
@@ -1371,6 +1710,7 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
                     menu.message = Some((e, true));
                     return;
                 }
+                // Perfil sem save ainda: começa um `Game` novo e grava logo.
                 let fresh = loaded.is_none();
                 begin_play(sim, ui, menu, loaded.unwrap_or_else(Game::new));
                 if fresh {
@@ -1385,6 +1725,7 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             menu.page = MenuPage::Create;
             menu.create_slot = slot;
             menu.message = None;
+            // Sugere o primeiro nome padrão que nenhum espaço usa (sem diferenciar maiúsculas).
             let taken = |n: &str| store.slots().iter().flatten().any(|s| s.profile.name.to_lowercase() == n.to_lowercase());
             menu.name_input = ["Minha Fazenda", "Sítio Vale Verde", "Recanto Florido"].iter().find(|n| !taken(n)).map(|s| s.to_string()).unwrap_or_default();
         }
@@ -1408,7 +1749,7 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
                 Ok(()) => {
                     menu.message = Some(("Fazenda apagada. O espaço está livre para um novo jogo.".into(), false));
                     if was_active && ui.screen != Screen::MainMenu {
-                        // The game being played lost its slot: return to the title screen.
+                        // A partida em andamento perdeu o espaço: volta para a tela de título.
                         ui.screen = Screen::MainMenu;
                         menu.page = MenuPage::Slots;
                         menu.from_pause = false;
@@ -1426,8 +1767,9 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             });
         }
         Action::ImportSave => {
-            // Desktop: every `.faz` in the import folder. Browser: the system file picker; the
-            // chosen file is imported by `import_picked_saves` once the browser has read it.
+            // Desktop: todo `.faz` da pasta de importação. Navegador: o seletor de arquivos do
+            // sistema; o arquivo escolhido é importado por `import_picked_saves` quando o navegador
+            // terminar de lê-lo.
             #[cfg(not(target_arch = "wasm32"))]
             let result = store.import_from_dir().map(|n| format!("{n} save(s) importado(s). Escolha a fazenda em Carregar."));
             #[cfg(target_arch = "wasm32")]
@@ -1500,7 +1842,9 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             menu.message = Some(("Fazenda salva.".into(), false));
         }
         Action::ToggleMute => ui.muted = !ui.muted,
+        // Volume em décimos inteiros (evita acumular erro de f32): round(v · 10) + d, entre 0 e 10.
         Action::Volume(d) => ui.volume = ((ui.volume * 10.0).round() + d as f32).clamp(0.0, 10.0) / 10.0,
+        // `take()` tira o prompt e aplica a ação guardada (recursão).
         Action::ConfirmYes => {
             if let Some(c) = ui.confirm.take() {
                 apply(c.action, sim, ui, menu, store, autosave, exit);
@@ -1511,6 +1855,7 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             if !in_game {
                 return;
             }
+            // A cozinha pode estar aberta como modal da simulação (fogão) ou como painel.
             let open = ui.panel == Some(p) || (p == Panel::Kitchen && sim.game.kitchen_open);
             sim.game.close_modals();
             ui.panel = if open { None } else { Some(p) };
@@ -1546,6 +1891,8 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
         }
         Action::Sell(slot, all) => sim.game.shop_sell_slot(slot, all),
         Action::Gift(slot) => sim.game.gift_dialogue_npc(slot),
+        // Daqui em diante: ações que mudam progresso pedem autosave quando o `Game` diz que deram
+        // certo (`true`).
         Action::Cook(i) => {
             if sim.game.cook_recipe(i) {
                 autosave.request = true;
@@ -1555,6 +1902,7 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             menu.bag_tab = tab;
             menu.swap_source = None;
         }
+        // Troca em dois cliques: o primeiro escolhe a origem, o segundo troca (o mesmo cancela).
         Action::InvCell(i) => match menu.swap_source {
             None => {
                 if sim.game.inv[i].item != 0 && sim.game.inv[i].count > 0 {
@@ -1564,6 +1912,7 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
             Some(src) if src == i => menu.swap_source = None,
             Some(src) => {
                 sim.game.swap_slots(src, i);
+                // Soltar na hotbar já seleciona o espaço de destino.
                 if i < HOTBAR_SIZE {
                     sim.game.select_slot(i);
                 }
@@ -1609,7 +1958,14 @@ fn apply(action: Action, sim: &mut SimResource, ui: &mut UiState, menu: &mut Men
     }
 }
 
-/// Keyboard for menus: typing the farm name, Enter, and Escape on non-gameplay screens.
+/// Teclado dos menus: digitar o nome da fazenda, Enter, e Esc fora do jogo.
+///
+/// `MessageReader<KeyboardInput>` entrega cada tecla com o texto que ela produz (`ev.text`, já
+/// com o layout do teclado), diferente de `ButtonInput<KeyCode>`, que só diz quais teclas
+/// físicas estão pressionadas. `clear()` marca as mensagens como lidas por este leitor, para
+/// que teclas digitadas fora da tela de criação não apareçam no nome depois. Esc fecha o
+/// prompt, volta um nível nos menus ou tira da pausa, e liga `UiState::esc_consumed` para
+/// `sim::gameplay_input` não tratar a mesma tecla.
 pub fn menu_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mut typed: MessageReader<KeyboardInput>,
@@ -1617,9 +1973,10 @@ pub fn menu_keys(
     mut menu: ResMut<MenuState>,
     mut pending: ResMut<PendingActions>,
 ) {
+    // Zerado a cada quadro; ligado quando o Esc é tratado aqui.
     ui.esc_consumed = false;
     if ui.loading.is_some() {
-        // Nothing to type or close on the loading panel.
+        // Nada a digitar ou fechar no painel de carregamento.
         typed.clear();
         return;
     }
@@ -1632,6 +1989,7 @@ pub fn menu_keys(
         }
         return;
     }
+    // Digitando o nome: tela de criação no menu principal ou aberta a partir da pausa.
     let creating = ui.screen != Screen::Playing && menu.page == MenuPage::Create && (ui.screen == Screen::MainMenu || menu.from_pause);
     if creating {
         for ev in typed.read() {
@@ -1646,6 +2004,8 @@ pub fn menu_keys(
                 _ => {
                     if let Some(s) = &ev.text {
                         for c in s.chars() {
+                            // '|' é o cursor desenhado por `create_screen`; `NAME_MAX` conta
+                            // caracteres, não bytes.
                             if !c.is_control() && c != '|' && menu.name_input.chars().count() < NAME_MAX {
                                 menu.name_input.push(c);
                             }
@@ -1657,10 +2017,12 @@ pub fn menu_keys(
     } else {
         typed.clear();
     }
+    // Esc durante o jogo é de `sim::gameplay_input` (painel > modal > pausa).
     if !esc || ui.screen == Screen::Playing {
         return;
     }
     ui.esc_consumed = true;
+    // Esc volta um nível.
     match (ui.screen, menu.page) {
         (_, MenuPage::Create) => {
             menu.page = MenuPage::Slots;
@@ -1683,7 +2045,11 @@ pub fn menu_keys(
     }
 }
 
-/// Browser: imports the `.faz` files the player picked (the browser reads them outside the loop).
+/// Navegador: importa os `.faz` que o jogador escolheu (o navegador os lê fora do laço do jogo).
+///
+/// O seletor de arquivos é assíncrono: `browser_pick_save_file` abre a janela e o conteúdo chega
+/// depois, numa fila que `take_picked_saves` esvazia aqui, a cada quadro. Cada arquivo vira um
+/// perfil novo (nome tirado do nome do arquivo); o resultado vai para a mensagem do menu.
 pub fn import_picked_saves(mut store: ResMut<SaveStore>, mut menu: ResMut<MenuState>) {
     for picked in crate::persistence::take_picked_saves() {
         let imported = picked.and_then(|(file, text)| store.import_text(&crate::persistence::import_name_from_file(&file), &text));
@@ -1694,12 +2060,19 @@ pub fn import_picked_saves(mut store: ResMut<SaveStore>, mut menu: ResMut<MenuSt
     }
 }
 
-/// Saves the active slot every morning, every 20 s of play and after important actions.
+/// Salva o espaço ativo a cada manhã, a cada 20 s de jogo e depois de ações importantes.
+///
+/// Só conta e grava com a tela `Playing` (pausa e menus não contam tempo), perfil ativo e
+/// autosave ligado. No navegador, além disso, prepara a cada 1 s uma cópia do estado para a
+/// página gravar se a aba for escondida ou fechada. `Local<f32>` é um estado privado deste
+/// sistema (como uma variável `static` só dele), aqui o tempo desde a última preparação.
+/// `Time` é o tempo virtual do jogo, em segundos.
 pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>, mut store: ResMut<SaveStore>, mut autosave: ResMut<Autosave>, mut stage_timer: Local<f32>) {
     let g = &sim.game;
     let day = (g.day, g.season as u8, g.year);
-    // Browser: keep the latest state staged for the page to write when the tab is hidden or
-    // closed (the 2D game saves on `pagehide` too). At most one second of play is not staged.
+    // Navegador: mantém o estado mais recente preparado para a página gravar quando a aba for
+    // escondida ou fechada (o jogo 2D também salva no `pagehide`). No máximo 1 s de jogo fica de
+    // fora.
     if cfg!(target_arch = "wasm32") && store.is_persistent() && autosave.enabled {
         let in_farm = matches!(ui.screen, Screen::Playing | Screen::Paused) && store.active().is_some();
         *stage_timer += time.delta_secs();
@@ -1715,6 +2088,7 @@ pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>,
         return;
     }
     autosave.timer += time.delta_secs();
+    // `(0, 0, 0)` = nenhum dia registrado ainda: não conta como virada de dia.
     let new_day = autosave.last_day != (0, 0, 0) && autosave.last_day != day;
     autosave.last_day = day;
     if new_day || autosave.request || autosave.timer >= 20.0 {
@@ -1726,18 +2100,23 @@ pub fn autosave_system(time: Res<Time>, ui: Res<UiState>, sim: Res<SimResource>,
     }
 }
 
-/// Desktop: saves when the window is closed while a farm is being played.
+/// Desktop: salva quando a janela é fechada durante uma partida (jogando ou na pausa).
+///
+/// `WindowCloseRequested` é a mensagem do pedido de fechar; `read().count()` também marca as
+/// mensagens como lidas.
 pub fn save_on_close(mut closes: MessageReader<WindowCloseRequested>, ui: Res<UiState>, sim: Res<SimResource>, mut store: ResMut<SaveStore>) {
     if closes.read().count() > 0 && ui.screen != Screen::MainMenu && store.active().is_some() {
         let _ = store.save_active(&sim.game);
     }
 }
 
+/// Testes da importação de saves escolhidos no navegador (nome do arquivo e laço do jogo).
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::persistence::{import_name_from_file, queue_picked_save};
 
+    /// O nome vem do arquivo: sem pasta, extensão e carimbo de exportação; `-`/`_` viram espaço.
     #[test]
     fn imported_files_are_named_after_the_file_without_the_export_stamp() {
         assert_eq!(import_name_from_file("minha-fazenda-1733312345.faz"), "minha fazenda");
@@ -1747,6 +2126,7 @@ mod tests {
         assert_eq!(import_name_from_file("fazenda.do.vale.faz"), "fazenda.do.vale");
     }
 
+    /// Arquivo escolhido vai para um espaço livre sem ser jogado; inválido só vira mensagem.
     #[test]
     fn a_picked_file_is_imported_into_a_free_slot_by_the_game_loop() {
         let mut app = App::new();
@@ -1761,7 +2141,7 @@ mod tests {
         assert!(store.active().is_none(), "importing never starts playing it");
         assert_eq!(app.world().resource::<MenuState>().message, Some(("“sitio do ipe” importada. Escolha a fazenda em Carregar.".into(), false)));
 
-        // A file that is not a save, or one the browser could not read, only shows why.
+        // Um arquivo que não é save, ou que o navegador não conseguiu ler, só mostra o motivo.
         queue_picked_save(Ok(("foto.txt".into(), "não é save".into())));
         app.update();
         assert!(app.world().resource::<MenuState>().message.as_ref().is_some_and(|(_, error)| *error));

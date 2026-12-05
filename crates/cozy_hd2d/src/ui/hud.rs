@@ -1,5 +1,30 @@
-//! In-game HUD: status card, energy/water bars, toolbar, hotbar, context hint, toast, fishing
-//! minigame and the optional frame-time overlay (F3). F2 hides the HUD for screenshots.
+//! HUD do jogo: cartão de status (fazenda, mapa, data, clima, hora, ouro, barras de energia e
+//! água, habilidades, bônus de comida, progresso da mina), barra de ferramentas com os painéis,
+//! hotbar, dica de contexto, aviso (toast), minijogo de pesca e o overlay opcional de tempo de
+//! quadro (F3). F2 esconde o HUD para capturas de tela.
+//!
+//! # Padrão: criar uma vez, atualizar campo a campo
+//!
+//! Ao contrário das telas de `screens.rs` (reconstruídas quando a assinatura muda), o HUD é
+//! criado uma única vez por `spawn_hud` (chamado por `setup_ui` no `Startup`) e depois só tem
+//! valores trocados. Cada nó que muda recebe um *componente marcador*: um enum que diz o que o nó
+//! representa (`HudText::Gold` = "este texto é o ouro", `HudImg::Slot(3)` = "ícone do 4º espaço").
+//! A cada quadro `update_hud` percorre as consultas por marcador, calcula o valor a partir do
+//! `Game` e só escreve se mudou (escrever um valor igual ainda marcaria o componente como
+//! alterado e faria o Bevy refazer o layout do texto). É como guardar referências a widgets num
+//! script da Unity, só que por consulta ECS.
+//!
+//! # Consultas disjuntas (`With`/`Without`)
+//!
+//! Um sistema do Bevy não pode ter duas consultas que possam dar `&mut` do mesmo componente na
+//! mesma entidade: isso quebraria as regras de empréstimo do Rust, e o Bevy recusa o sistema com
+//! um pânico ao inicializá-lo. Quando duas consultas mexem no mesmo tipo (`&mut Visibility`,
+//! `&mut Node`), filtros `Without<Marcador>` provam ao Bevy que os conjuntos de entidades não se
+//! cruzam. Exemplos: `img_q` usa `Without<HudVis>` e `fill_q` usa `Without<HudText>` em
+//! `update_hud`; `update_fishing_widget` separa as cinco peças do minijogo do mesmo jeito.
+//!
+//! O HUD só lê o `Game` (`Res<SimResource>`); os botões dele empurram `Action`s que
+//! `screens::apply_actions` aplica com as regras do núcleo.
 
 use bevy::{ecs::hierarchy::ChildSpawnerCommands, prelude::*, ui::RelativeCursorPosition};
 use fazendinha_wasm::{
@@ -15,64 +40,108 @@ use crate::{
     sim::{DevMode, Panel, Screen, SimResource, UiState},
 };
 
+/// Marcador dos textos do HUD: diz que informação do `Game` o nó mostra.
+///
+/// Os nós nascem vazios (`txt`) e `update_hud` preenche cada um conforme a variante. Um único
+/// componente-enum (em vez de um tipo por texto) permite uma só consulta para todos.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum HudText {
+    /// Nome do perfil ativo (ou "Fazenda Vale Verde" sem perfil).
     Farm,
+    /// Nome do mapa atual; na mina, também o andar.
     Map,
+    /// "Dia N · estação (Ano N)".
     Date,
+    /// Nome do clima do dia.
     Weather,
+    /// Relógio `HH:MM` (ver `clock_text`).
     Time,
+    /// Ouro, mais o ouro de remessa que chega amanhã.
     Gold,
+    /// Energia `atual/máx`, ao lado da barra.
     Energy,
+    /// Cargas do regador `atual/máx`, ao lado da barra.
     Water,
+    /// Nível das quatro habilidades e os pontos livres.
     Skills,
+    /// Bônus de comida ativo; o nó sai do layout (`Display::None`) quando não há bônus.
     Buff,
+    /// Bioma, rochas quebradas e profundidade máxima; só aparece na mina.
     Mine,
+    /// Texto do aviso temporário (`Game::toast_text`).
     Toast,
+    /// Dica de contexto (`Game::context_hint`): o que o clique faria agora.
     Hint,
+    /// Nome, nível e descrição do item selecionado na hotbar.
     ItemLabel,
+    /// Rótulo do botão de som.
     Mute,
+    /// Linha do overlay de desempenho (F3).
     Perf,
+    /// Quantidade no espaço de índice dado da hotbar.
     Count(usize),
 }
 
+/// Marcador dos blocos do HUD cuja visibilidade (`Visibility`) `update_hud` liga e desliga.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum HudVis {
+    /// O HUD inteiro (escondido na tela de título e com F2).
     Root,
+    /// Caixa do aviso temporário.
     Toast,
+    /// Caixa da dica de contexto.
     Hint,
+    /// Overlay de desempenho (F3).
     Perf,
+    /// Faixa com os atalhos do modo de desenvolvedor (`--dev`).
     Dev,
 }
 
+/// Marcador das imagens do HUD cuja textura (`ImageNode::image`) muda.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum HudImg {
+    /// Glifo da estação.
     Season,
+    /// Glifo do clima.
     Weather,
+    /// Ícone do item no espaço de índice dado da hotbar (escondido se o espaço está vazio).
     Slot(usize),
 }
 
+/// Marcador do preenchimento de uma barra; `update_hud` ajusta a largura em porcentagem.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum HudFill {
+    /// Barra de energia.
     Energy,
+    /// Barra de água do regador.
     Water,
 }
 
+/// Marcador da caixa do minijogo de pesca (visível só durante a puxada).
 #[derive(Component)]
 pub struct FishWidget;
+/// Marcador da barra de captura que o jogador move (posição e altura vêm do núcleo).
 #[derive(Component)]
 pub struct FishBar;
+/// Marcador do ícone do peixe que sobe e desce no trilho.
 #[derive(Component)]
 pub struct FishIcon;
+/// Marcador da estrela do baú de tesouro (quando a fisgada tem tesouro).
 #[derive(Component)]
 pub struct FishTreasure;
+/// Marcador do preenchimento da barra de progresso da captura.
 #[derive(Component)]
 pub struct FishProgress;
 
+/// Cria um texto vazio de `px` pixels lógicos com o marcador `marker`; `update_hud` o preenche.
 fn txt(p: &mut ChildSpawnerCommands, fonts: &UiFonts, px: f32, bold: bool, color: Color, marker: HudText) {
     p.spawn((Text::new(""), fonts.font(px, bold), TextColor(color), marker, Pickable::IGNORE));
 }
 
+/// Cria uma barra de status: ícone, trilho de 150×11 px com preenchimento e o texto `atual/máx`.
+///
+/// O preenchimento (marcador `fill`) começa com 100% de largura; `overflow: clip` no trilho
+/// recorta o preenchimento nos cantos arredondados.
 fn bar(parent: &mut ChildSpawnerCommands, fonts: &UiFonts, icon: Handle<Image>, fill_color: Color, fill: HudFill, label: HudText) {
     parent.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
         image(r, icon, 16.0);
@@ -89,22 +158,42 @@ fn bar(parent: &mut ChildSpawnerCommands, fonts: &UiFonts, icon: Handle<Image>, 
     });
 }
 
+/// Bundle de um glifo 16×16 com o marcador `marker` (estação ou clima, trocados depois).
+///
+/// `impl Bundle` deixa a função devolver "alguma tupla de componentes" sem escrever o tipo.
 fn glyph_node(icons: &UiIcons, g: Glyph, marker: HudImg) -> impl Bundle {
     (ImageNode::new(icons.glyph(g)), Node { width: Val::Px(16.0), height: Val::Px(16.0), flex_shrink: 0.0, ..Default::default() }, marker, Pickable::IGNORE)
 }
 
+/// Cria a árvore inteira do HUD, uma única vez (chamada por `setup_ui` no `Startup`).
+///
+/// ```text
+/// HudRoot (tela inteira, absoluto, GlobalZIndex 10, começa Hidden)
+/// ├─ cartão de status (canto superior esquerdo; UiBlocker)
+/// ├─ barra de ferramentas (canto superior direito): painéis, som, salvar, menu
+/// ├─ toast (centro, abaixo da barra de ferramentas)
+/// ├─ rodapé: dica de contexto, rótulo do item, hotbar (UiBlocker + 10 botões SelectSlot)
+/// ├─ minijogo de pesca (lado direito; FishWidget)
+/// └─ overlay de desempenho e faixa do modo dev (canto inferior esquerdo)
+/// ```
+///
+/// `position_type: Absolute` com `left/right/top/bottom` prende cada bloco a um canto da tela,
+/// fora do fluxo flexbox do pai. Os botões usam `LAYER_HUD`, a camada mais baixa, para que as
+/// janelas do overlay os cubram. `Name` só dá um nome legível à entidade (inspetores, logs).
 pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
     commands
         .spawn((
             Name::new("HudRoot"),
             HudVis::Root,
             Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, ..Default::default() },
+            // Acima do mundo e abaixo do overlay de telas (GlobalZIndex 20).
             GlobalZIndex(10),
+            // Começa escondido; `update_hud` o mostra fora da tela de título.
             Visibility::Hidden,
             Pickable::IGNORE,
         ))
         .with_children(|root| {
-            // Status card (top-left).
+            // Cartão de status (canto superior esquerdo).
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -119,6 +208,7 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 },
                 BackgroundColor(HUD_BG),
                 BorderColor::all(HUD_LINE),
+                // O cartão segura o ponteiro: clicar nele não age no mundo.
                 UiBlocker(LAYER_HUD),
                 RelativeCursorPosition::default(),
             ))
@@ -145,17 +235,19 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 bar(c, fonts, icons.glyph(Glyph::Bolt), Color::srgb(0.98, 0.78, 0.25), HudFill::Energy, HudText::Energy);
                 bar(c, fonts, icons.glyph(Glyph::Drop), Color::srgb(0.32, 0.66, 0.95), HudFill::Water, HudText::Water);
                 txt(c, fonts, 12.0, false, HUD_SOFT, HudText::Skills);
+                // Bônus e mina começam fora do layout (`Display::None`); `update_hud` os liga
+                // quando valem.
                 c.spawn((Text::new(""), fonts.font(13.0, true), TextColor(Color::srgb(0.70, 0.95, 0.62)), HudText::Buff, Node { display: Display::None, ..Default::default() }, Pickable::IGNORE));
                 c.spawn((Text::new(""), fonts.font(13.0, true), TextColor(Color::srgb(0.80, 0.86, 1.0)), HudText::Mine, Node { display: Display::None, max_width: Val::Px(320.0), ..Default::default() }, Pickable::IGNORE));
             });
 
-            // Toolbar (top-right).
+            // Barra de ferramentas (canto superior direito).
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
                     right: Val::Px(14.0),
                     top: Val::Px(14.0),
-                    // One row on 16:9 windows; wraps only on narrow ones.
+                    // Uma linha em janelas 16:9; só quebra em janelas estreitas.
                     max_width: Val::Percent(72.0),
                     flex_direction: FlexDirection::Row,
                     flex_wrap: FlexWrap::Wrap,
@@ -178,6 +270,8 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 ] {
                     button_with(t, fonts, label, None, Action::TogglePanel(panel), BtnKind::Hud, true, LAYER_HUD, 13.0);
                 }
+                // Botão de som sem rótulo fixo: o texto é um filho `HudText::Mute`, que muda com o
+                // estado.
                 let mute = button_with(t, fonts, "", None, Action::ToggleMute, BtnKind::Hud, true, LAYER_HUD, 13.0);
                 t.commands().entity(mute).with_children(|b| {
                     txt(b, fonts, 13.0, true, HUD_TEXT, HudText::Mute);
@@ -186,9 +280,10 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 button_with(t, fonts, "Menu  Esc", None, Action::OpenPause, BtnKind::Hud, true, LAYER_HUD, 13.0);
             });
 
-            // Toast (top-center).
+            // Aviso (toast), no topo e centralizado.
             root.spawn((
-                // Below the toolbar (even when it wraps to two rows) so it never covers a button.
+                // Abaixo da barra de ferramentas (mesmo quando ela quebra em duas linhas), para
+                // nunca cobrir um botão.
                 Node { position_type: PositionType::Absolute, top: Val::Px(104.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..Default::default() },
                 HudVis::Toast,
                 Visibility::Hidden,
@@ -206,7 +301,7 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 });
             });
 
-            // Bottom: hint, item label and hotbar.
+            // Rodapé: dica, rótulo do item e hotbar.
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -244,6 +339,8 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                     RelativeCursorPosition::default(),
                 ))
                 .with_children(|bar| {
+                    // Um botão por espaço da hotbar: ícone, tecla (canto superior esquerdo) e
+                    // quantidade.
                     for slot in 0..HOTBAR_SIZE {
                         bar.spawn((
                             Node {
@@ -262,6 +359,7 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                         ))
                         .with_children(|s| {
                             s.spawn((ImageNode::default(), Node { width: Val::Px(38.0), height: Val::Px(38.0), ..Default::default() }, HudImg::Slot(slot), Visibility::Hidden, Pickable::IGNORE));
+                            // Tecla do espaço: 1 a 9 e 0 para o décimo.
                             s.spawn((
                                 Text::new(if slot == 9 { "0".to_string() } else { (slot + 1).to_string() }),
                                 fonts.font(11.0, true),
@@ -282,7 +380,7 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 });
             });
 
-            // Fishing minigame (right side).
+            // Minijogo de pesca (lado direito).
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
@@ -302,6 +400,8 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 Pickable::IGNORE,
             ))
             .with_children(|w| {
+                // Trilho de 300 px: as posições do minijogo (0 a 1) viram `bottom` em porcentagem
+                // dele.
                 w.spawn((Node { width: Val::Px(46.0), height: Val::Px(300.0), border_radius: BorderRadius::all(Val::Px(8.0)), ..Default::default() }, BackgroundColor(Color::srgb(0.38, 0.66, 0.86)), Pickable::IGNORE))
                     .with_children(|track| {
                         track.spawn((
@@ -324,6 +424,8 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                             Pickable::IGNORE,
                         ));
                     });
+                // Coluna de progresso; `ColumnReverse` faz o preenchimento crescer de baixo para
+                // cima.
                 w.spawn((
                     Node { width: Val::Px(12.0), height: Val::Px(300.0), border_radius: BorderRadius::all(Val::Px(6.0)), overflow: Overflow::clip(), flex_direction: FlexDirection::ColumnReverse, ..Default::default() },
                     BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.4)),
@@ -334,7 +436,8 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 });
             });
 
-            // Frame-time overlay (bottom-left) and developer badge.
+            // Overlay de tempo de quadro (canto inferior esquerdo) e faixa do modo de
+            // desenvolvedor.
             root.spawn((
                 Node { position_type: PositionType::Absolute, left: Val::Px(14.0), bottom: Val::Px(14.0), padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)), border_radius: BorderRadius::all(Val::Px(8.0)), ..Default::default() },
                 BackgroundColor(Color::srgba(0.05, 0.07, 0.09, 0.80)),
@@ -355,6 +458,7 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
         });
 }
 
+/// Nome do bônus de comida (`BUFF_*` do núcleo) para o HUD; vazio se desconhecido.
 fn buff_name(kind: u8) -> &'static str {
     match kind {
         BUFF_VIGOR => "Vigor",
@@ -366,6 +470,7 @@ fn buff_name(kind: u8) -> &'static str {
     }
 }
 
+/// Glifo da estação.
 pub fn season_glyph(season: Season) -> Glyph {
     match season {
         Season::Primavera => Glyph::Spring,
@@ -375,6 +480,7 @@ pub fn season_glyph(season: Season) -> Glyph {
     }
 }
 
+/// Glifo do clima.
 pub fn weather_glyph(w: Weather) -> Glyph {
     match w {
         Weather::Sunny => Glyph::Sun,
@@ -383,12 +489,17 @@ pub fn weather_glyph(w: Weather) -> Glyph {
     }
 }
 
-/// `HH:MM` in ten-minute steps, like the 2D HUD.
+/// Relógio `HH:MM` em passos de dez minutos, como no HUD 2D.
+///
+/// `minutes` são minutos de jogo desde a meia-noite (06:00 = 360). O dia continua depois da
+/// meia-noite até 26:00 (1560), e `% 24` mostra esse trecho como 00:00–02:00. Os minutos são
+/// truncados para a dezena (`(m % 60) / 10 * 10`).
 pub fn clock_text(minutes: f32) -> String {
     let total = minutes.max(0.0) as u32;
     format!("{:02}:{:02}", (total / 60) % 24, (total % 60) / 10 * 10)
 }
 
+/// Sufixo com o nível da ferramenta no rótulo do item (1 Normal ... 5 Mithril; 0 = nenhum).
 fn tier_label(tier: u8) -> &'static str {
     match tier {
         1 => " [Normal]",
@@ -400,6 +511,20 @@ fn tier_label(tier: u8) -> &'static str {
     }
 }
 
+/// Atualiza o HUD a partir do `Game`, a cada quadro.
+///
+/// Roda no fim de `Update` (depois da simulação), então mostra o estado deste quadro. Passos:
+/// teclas F2/F3; visibilidade dos blocos; e, se o HUD está visível, textos, imagens, barras e o
+/// estilo dos botões. Tudo compara antes de escrever (ver o topo do módulo).
+///
+/// Parâmetros de sistema: `Res<T>`/`ResMut<T>` são recursos (leitura/escrita) e cada `Query`
+/// pega as entidades com o marcador e os componentes indicados. `Option<&mut Node>` aceita
+/// entidades com ou sem o componente. Os filtros `Without<HudVis>` em `img_q` e
+/// `Without<HudText>` em `fill_q` provam ao Bevy que elas não alcançam as entidades de `vis_q`
+/// e `text_q`, que também pedem `&mut Visibility`/`&mut Node`.
+///
+/// Efeitos colaterais: alterna `UiState::hud_visible` e `FrameTelemetry::show_overlay` e pode
+/// criar texturas de ícone novas em `Assets<Image>`.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_hud(
     keys: Res<ButtonInput<KeyCode>>,
@@ -417,17 +542,21 @@ pub fn update_hud(
     mut buttons: Query<&mut UiButton>,
     profile: Res<crate::materials::GraphicsProfile>,
 ) {
+    // F2 esconde/mostra o HUD; F3 liga/desliga o overlay de desempenho.
     if keys.just_pressed(KeyCode::F2) {
         ui.hud_visible = !ui.hud_visible;
     }
     if keys.just_pressed(KeyCode::F3) {
         telemetry.show_overlay = !telemetry.show_overlay;
     }
+    // Só leitura: o `Game` é a fonte da verdade e o HUD apenas o reflete.
     let g = &sim.game;
     let show = ui.screen != Screen::MainMenu && ui.hud_visible;
     let toast_on = g.toast_timer > 0.0 && !clean(&g.toast_text).is_empty();
     let hint = clean(&g.context_hint);
+    // A dica só aparece quando um clique no mundo faria algo: sem painel, modal ou pesca.
     let hint_on = !hint.is_empty() && ui.accepts_world_input() && !g.modal_open() && g.fishing.mode == FishingMode::Idle;
+    // 1. Visibilidade dos blocos (`Inherited` = segue o pai; `Hidden` = esconde com os filhos).
     for (v, mut vis) in &mut vis_q {
         let on = match v {
             HudVis::Root => show,
@@ -441,11 +570,14 @@ pub fn update_hud(
             *vis = want;
         }
     }
+    // HUD escondido: nada mais a atualizar neste quadro.
     if !show {
         return;
     }
 
+    // Percentis só com o overlay visível (`stats` ordena a janela de amostras).
     let stats = telemetry.show_overlay.then(|| telemetry.stats());
+    // 2. Textos: cada marcador sabe que campo do `Game` mostrar; `None` = não mexer.
     for (kind, mut t, node) in &mut text_q {
         let s: Option<String> = match *kind {
             HudText::Farm => Some(clean(&store.active().map(|p| p.name.clone()).unwrap_or_else(|| "Fazenda Vale Verde".into()))),
@@ -489,6 +621,7 @@ pub fn update_hud(
             HudText::Toast => toast_on.then(|| clean(&g.toast_text)),
             HudText::Hint => hint_on.then(|| hint.clone()),
             HudText::ItemLabel => {
+                // `min` protege contra um índice fora do inventário.
                 let slot = g.inv[g.selected_slot.min(g.inv.len() - 1)];
                 Some(if slot.item == 0 || slot.count == 0 {
                     "Mão livre — clique ou aperte E para colher, conversar ou fazer carinho".to_string()
@@ -500,9 +633,12 @@ pub fn update_hud(
             HudText::Perf => stats.map(|s| format!("{} · {:.0} FPS · P50 {:.1} ms · P95 {:.1} · P99 {:.1} · máx {:.1} · travadas >50 ms: {}", profile.label(), s.fps, s.p50, s.p95, s.p99, s.max, telemetry.stutters_50ms)),
             HudText::Count(i) => {
                 let slot = g.inv[i];
+                // Ferramentas (ids < 10) não mostram "1"; os demais itens mostram sempre a
+                // quantidade.
                 Some(if slot.item != 0 && slot.count > 0 && (slot.count > 1 || slot.item >= 10) { slot.count.to_string() } else { String::new() })
             }
         };
+        // Compara antes de escrever: um `Text` alterado faz o Bevy refazer o layout do texto.
         if let Some(s) = s {
             if t.0 != s {
                 t.0 = s;
@@ -510,6 +646,7 @@ pub fn update_hud(
         }
     }
 
+    // 3. Imagens: estação, clima e ícones da hotbar (criados sob demanda em `UiIcons`).
     for (kind, mut img, vis) in &mut img_q {
         let want = match *kind {
             HudImg::Season => icons.glyph(season_glyph(g.season)),
@@ -534,6 +671,7 @@ pub fn update_hud(
         }
     }
 
+    // 4. Barras: largura = atual / máximo (`max(1)` evita dividir por zero).
     for (kind, mut n) in &mut fill_q {
         let pct = match kind {
             HudFill::Energy => g.energy.max(0) as f32 / g.max_energy.max(1) as f32,
@@ -545,6 +683,7 @@ pub fn update_hud(
         }
     }
 
+    // 5. Estilo dos botões: o espaço selecionado e o painel aberto ficam destacados.
     for mut b in &mut buttons {
         let want = match &b.action {
             Action::SelectSlot(i) => Some(if *i == g.selected_slot { BtnKind::SlotActive } else { BtnKind::Slot }),
@@ -559,7 +698,13 @@ pub fn update_hud(
     }
 }
 
-/// Fishing minigame widget (shown only while reeling).
+/// Atualiza o widget do minijogo de pesca (visível só durante a puxada, `FishingMode::Reeling`).
+///
+/// Lê `game.fishing` e converte frações do trilho (0 = fundo, 1 = topo) em `bottom`/`height`
+/// percentuais. Cada uma das cinco peças tem a própria consulta; como várias pedem `&mut Node`
+/// ou `&mut Visibility`, os filtros `With<X>`/`Without<Y>` mostram ao Bevy que nenhuma entidade
+/// aparece em duas consultas. `single_mut` devolve `Err` se não houver exatamente uma entidade.
+/// Diferente de `update_hud`, escreve posições sem comparar: elas mudam a cada quadro da puxada.
 #[allow(clippy::type_complexity)]
 pub fn update_fishing_widget(
     sim: Res<SimResource>,
@@ -572,6 +717,7 @@ pub fn update_fishing_widget(
     mut treasure: Query<(&mut Node, &mut Visibility), (With<FishTreasure>, Without<FishBar>, Without<FishIcon>, Without<FishProgress>, Without<FishWidget>)>,
     mut progress: Query<&mut Node, (With<FishProgress>, Without<FishBar>, Without<FishIcon>, Without<FishTreasure>)>,
 ) {
+    // Estado do minijogo no núcleo: posições são frações (0 = fundo, 1 = topo) do trilho.
     let f = &sim.game.fishing;
     let on = f.mode == FishingMode::Reeling && ui.screen == Screen::Playing;
     if let Ok(mut v) = widget.single_mut() {
@@ -586,10 +732,12 @@ pub fn update_fishing_widget(
     if let Ok((mut n, mut bg)) = bar.single_mut() {
         n.bottom = Val::Percent(f.bar_pos * 100.0);
         n.height = Val::Percent(f.bar_size * 100.0);
+        // Peixe dentro da barra (com 0,03 de folga): verde; fora: amarelo.
         let on_fish = f.fish_pos >= f.bar_pos - 0.03 && f.fish_pos <= f.bar_pos + f.bar_size + 0.03;
         bg.0 = if on_fish { Color::srgba(0.50, 0.95, 0.42, 0.85) } else { Color::srgba(0.95, 0.85, 0.40, 0.70) };
     }
     if let Ok((mut n, mut img)) = fish.single_mut() {
+        // O ícone mede 36 de 300 px (12%): −6% centraliza o ícone na posição do peixe.
         n.bottom = Val::Percent((f.fish_pos * 100.0 - 6.0).clamp(0.0, 92.0));
         let h = icons.item(&mut images, ITEM_FISH_BASE + f.fish_idx as u16, 0);
         if img.image != h {
@@ -601,10 +749,12 @@ pub fn update_fishing_widget(
             *v = Visibility::Hidden;
         } else {
             *v = Visibility::Inherited;
+            // Estrela de 24 px (8%): −4% a centraliza; depois de pego, o baú fica parado no alto.
             n.bottom = Val::Percent(if f.treasure_claimed { 92.0 } else { (f.treasure_pos * 100.0 - 4.0).clamp(0.0, 92.0) });
         }
     }
     if let Ok(mut n) = progress.single_mut() {
+        // Mínimo de 2% para a barra de progresso nunca sumir.
         n.height = Val::Percent((f.progress * 100.0).clamp(2.0, 100.0));
     }
 }

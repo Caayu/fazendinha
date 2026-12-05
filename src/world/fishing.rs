@@ -2,6 +2,7 @@
 //! barra de captura.
 
 use super::*;
+use crate::progression::{NODE_GENEROUS_ANGLER, NODE_STEADY_HAND, NODE_TREASURE_HUNTER, SKILL_FISHING};
 
 impl Game {
     pub fn find_cast_water_tile(&self, target_tx: i32, target_ty: i32) -> Option<(i32, i32, u8)> {
@@ -89,14 +90,14 @@ impl Game {
                 fish_idx,
                 bar_pos: 0.12,
                 bar_vel: 0.0,
-                bar_size: if self.has_node(4) { 0.39 } else { 0.30 }
+                bar_size: if self.has_node(NODE_STEADY_HAND) { 0.39 } else { 0.30 }
                     + if self.buff_active(BUFF_FISHING) { 0.10 } else { 0.0 },
                 fish_pos: 0.22,
                 fish_vel: 0.0,
                 fish_target: 0.55,
                 fish_ai_timer: 0.6,
                 progress: 0.36,
-                has_treasure: (self.rand_u32() % 100) < if self.has_node(5) { 60 } else { 35 },
+                has_treasure: (self.rand_u32() % 100) < if self.has_node(NODE_TREASURE_HUNTER) { 60 } else { 35 },
                 treasure_pos: 0.20 + ((self.rand_u32() % 60) as f32) * 0.01,
                 treasure_prog: 0.0,
                 treasure_claimed: false,
@@ -215,7 +216,7 @@ impl Game {
                     self.fishing.mode = FishingMode::Idle;
                     self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
                     self.add_item(item_id, 1);
-                    let bonus_fish = self.has_node(6) && self.rand_u32() % 100 < 20 && self.add_item(item_id, 1);
+                    let bonus_fish = self.has_node(NODE_GENEROUS_ANGLER) && self.rand_u32() % 100 < 20 && self.add_item(item_id, 1);
                     if bonus_fish {
                         self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
                     }
@@ -232,7 +233,7 @@ impl Game {
                     } else {
                         self.show_toast(&format!("🐟 Pescou {} ({}cm){} · +{} XP", FISHES[fidx].name, cm, bonus, xp));
                     }
-                    self.gain_skill_xp(1, xp);
+                    self.gain_skill_xp(SKILL_FISHING, xp);
                     self.push_sfx(SFX_UPGRADE);
                     self.spawn_particles(bx, by, 14, hex(0xFFE059), 4);
                     self.spawn_particles(self.px, self.py - 12.0, 10, hex(0x7CE8FF), 4);

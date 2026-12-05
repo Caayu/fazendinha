@@ -1,4 +1,5 @@
 use crate::npcs::{NPC_ANN, NPC_CLIFF, NPC_GRAY, NPC_KAREN, NPC_POPURI};
+use crate::progression::SKILL_COOKING;
 use crate::types::*;
 use crate::world::Game;
 
@@ -71,7 +72,7 @@ impl Game {
             self.show_toast("Mochila cheia! Abra espaço para o prato.");
             return false;
         }
-        self.gain_skill_xp(2, 20);
+        self.gain_skill_xp(SKILL_COOKING, 20);
         self.push_sfx(crate::world::SFX_EAT);
         self.show_toast(&format!("Preparou {}! +20 XP Culinária", item_name(recipe.item)));
         true

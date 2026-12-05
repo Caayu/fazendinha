@@ -2,6 +2,7 @@
 //! de contexto que diz o que cada ação faria agora.
 
 use super::*;
+use crate::progression::NODE_MASTER_SEASONING;
 
 impl Game {
     pub(super) fn update_context_hint(&mut self) {
@@ -297,7 +298,7 @@ impl Game {
                 self.energy = (self.energy + restore).min(self.max_energy);
                 if food_buff_kind != BUFF_NONE {
                     self.buff_kind = food_buff_kind;
-                    self.buff_minutes = food_buff_minutes + if self.has_node(7) { 60.0 } else { 0.0 };
+                    self.buff_minutes = food_buff_minutes + if self.has_node(NODE_MASTER_SEASONING) { 60.0 } else { 0.0 };
                 }
                 self.consume_slot(self.selected_slot, 1);
                 self.push_sfx(SFX_EAT);

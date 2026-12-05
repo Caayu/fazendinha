@@ -19,7 +19,7 @@ use fazendinha_wasm::{
     cooking::COOKING_RECIPES,
     mine::mine_biome,
     npcs::{heart_color_name, RelationStatus, NPCS},
-    progression::{decor_offer, xp_for_level, NODES, RECIPES, SKILL_COUNT, SKILL_NAMES},
+    progression::{decor_offer, xp_for_level, NODES, NODE_MASTER_SEASONING, RECIPES, SKILL_COUNT, SKILL_NAMES},
     types::{item_edible_energy, item_name, item_sell_price, AnimalKind, MapId, CROPS, FISHES, FISH_COUNT, HOTBAR_SIZE, INV_SIZE, ITEM_CROP_BASE, ITEM_FISH_BASE},
     world::Game,
 };
@@ -856,7 +856,7 @@ fn kitchen_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                                 });
                             }
                         });
-                        let minutes = if r.minutes > 0 { format!(" ({} min)", r.minutes + if g.has_node(7) { 60 } else { 0 }) } else { String::new() };
+                        let minutes = if r.minutes > 0 { format!(" ({} min)", r.minutes + if g.has_node(NODE_MASTER_SEASONING) { 60 } else { 0 }) } else { String::new() };
                         t(c, cx, &format!("+{} energia · {}{}", item_edible_energy(r.item), r.note, minutes), 12.0, INK, false);
                         btn(c, cx, "Preparar prato", Action::Cook(i), BtnKind::Primary, ready);
                     }

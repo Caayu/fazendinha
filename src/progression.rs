@@ -4,6 +4,25 @@ use crate::world::{Game, FARM_H, FARM_W, INDOOR_H, INDOOR_W, SFX_ERROR, SFX_UPGR
 pub const SKILL_COUNT: usize = 4;
 pub const SKILL_NAMES: [&str; SKILL_COUNT] = ["Cultivo", "Pesca", "Culinária", "Mineração"];
 
+/// Índices das habilidades em `Game::skill_xp` e `SKILL_NAMES` (a ordem também é a do save).
+pub const SKILL_FARMING: usize = 0;
+pub const SKILL_FISHING: usize = 1;
+pub const SKILL_COOKING: usize = 2;
+pub const SKILL_MINING: usize = 3;
+
+/// Índices dos nós em `NODES`; o nó `i` desbloqueado acende o bit `1 << i` de `Game::skill_unlocks`.
+pub const NODE_SCARECROW: usize = 0;
+pub const NODE_SPRINKLER: usize = 1;
+pub const NODE_HARVEST_HANDS: usize = 2;
+pub const NODE_SPRINKLER_PLUS: usize = 3;
+pub const NODE_STEADY_HAND: usize = 4;
+pub const NODE_TREASURE_HUNTER: usize = 5;
+pub const NODE_GENEROUS_ANGLER: usize = 6;
+pub const NODE_MASTER_SEASONING: usize = 7;
+pub const NODE_PROSPECTOR_EYE: usize = 8;
+pub const NODE_MOUNTAIN_ECHO: usize = 9;
+pub const NODE_LAPIDARY: usize = 10;
+
 pub struct SkillNode {
     pub skill: usize,
     pub level: u8,
@@ -13,17 +32,17 @@ pub struct SkillNode {
 }
 
 pub const NODES: [SkillNode; 11] = [
-    SkillNode { skill: 0, level: 2, prerequisite: None, name: "Guardião da Horta", description: "Libera o espantalho: colheitas próximas rendem +1 unidade." },
-    SkillNode { skill: 0, level: 3, prerequisite: Some(0), name: "Irrigação Simples", description: "Libera o irrigador que rega os 8 espaços ao redor toda manhã." },
-    SkillNode { skill: 0, level: 4, prerequisite: Some(0), name: "Mãos de Colheita", description: "Toda colheita rende +1 unidade adicional." },
-    SkillNode { skill: 0, level: 5, prerequisite: Some(1), name: "Irrigação Avançada", description: "Libera o irrigador avançado que rega uma área de 5×5." },
-    SkillNode { skill: 1, level: 2, prerequisite: None, name: "Mão Firme", description: "Aumenta a barra de captura no minijogo de pesca." },
-    SkillNode { skill: 1, level: 3, prerequisite: Some(4), name: "Caçador de Tesouros", description: "Aumenta a chance de encontrar baús ao pescar." },
-    SkillNode { skill: 1, level: 5, prerequisite: Some(5), name: "Pescador Generoso", description: "Uma captura pode render um segundo peixe." },
-    SkillNode { skill: 2, level: 2, prerequisite: None, name: "Tempero de Mestre", description: "Bônus dos pratos duram mais 60 minutos." },
-    SkillNode { skill: 3, level: 2, prerequisite: None, name: "Olho de Garimpeiro", description: "Veios de minério podem render uma peça extra." },
-    SkillNode { skill: 3, level: 3, prerequisite: Some(8), name: "Eco da Montanha", description: "Encontre a escada após quebrar menos rochas." },
-    SkillNode { skill: 3, level: 5, prerequisite: Some(9), name: "Lapidação", description: "Gemas e cristais podem render uma segunda peça." },
+    SkillNode { skill: SKILL_FARMING, level: 2, prerequisite: None, name: "Guardião da Horta", description: "Libera o espantalho: colheitas próximas rendem +1 unidade." },
+    SkillNode { skill: SKILL_FARMING, level: 3, prerequisite: Some(NODE_SCARECROW), name: "Irrigação Simples", description: "Libera o irrigador que rega os 8 espaços ao redor toda manhã." },
+    SkillNode { skill: SKILL_FARMING, level: 4, prerequisite: Some(NODE_SCARECROW), name: "Mãos de Colheita", description: "Toda colheita rende +1 unidade adicional." },
+    SkillNode { skill: SKILL_FARMING, level: 5, prerequisite: Some(NODE_SPRINKLER), name: "Irrigação Avançada", description: "Libera o irrigador avançado que rega uma área de 5×5." },
+    SkillNode { skill: SKILL_FISHING, level: 2, prerequisite: None, name: "Mão Firme", description: "Aumenta a barra de captura no minijogo de pesca." },
+    SkillNode { skill: SKILL_FISHING, level: 3, prerequisite: Some(NODE_STEADY_HAND), name: "Caçador de Tesouros", description: "Aumenta a chance de encontrar baús ao pescar." },
+    SkillNode { skill: SKILL_FISHING, level: 5, prerequisite: Some(NODE_TREASURE_HUNTER), name: "Pescador Generoso", description: "Uma captura pode render um segundo peixe." },
+    SkillNode { skill: SKILL_COOKING, level: 2, prerequisite: None, name: "Tempero de Mestre", description: "Bônus dos pratos duram mais 60 minutos." },
+    SkillNode { skill: SKILL_MINING, level: 2, prerequisite: None, name: "Olho de Garimpeiro", description: "Veios de minério podem render uma peça extra." },
+    SkillNode { skill: SKILL_MINING, level: 3, prerequisite: Some(NODE_PROSPECTOR_EYE), name: "Eco da Montanha", description: "Encontre a escada após quebrar menos rochas." },
+    SkillNode { skill: SKILL_MINING, level: 5, prerequisite: Some(NODE_MOUNTAIN_ECHO), name: "Lapidação", description: "Gemas e cristais podem render uma segunda peça." },
 ];
 
 pub struct Recipe {
@@ -34,9 +53,9 @@ pub struct Recipe {
 }
 
 pub const RECIPES: [Recipe; 3] = [
-    Recipe { item: ITEM_SCARECROW, node: 0, costs: [(ITEM_WOOD, 12), (ITEM_FODDER, 5), (0, 0)], name: "Espantalho" },
-    Recipe { item: ITEM_SPRINKLER, node: 1, costs: [(ITEM_STONE, 8), (ITEM_ORE, 3), (0, 0)], name: "Irrigador" },
-    Recipe { item: ITEM_SPRINKLER_PLUS, node: 3, costs: [(ITEM_SPRINKLER, 1), (ITEM_STONE, 10), (ITEM_ORE, 5)], name: "Irrigador Avançado" },
+    Recipe { item: ITEM_SCARECROW, node: NODE_SCARECROW, costs: [(ITEM_WOOD, 12), (ITEM_FODDER, 5), (0, 0)], name: "Espantalho" },
+    Recipe { item: ITEM_SPRINKLER, node: NODE_SPRINKLER, costs: [(ITEM_STONE, 8), (ITEM_ORE, 3), (0, 0)], name: "Irrigador" },
+    Recipe { item: ITEM_SPRINKLER_PLUS, node: NODE_SPRINKLER_PLUS, costs: [(ITEM_SPRINKLER, 1), (ITEM_STONE, 10), (ITEM_ORE, 5)], name: "Irrigador Avançado" },
 ];
 
 #[derive(Clone, Copy)]

@@ -1,5 +1,6 @@
 use crate::types::*;
 use crate::cooking::BUFF_MINING;
+use crate::progression::{NODE_LAPIDARY, NODE_MOUNTAIN_ECHO, NODE_PROSPECTOR_EYE, SKILL_MINING};
 use crate::render::hex;
 use crate::world::{Game, SFX_COIN, SFX_DOOR, SFX_ERROR, SFX_PICK, SFX_UPGRADE};
 
@@ -30,7 +31,7 @@ pub fn mine_biome(floor: u16) -> &'static str {
 
 impl Game {
     pub fn mine_stairs_needed(&self) -> u8 {
-        if self.has_node(9) { 4 } else { 7 }
+        if self.has_node(NODE_MOUNTAIN_ECHO) { 4 } else { 7 }
     }
 
     pub fn generate_mine_floor(&mut self) {
@@ -164,11 +165,11 @@ impl Game {
         self.mine_tiles[idx] = 41;
         self.mine_damage[idx] = 0;
         self.mine_broken = self.mine_broken.saturating_add(1);
-        let extra = if (tile == 44 && self.has_node(8) && self.rand_u32() % 4 == 0)
-            || (tile >= 45 && self.has_node(10) && self.rand_u32() % 3 == 0) { 1 } else { 0 };
+        let extra = if (tile == 44 && self.has_node(NODE_PROSPECTOR_EYE) && self.rand_u32() % 4 == 0)
+            || (tile >= 45 && self.has_node(NODE_LAPIDARY) && self.rand_u32() % 3 == 0) { 1 } else { 0 };
         let amount = 1 + extra + u16::from(tile == 44 && self.buff_active(BUFF_MINING));
         self.add_item(item, amount);
-        self.gain_skill_xp(3, if tile == 43 { 6 } else { 12 });
+        self.gain_skill_xp(SKILL_MINING, if tile == 43 { 6 } else { 12 });
         if tile >= 45 { self.push_sfx(SFX_COIN); }
         if self.mine_floor < MINE_FLOORS && self.mine_broken >= self.mine_stairs_needed()
             && self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] == 50 {
@@ -198,7 +199,7 @@ impl Game {
                 let bonus = 100 + self.mine_floor as u32 * 20;
                 self.gold = self.gold.saturating_add(bonus);
                 self.energy = (self.energy + 30).min(self.max_energy);
-                self.gain_skill_xp(3, 40);
+                self.gain_skill_xp(SKILL_MINING, 40);
                 self.push_sfx(SFX_UPGRADE);
                 self.show_toast(&format!("Baú do andar {}: 2 {} + {}g + 30 energia!", self.mine_floor, item_name(item), bonus));
                 true

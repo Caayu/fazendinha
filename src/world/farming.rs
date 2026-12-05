@@ -2,6 +2,7 @@
 //! ovos e flores e a caixa de envio.
 
 use super::*;
+use crate::progression::{NODE_HARVEST_HANDS, SKILL_FARMING};
 
 impl Game {
     pub(super) fn compute_tool_area(&self, tx: i32, ty: i32, item: u16, tier: u8) -> Vec<(i32, i32)> {
@@ -184,7 +185,7 @@ impl Game {
                 let def = kind.def();
                 let span = (def.harvest_max - def.harvest_min + 1) as u32;
                 let qty = def.harvest_min as u16 + (self.rand_u32() % span) as u16
-                    + self.has_node(2) as u16 + self.scarecrow_near(tx, ty) as u16
+                    + self.has_node(NODE_HARVEST_HANDS) as u16 + self.scarecrow_near(tx, ty) as u16
                     + self.buff_active(BUFF_HARVEST) as u16;
                 let item_id = ITEM_CROP_BASE + kind as u16;
                 if !self.add_item(item_id, qty) {
@@ -205,7 +206,7 @@ impl Game {
                 let xp = 14 + qty as u32 * 4;
                 self.spawn_particles(wx, wy, 10, hex(0xFFE566), 4);
                 self.show_toast(&format!("Colheu {}x {}! 🌾 +{} XP", qty, def.name, xp));
-                self.gain_skill_xp(0, xp);
+                self.gain_skill_xp(SKILL_FARMING, xp);
                 return true;
             }
         }

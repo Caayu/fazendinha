@@ -4,7 +4,31 @@ Branch `feat/cozy-hd2d-full-world` (base `experiment/cozy-hd2d` @ `619b008`). Na
 mesclado ou publicado; a `main` não foi tocada. **A aprovação final é a validação do usuário
 jogando** — este documento resume só o que foi verificado automaticamente e com evidência.
 
-## Upgrade de arte e animação (rodada mais recente)
+## Estabilização (rodada mais recente)
+
+Base: o upgrade visual (`e4a1520`/`ba9f27c`), preservado. Detalhes em TEST_REPORT §1c e
+DECISIONS D-27 a D-31.
+
+* **Portas e passagens:** animais saem da frente das portas e dão passagem. Um animal
+  encaixotado por outros pede passagem em cadeia. Moradores não param nas portas. Colisões
+  mantidas; nenhum teletransporte. 12 cenários de convivência e 3 testes de unidade novos no
+  núcleo (zonas, passo de lado, determinismo).
+* **Animações:** os 19 clipes foram auditados contra a simulação: um clipe, um impacto e uma
+  cobrança por ação. Corrigido: fazer carinho com o balde ou a tesoura na mão mostrava a ordenha
+  ou a tosquia.
+* **Vegetação:** obstáculos e copas coerentes com a estação, e copas menos facetadas.
+  **Limitação:** as culturas crescem em qualquer estação (regra do núcleo; NEXT_TASKS #17).
+* **Jornada:** diagnóstico com PASS/FAIL/CASCADE e segundas tentativas relatadas com o motivo.
+  Duas séries de 5 execuções seguidas: **10 × 58/58**, a série final sem nenhuma segunda
+  tentativa.
+* **Testes:** núcleo 39/39, HD-2D 48/48, jogo 2D 7/7.
+* **Vídeos:** 15 vídeos gravados pelo próprio jogo (ferramentas, pesca, colheita, ordenha,
+  carinho, portas com animais, 4 estações), com o log de eventos de cada um.
+* **Navegador (base × atual, Chrome 158):** o mesmo regime (p50 8,3 ms, 120 FPS) e menos memória
+  do WASM (172 → 158 MB). Os picos isolados aparecem nas duas versões e não foram separados da
+  janela coberta (OBS-02). GPU modesta e memória de vídeo: BLOCKED.
+
+## Upgrade de arte e animação
 
 Ver VISUAL_UPGRADE.md. Fazendeiro, moradores, animais, culturas e obstáculos redesenhados em
 camadas, com braços e ferramentas animados (19 clipes, impacto sincronizado com o mundo);

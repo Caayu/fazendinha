@@ -83,6 +83,20 @@ cargo run --release -- --capture target/visual/depois --width 1600 --height 900
 
 (tour de 62 capturas, com closes 51–61 do fazendeiro usando cada ferramenta, animais e moradores)
 
+Vídeos (estabilização, D-31) — grava os quadros e depois gera os MP4 com o codificador do
+Windows:
+
+```powershell
+cargo run --release -- --record target/record --width 1280 --height 720
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ..\..\tools\encode-clips.ps1 -Frames target\record -Out target\videos
+```
+
+(15 clipes: enxada, regador, machado, picareta, foice, pesca, colheita, ordenha, carinho, duas
+portas com animais e as 4 estações; cada pasta tem `events.csv` e a gravação tem `summary.txt`)
+
 ## Controles
 
 W/A/S/D ou setas andam · clique esquerdo/toque usa o item no tile da retícula · clique direito ou
@@ -124,6 +138,46 @@ A aprovação final é sua, jogando. Pontos que a automação **não** substitui
     terra só muda no golpe); fazer carinho, ordenhar e tosquiar; ver os moradores andando; as
     árvores, o celeiro, o galinheiro e o lago; as partículas de cada estação e da chuva. Dizer o
     que ainda parece "de protótipo".
+
+## Roteiro de aprovação da estabilização
+
+Cada item tem o vídeo correspondente em `evidence/stabilization/videos/` para comparar com o que
+você vê jogando. Marque o que não estiver de acordo.
+
+1. **Galinheiro com galinhas na porta** (vídeo `10_…`): entre no galinheiro com uma galinha
+   parada na frente da porta e saia com galinhas perto da saída. Esperado: ela dá um passo de
+   lado em menos de um segundo, você não atravessa nenhuma, ninguém “salta” de lugar.
+2. **Celeiro com vaca e ovelha** (vídeo `11_…`): o mesmo no celeiro e no portão do pasto.
+3. **Moradores**: fique parado colado na porta do Armazém quando a Karen vier entrando. Esperado:
+   ela não fica parada na porta esperando por você; se você andar contra ela, ela dá passagem.
+   Na ponte, o mesmo com quem vier no sentido contrário. (Isso também mudou no jogo 2D.)
+4. **Ferramentas nas 4 direções** (vídeos `01`–`05`): enxada, regador, machado, picareta e foice
+   para cima, baixo, esquerda e direita. Esperado: um golpe por aperto, a terra/o obstáculo muda
+   no momento do golpe, a barra de energia desce uma vez por golpe (e nada quando o golpe é no
+   vazio).
+5. **Apertar rápido**: aperte Espaço 3 vezes seguidas o mais rápido que puder com a enxada em
+   grama. Esperado: 3 golpes e 3 tiles arados se você virar entre eles, nenhum golpe “engolido”,
+   energia descontada 3 vezes.
+6. **Trocar de ferramenta no meio do golpe**: comece a golpear com a enxada e aperte 8 (machado)
+   logo em seguida. Esperado: o golpe em curso termina com a enxada; o próximo é com o machado.
+7. **Trocar de mapa no meio do golpe**: golpeie e atravesse uma porta logo depois. Esperado:
+   nenhuma lasca/partícula aparece no mapa novo.
+8. **Pesca** (vídeo `06`): lance, espere o “!”, fisgue e recolha segurando Espaço (e depois com o
+   botão do mouse). Esperado: só animações de pesca (nada de carinho, colheita ou rega no meio),
+   um peixe por captura, energia descontada só no lançamento.
+9. **Colheita, ordenha e carinho** (vídeos `07`–`09`): um item por colheita; um leite por vaca
+   por dia (o segundo aperto não faz a animação); o carinho reage toda vez, também com o balde
+   ou a tesoura na mão (aparece o carinho, não a ordenha nem a tosquia).
+10. **Inverno** (vídeo `15` e `evidence/stabilization/vegetation/10_farm_winter.jpg`): nenhum
+    mato, capim ou flor verde na neve; pinheiros e arbustos verdes com neve; árvores de folha
+    larga sem folhas; borda dos canteiros com neve.
+11. **Outono, verão, primavera** (vídeos `12`–`14`): copas e obstáculos coerentes com a estação;
+    nada exageradamente brilhante (sem bloom).
+12. **Árvores de perto**: as copas estão menos facetadas? Diga se ainda parecem “de protótipo”.
+13. **Navegador** (`http://localhost:8090/`): abra com o Chrome em primeiro plano e veja se a
+    tela de carregamento termina (numa das medições desta rodada ela não terminou com a janela em
+    segundo plano). Jogue alguns minutos com teclado e mouse e troque de mapa e de estação. O
+    resultado da medição automática está em TEST_REPORT §1c.
 
 ## Estado
 

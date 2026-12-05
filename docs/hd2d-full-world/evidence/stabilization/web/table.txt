@@ -1,0 +1,20 @@
+run | loadMs | warmup s | wasm MB | JS heap MB | session >50ms | after-warmup >50ms | after-warmup worst ms | frames
+base_run1 | 12149 | 8.57 | 172.1 | 25 | 20 | 10 | 1008.9 | 13515
+cur_run1 | 3583 | 3 | 158.5 | 26.1 | 55 | 49 | 46916.1 | 13439
+
+scene | base_run1 | cur_run1
+farm_day_walk | 71.1 fps p50 8.3 p95 9.3 p99 11.7 max 1008 >50:4 sw 1008.9 | 120 fps p50 8.3 p95 9.3 p99 11 max 19.8 >50:0 sw 43.2
+farm_night_walk | 119.9 fps p50 8.3 p95 9.2 p99 9.9 max 17.1 >50:0 sw 9.9 | 119.9 fps p50 8.3 p95 9.4 p99 10.6 max 20.3 >50:0 sw 10.3
+farm_rain | 120 fps p50 8.3 p95 9 p99 9.9 max 18.5 >50:0 sw 11.8 | 87.6 fps p50 8.3 p95 10 p99 151.5 max 348.8 >50:11 sw 12.1
+town_day_walk | 120 fps p50 8.3 p95 9.1 p99 9.8 max 10.7 >50:0 sw 50.6 | 97.7 fps p50 8.3 p95 9.6 p99 14.5 max 534.4 >50:6 sw 582.2
+town_night | 119.6 fps p50 8.3 p95 9 p99 9.7 max 25.7 >50:0 sw 9.9 | 120 fps p50 8.3 p95 9.2 p99 9.9 max 12 >50:0 sw 15.5
+farmhouse | 107.3 fps p50 8.3 p95 8.9 p99 9.5 max 958.3 >50:1 sw 1008.1 | 120 fps p50 8.3 p95 9.4 p99 10.4 max 18.5 >50:0 sw 16.3
+tavern | 120 fps p50 8.3 p95 8.9 p99 9.5 max 15.1 >50:0 sw 11.1 | 120 fps p50 8.3 p95 9.2 p99 9.7 max 16 >50:0 sw 10.6
+mountain | 120 fps p50 8.3 p95 8.8 p99 9.4 max 12.5 >50:0 sw 25.6 | 120 fps p50 8.3 p95 8.9 p99 9.3 max 16.7 >50:0 sw 46916.1
+mine_floor_60 | 120 fps p50 8.3 p95 8.9 p99 9.4 max 10.9 >50:0 sw 16.9 | 120 fps p50 8.3 p95 8.8 p99 9.2 max 10.8 >50:0 sw 19.4
+farm_zoomed_out | 97.9 fps p50 8.3 p95 9 p99 9.8 max 1001.2 >50:2 sw 12.7 | 120 fps p50 8.3 p95 8.9 p99 9.2 max 10 >50:0 sw 14.4
+ui_shop_open | 120 fps p50 8.3 p95 9 p99 9.7 max 10.3 >50:0 sw 33.1 | 119.7 fps p50 8.3 p95 8.9 p99 9.5 max 21 >50:0 sw 33
+map_transitions | 119.9 fps p50 8.3 p95 9.4 p99 12.3 max 16.3 >50:0 sw 0 | 119.9 fps p50 8.3 p95 9.4 p99 11.6 max 17.6 >50:0 sw 0
+
+base_run1: scene frames 11126, >50 ms 7, worst scene p95 9.4, worst scene p99 12.3, median of scene p50 8.3
+cur_run1: scene frames 10986, >50 ms 17, worst scene p95 10, worst scene p99 151.5, median of scene p50 8.3

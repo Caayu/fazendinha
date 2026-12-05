@@ -177,3 +177,73 @@ toque simulado, e a jornada falhava em quase tudo (2/58 tanto antes quanto depoi
 No modo `--journey` a janela é criada com `hit_test: false` (o mouse atravessa a janela); o jogo
 normal não muda.
 
+
+## Estabilização (sobre o upgrade visual `e4a1520`/`ba9f27c`)
+
+### D-27 · Convivência em portas e passagens (`src/traffic.rs`)
+Causa da galinha que travava o galinheiro: a área onde os animais passeiam cobria a faixa em
+frente às portas, nenhum animal saía do caminho de quem esbarrava nele, e o sorteio de direção
+dependia do contador de quadros (a mesma cena dava resultados diferentes). Regras novas, no
+núcleo e portanto iguais no jogo 2D: (1) faixas livres em frente às portas do celeiro e do
+galinheiro, no portão do pasto, nas portas das lojas, nas saídas da vila e na ponte — animais
+nunca escolhem passear para dentro delas e quem está dentro sai andando; (2) quem é empurrado
+pelo jogador (animal ou morador) dá um passo de lado por 0,6 s, preferindo o lado fora das
+faixas, em velocidade de caminhada; (3) as colisões sólidas continuam: o jogador não atravessa
+animais nem moradores, ninguém é teletransportado nem tem a posição corrigida; (4) as escolhas
+de cada animal vêm de um contador próprio misturado por hash, não do relógio nem do contador de
+quadros, então a mesma cena dá o mesmo resultado. Rejeitado: desligar a colisão dos animais
+(o brief proíbe e os animais atravessariam o jogador), empurrar animais para fora por
+teletransporte, travar animais em casa.
+
+**Adendo — passagem em cadeia.** O vídeo da porta do celeiro mostrou um caso que a regra (2)
+não cobria: a vaca empurrada tinha outra vaca descansando de um lado e uma ovelha do outro
+(encostadas nela), então não havia lado livre; ela empurrava o mesmo lado bloqueado sem parar e
+o jogador ficava preso. Agora, quando quem está dando passagem não consegue andar porque outro
+animal está no caminho, ele **pede a esse animal que dê passagem** (`Traffic::animal_push`): o
+animal parado recebe o empurrão como se viesse de quem o empurrou e escolhe o próprio passo de
+lado pelas mesmas regras. Sem teletransporte e sem desligar colisão; o pedido só é aceito por quem
+não está dando passagem no momento, então não há laço. Testes
+`a_cow_boxed_in_by_resting_animals_passes_the_push_on` e
+`a_hen_boxed_in_by_resting_hens_in_front_of_the_coop_passes_the_push_on` (os dois travam com o
+pedido desligado e passam com ele).
+
+### D-28 · Um comando, um impacto
+Um comando que chega enquanto o impacto do anterior ainda não aconteceu faz esse impacto
+acontecer na hora (a mudança no mundo e as partículas aparecem neste quadro) e roda no quadro
+seguinte (`sim::HeldCommands`). Nenhum comando se perde nem se funde com outro, cada um mostra o
+próprio golpe e cobra energia uma vez; o atraso extra é de um quadro. Ao trocar de mapa o clipe,
+o impacto pendente e as partículas são descartados. Durante a pesca, os sons da pesca (mordida,
+fisgada) não disparam mais os clipes de carinho, colheita e rega. O mugido e o balido só viram
+ordenha ou tosquia quando o núcleo de fato deu o golpe (`swing_timer`): fazer carinho (E) com o
+balde ou a tesoura na mão mostra o carinho, não a ordenha (achado no vídeo `09_carinho`).
+
+### D-29 · Plantas perenes e sazonais
+Pinheiros, arbustos de buxo e jardineiras são perenes: folhas verde-escuras com neve em cima no
+inverno. Árvores de folha larga são caducas: copa dourada no outono e galhos nus com neve no
+inverno. Os obstáculos de planta (mato, flor-do-campo, capim alto, galho) têm uma versão por
+estação: dourados no outono, secos, sem pétalas e com neve no inverno. A grama que aparece entre
+as manchas de neve fica cor de palha e a neve cobre também a borda de grama dos canteiros. Um
+terço das árvores da borda da fazenda virou pinheiro, para a mata não virar uma parede de galhos
+no inverno. Copas mais macias sem mais polígonos: cada tufo mistura a normal da própria esfera
+(32%) com a do volume da copa inteira (68%), e a cor vem da altura na copa, então a luz lê uma
+massa só em vez de um tufo facetado ao lado do outro.
+
+### D-30 · Diagnóstico da jornada: falha raiz, cascata e ambiente
+Cada passo da jornada declara de quais passos depende (`journey::NEEDS`: lugar de partida,
+itens, receitas). Um passo que falha depois que um passo de que depende falhou é **CASCADE**
+(com `caused_by` apontando a falha raiz), não uma falha nova; o resumo separa `failed` de
+`cascade`. Cada passo registra o que o ambiente fez com a janela (`env`: quadros sem tamanho,
+perda de foco, eventos do mouse real) e quantas segundas tentativas fez (`retries`: caminho
+replanejado, aproximação repetida, novo arremesso), sempre com o motivo no texto. Sem tamanho, a
+captura do passo é omitida e anotada em vez de gravar uma imagem vazia. Se a janela perde o
+foco, o sistema solta as teclas seguradas; a jornada as pressiona de novo e anota. A jornada não
+é repetida para obter PASS: as execuções são todas relatadas.
+
+### D-31 · Vídeos gravados pelo jogo real
+`--record <dir>` monta cada cena (fazenda da vitrine, ponto, estação, animais estacionados) e
+depois só aperta teclas no `ButtonInput<KeyCode>` que o teclado preenche: números escolhem a
+ferramenta, Espaço golpeia/arremessa, E faz carinho, W/A/S/D andam. O tempo avança exatamente
+1/30 s por quadro (`TimeUpdateStrategy::ManualDuration`), cada quadro vira PNG e
+`tools/encode-clips.ps1` gera MP4 com o codificador do próprio Windows (MediaComposition), sem
+instalar nada. Cada clipe tem um `events.csv` (teclas, energia, clipe e quadro da animação,
+mundo segurado pelo impacto) para conferir o vídeo contra os números.

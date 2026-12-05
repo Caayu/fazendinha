@@ -48,6 +48,91 @@ jogo num espaço livre; nome do save importado a partir do nome do arquivo.
 Antes de corrigir a jornada (D-26), ela dava 2/58 tanto na versão anterior quanto na nova: o
 cursor real do Windows parado sobre a janela tinha prioridade sobre os toques simulados.
 
+## 1c. Estabilização (rodada mais recente)
+
+Base: `e4a1520`/`ba9f27c` (upgrade visual). Decisões D-27 a D-31 em DECISIONS.md.
+
+| Suíte | Resultado |
+|---|---|
+| Núcleo `cargo test --release` (raiz) | **39/39** (24 na base): convivência em portas e passagens, incluindo as duas cenas de passagem em cadeia, que travam com o pedido de passagem desligado e passam com ele |
+| HD-2D `cargo test --release` | **48/48** (34 na base): um clipe e uma cobrança por ação em todas as ferramentas, comandos rápidos, troca de ferramenta e de mapa no meio do golpe, pesca sem clipes alheios, carinho com o balde/tesoura na mão, obstáculos por estação, dependências da jornada |
+| Jogo 2D sobre o núcleo alterado | `npm run build` + `npm test`: **7/7 suítes**; `web/fazendinha.wasm` reconstruído |
+| Lint | `cargo clippy --all-targets`: HD-2D 27/29 avisos, os mesmos da base; nenhum aviso (raiz ou HD-2D) aponta para linha alterada nesta rodada |
+
+**Jornada — 5 execuções seguidas por série, todas relatadas** (`evidence/stabilization/journey/`,
+`run5.sh`, `summary.txt`, um `journey.json` por execução):
+
+| Série | Binário | Resultado | Segundas tentativas | Ambiente |
+|---|---|---|---|---|
+| 1 | antes da passagem em cadeia | **5 × 58/58 PASS**, 0 FAIL, 0 CASCADE | 4 no total (execuções 2 e 4), cada uma com o motivo no passo: caminho replanejado após perda de foco ou 1,0 s bloqueado por animal; teclas pressionadas de novo após perda de foco | 5 perdas de foco; 0 quadros sem tamanho; 0 eventos do mouse real |
+| 2 | final desta rodada | **5 × 58/58 PASS**, 0 FAIL, 0 CASCADE | **0** | nenhum evento |
+
+Janela pedida e obtida 1600×900 em todas as 10. Antes da D-30 a jornada não separava falha raiz
+de cascata; agora um passo que falha por causa de outro aparece como CASCADE com `caused_by`.
+
+**Vídeos gravados pelo jogo real** (`--record`, 1280×720, 30 quadros/s, tempo do jogo avançando
+exatamente 1/30 s por quadro; `evidence/stabilization/videos/`, um `*.events.csv` por vídeo com
+teclas, posição, energia, água, clipe e quadro da animação e se o mundo está segurado pelo
+impacto). Números do `summary.txt`:
+
+| Vídeo | Entrada | Conferido |
+|---|---|---|
+| `01_enxada` | 4 × Espaço, virando para L, S, O, N | 4 golpes; energia 150 → 142 (2 por golpe); o tile arado aparece no quadro do impacto (quadro 4 do clipe, 0,21 s) |
+| `02_regador` | idem | 4 golpes; energia −8; água 40 → 36 |
+| `03_machado` | idem, 4 galhos | 4 golpes; madeira 24 → 32 |
+| `04_picareta` | idem, 2 pedras e 2 minérios | 4 golpes; pedra 18 → 24, minério 6 → 10 |
+| `05_foice` | idem, capim alto e mato | 4 golpes; energia −4; feno 0 → 4, sementes +1 |
+| `06_pesca` | Espaço (lançar), Espaço na fisgada, Espaço segurado para subir a barra | 1 lançamento (energia −4 só nele), 1 peixe, só clipes de pesca |
+| `07_colheita` | 3 × Espaço, virando para cada canteiro | 3 colheitas, 4 itens (um canteiro deu 2) |
+| `08_ordenha` | 2 × Espaço | 1 ordenha (leite 3 → 4); o segundo aperto não anima nem dá leite |
+| `09_carinho` | 2 × E com o balde na mão | 2 clipes de carinho (antes desta correção, o clipe era o da ordenha) |
+| `10_porta_galinheiro_com_galinhas` | W até entrar, S até sair | entra e sai; 151 quadros |
+| `11_porta_celeiro_com_vaca_e_ovelha` | idem | entra e sai em 200 quadros; **antes da passagem em cadeia este vídeo parava em 600 quadros com o jogador preso** |
+| `12`–`15_estacao_*` | caminhada na estrada | as quatro estações no mesmo ponto |
+
+Defeitos que esta rodada encontrou e corrigiu na causa: a vaca encaixotada por outros animais
+parados na porta do celeiro (D-27, adendo) e o clipe da ordenha ao fazer carinho com o balde na
+mão (D-28). Encontrado e **não** corrigido (regra de jogo, fora do escopo): culturas crescem em
+qualquer estação no núcleo, então os canteiros continuam verdes no inverno (NEXT_TASKS #17).
+
+**Versão web (WASM/WebGPU) — antes × depois** (`evidence/stabilization/web/`: `base_run1.json`,
+`cur_run1.json`, `table.txt`). As duas versões foram compiladas aqui
+(`cargo build --release --target wasm32-unknown-unknown` + `wasm-bindgen --target web`): a base
+num worktree em `ba9f27c` (201 s) e a atual em `94a1cbf` + esta rodada (235 s). `.wasm` de
+64,20 MB → 64,29 MB. Mesma máquina, Chrome 158, WebGPU (AMD rdna-3), DPR 2, `?bench=1`
+(12 cenas, 1600×900 lógicos). Uma execução de cada.
+
+| Medida | Base `ba9f27c` | Atual | Leitura |
+|---|---|---|---|
+| p50 em todas as 12 cenas | 8,3 ms | 8,3 ms | igual (120 FPS, limite da tela) |
+| Pior p95 entre as cenas | 9,4 ms | 10,0 ms (`farm_rain`) | demais cenas ≤ 9,6 ms nas duas |
+| Memória linear do WASM ao fim | 172,1 MB | 158,5 MB | −13,6 MB |
+| Heap de JS | 25,0 MB | 26,1 MB | igual |
+| Aquecimento de shaders | 8,57 s, 46 pipelines | 3,0 s, 46 pipelines | a atual rodou numa recarga, com o cache de shaders do Chrome já cheio; não compara |
+| Carregamento até `ready` (recarga) | 5,1 s | 3,6 s | mesma ordem; o primeiro carregamento da base levou 12,1 s |
+| Superfície | 3840×1890 | 3840×1778 | uma barra do Chrome tirou 56 px de altura na segunda execução |
+| Erros de shader no console | nenhum | nenhum | só o aviso já conhecido de `wind_foliage.wesl` (import não resolvido) nas duas |
+| Quadros > 50 ms dentro das cenas | 7 (quadros de ~1 s em `farm_day_walk`, `farmhouse`, `farm_zoomed_out`) | 17 (até 349 ms em `farm_rain`, até 534 ms em `town_day_walk`) e **um quadro de 46,9 s** na troca para `mountain` | ver abaixo |
+
+**Picos: sem conclusão.** Os picos não se repetem entre as execuções nem caem nas mesmas
+cenas. O pior da atual é um único quadro de 46,9 s, e o jogo seguiu a 120 FPS logo depois. Isso
+bate com o Chrome parando de desenhar enquanto a janela dele está coberta por outra janela
+(o computador estava em uso). O primeiro carregamento da versão atual **travou**: `ready` nunca
+chegou, 40 quadros em 2 horas, sem erro no console. A recarga carregou normalmente em 3,6 s.
+Não houve uma execução com o Chrome em primeiro plano e ninguém usando o computador. Por isso
+esta rodada não separa a limitação da aba de travadas do jogo (OBS-02, NEXT_TASKS #4b). No
+regime estável não há regressão medida.
+
+**Sem medição (BLOCKED):**
+- memória de vídeo (o WebGPU não expõe contador);
+- GPU modesta (sem esse hardware aqui).
+
+**Não refeito no navegador nesta rodada:**
+- teste manual de teclado/mouse. A entrada **mudou** nesta etapa: os comandos passam pelo
+  `ImpactGate` (f6dee26). O caminho é o mesmo no desktop e no navegador, e as 10 jornadas e os
+  testes do animador o exercitam no desktop. Jogar no navegador está no roteiro de aprovação
+  (HANDOFF).
+
 ## 2. Jornada no executável real
 
 `cargo run --release -- --journey <dir> --width 1600 --height 900` abre o jogo normal (título, saves em

@@ -1,0 +1,20 @@
+Five consecutive journeys per series, 1600x900, release build, each on a fresh folder.
+Every run is reported; none was repeated. Produced by run5.sh (this folder).
+
+Series 1 - after D-27/D-28/D-29/D-30, before the chained yield (D-27 addendum) and the petting clip fix:
+run1 exit=0 secs=212 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run2 exit=0 secs=211 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run3 exit=0 secs=211 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run4 exit=0 secs=213 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run5 exit=0 secs=210 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+  retries: run2 = 2 (17_fish_at_the_pond: path replanned after focus loss; 46b: held keys pressed again after focus loss)
+           run4 = 2 (10_collect_field_egg: path replanned, 1.0 s blocked; 48_walk_out_into_summer: animal in the way + focus loss)
+  environment: focus lost once in runs 1, 2 (x2), 3, 4; no unsized frames; no OS mouse events.
+
+Series 2 - final build of this round (commit with the chained yield and the petting clip fix):
+run1 exit=0 secs=210 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run2 exit=0 secs=208 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run3 exit=0 secs=209 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run4 exit=0 secs=209 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+run5 exit=0 secs=208 journey finished: 58/58 PASS, 0 FAIL, 0 CASCADE (window 1600x900, requested 1600x900)
+  retries: 0 in every run. environment: no focus loss, no unsized frames, no OS mouse events.

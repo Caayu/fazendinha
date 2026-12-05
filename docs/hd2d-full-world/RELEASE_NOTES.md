@@ -3,6 +3,26 @@
 Versão candidata na branch `feat/cozy-hd2d-full-world`. Não publicada; aguarda a validação do
 usuário jogando.
 
+## Estabilização (rodada mais recente)
+
+* **Portas sempre livres.** Galinhas, vacas e ovelhas não ficam mais paradas na frente do
+  galinheiro, do celeiro ou do portão do pasto: elas não escolhem passear ali e, se o jogador
+  esbarra nelas, dão um passo de lado. Moradores fazem o mesmo nas portas das lojas, nas saídas
+  da vila e na ponte. Ninguém atravessa ninguém nem é teletransportado. Vale também para o jogo
+  2D (mesma simulação). Se o animal empurrado está encostado em outros e não tem para onde ir,
+  ele pede passagem ao vizinho, que se afasta primeiro (antes a vaca entre outra vaca e uma
+  ovelha travava a porta do celeiro).
+* **Cada ação, um golpe.** Apertar rápido não perde nem junta comandos: cada um mostra o próprio
+  golpe, muda o mundo no quadro do impacto e gasta energia uma vez. Trocar de ferramenta no meio
+  do golpe não troca a ferramenta da mão; trocar de mapa no meio do golpe não deixa lascas
+  voando no mapa novo. Pescar não dispara mais as animações de carinho, colheita e rega.
+* **Inverno de verdade.** Grama e flores não ficam mais verdes na neve: mato seco, capim
+  dobrado, flores secas e grama cor de palha entre a neve. Árvores de folha larga ficam nuas;
+  pinheiros, arbustos e jardineiras continuam verdes sob a neve. A mata da fazenda ganhou
+  pinheiros. Copas das árvores mais macias.
+* Plantar e tosquiar: a mão alcança a semente e a lã (antes ficava a alguns pixels de distância).
+* Fazer carinho com o balde ou a tesoura na mão mostra o carinho, não a ordenha ou a tosquia.
+
 ## O que muda para quem joga
 
 * **Personagens vivos.** O fazendeiro, os nove moradores, as vacas, ovelhas e galinhas foram

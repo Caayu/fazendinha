@@ -317,6 +317,19 @@ de estabilização.
 **Memória do navegador:** não medida (o processo da aba no Electron não é exposto como no
 Gerenciador de Tarefas do Chrome) — NEXT_TASKS #8.
 
+### Estabilização: antes × depois (Chrome 158)
+
+As duas versões foram compiladas e medidas na mesma sessão do Chrome do usuário
+(`evidence/stabilization/web/`, detalhes em TEST_REPORT §1c):
+- **Regime:** p50 de 8,3 ms em todas as 12 cenas nas duas; pior p95 9,4 → 10,0 ms.
+- **Memória:** linear do WASM 172,1 → 158,5 MB.
+- **Carregamento:** recarga 5,1 s (base) e 3,6 s (atual).
+- **Console:** nenhum erro de shader.
+- **Picos:** presentes nas duas e em cenas diferentes, entre eles um quadro de 46,9 s na versão
+  atual; batem com a janela do Chrome coberta e não com o jogo. O primeiro carregamento da versão
+  atual travou uma vez (sem erro; a recarga carregou). Sem execução limpa em primeiro plano,
+  continua OBS-02 / NEXT_TASKS #4b.
+
 ## Não medido
 
 * Hardware modesto (GPU integrada/notebook): **não testado** — nenhuma afirmação de

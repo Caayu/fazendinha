@@ -1,0 +1,466 @@
+{
+ "build": "baseline ba9f27c",
+ "port": "8092",
+ "chrome": "Chrome/158.0.0.0",
+ "gpu": {
+  "vendor": "amd",
+  "architecture": "rdna-3",
+  "description": ""
+ },
+ "dpr": 2,
+ "inner": [
+  1920,
+  945
+ ],
+ "loadMs": 12149,
+ "wasmMemoryMB": 172.1,
+ "jsHeapUsedMB": 25,
+ "jsHeapTotalMB": 27.7,
+ "rafStatsLast1200": {
+  "samples": 1200,
+  "totalFrames": 14130,
+  "avgFps": 34.25,
+  "meanMs": 29.193,
+  "p50Ms": 8.3,
+  "p95Ms": 8.4,
+  "p99Ms": 1008.2,
+  "maxMs": 1008.4,
+  "worstEverMs": 2075.1,
+  "framesOver33Ms": 47,
+  "framesOver50Ms": 44
+ },
+ "bench": {
+  "platform": "web",
+  "resolution": [
+   1600,
+   900
+  ],
+  "surface_physical": [
+   3840,
+   1890
+  ],
+  "total_seconds": 121,
+  "all_frames_recorded": 13655,
+  "session_stutters_over_50ms": 20,
+  "session_worst_frame_ms": 1893.3,
+  "after_warmup_frames": 13515,
+  "after_warmup_stutters_over_50ms": 10,
+  "after_warmup_worst_frame_ms": 1008.9,
+  "warmup": {
+   "enabled": true,
+   "seconds": 8.57,
+   "frames": 140,
+   "worst_frame_ms": 1893.3,
+   "frames_over_50ms": 10,
+   "pipelines_before": 0,
+   "pipelines_after": 46,
+   "scene_builds": 17,
+   "looks": [
+    {
+     "look": "farm_day",
+     "ms": 4747,
+     "new_pipelines": 42,
+     "timed_out": false
+    },
+    {
+     "look": "farm_night",
+     "ms": 2150,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farm_rain",
+     "ms": 50,
+     "new_pipelines": 1,
+     "timed_out": false
+    },
+    {
+     "look": "farm_rain_night",
+     "ms": 50,
+     "new_pipelines": 1,
+     "timed_out": false
+    },
+    {
+     "look": "farm_breeze",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farm_pond_fishing",
+     "ms": 468,
+     "new_pipelines": 1,
+     "timed_out": false
+    },
+    {
+     "look": "farm_zoomed_out",
+     "ms": 58,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "town_day",
+     "ms": 99,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "town_night",
+     "ms": 43,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "town_rain",
+     "ms": 41,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "mountain_day",
+     "ms": 50,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "mountain_night",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farmhouse_day",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farmhouse_night",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "general_store",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "ranch_shop",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "blacksmith",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "tavern_evening",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "barn",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "coop",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "mine_moss",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "mine_amber",
+     "ms": 41,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "mine_blue",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "mine_heart",
+     "ms": 41,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farm_summer",
+     "ms": 67,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farm_autumn",
+     "ms": 67,
+     "new_pipelines": 0,
+     "timed_out": false
+    },
+    {
+     "look": "farm_winter",
+     "ms": 58,
+     "new_pipelines": 1,
+     "timed_out": false
+    },
+    {
+     "look": "farm_winter_snow_night",
+     "ms": 42,
+     "new_pipelines": 0,
+     "timed_out": false
+    }
+   ]
+  },
+  "note": "Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup, the shader warm-up behind the loading panel and shader compilation included); after_warmup_* cover every frame from the end of the warm-up on. No frame time is discarded.",
+  "scenes": [
+   {
+    "name": "farm_day_walk",
+    "frames": 640,
+    "seconds": 9,
+    "avg_fps": 71.1,
+    "p50_ms": 8.3,
+    "p95_ms": 9.3,
+    "p99_ms": 11.7,
+    "max_ms": 1008,
+    "frames_over_16_7ms": 5,
+    "frames_over_33ms": 4,
+    "frames_over_50ms": 4,
+    "switch_window_frames": 256,
+    "switch_window_max_ms": 1008.9,
+    "switch_window_over_50ms": 1,
+    "entities": 1193,
+    "scene_builds_ms": []
+   },
+   {
+    "name": "farm_night_walk",
+    "frames": 960,
+    "seconds": 8.01,
+    "avg_fps": 119.9,
+    "p50_ms": 8.3,
+    "p95_ms": 9.2,
+    "p99_ms": 9.9,
+    "max_ms": 17.1,
+    "frames_over_16_7ms": 1,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 241,
+    "switch_window_max_ms": 9.9,
+    "switch_window_over_50ms": 0,
+    "entities": 1196,
+    "scene_builds_ms": []
+   },
+   {
+    "name": "farm_rain",
+    "frames": 961,
+    "seconds": 8.01,
+    "avg_fps": 120,
+    "p50_ms": 8.3,
+    "p95_ms": 9,
+    "p99_ms": 9.9,
+    "max_ms": 18.5,
+    "frames_over_16_7ms": 1,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 241,
+    "switch_window_max_ms": 11.8,
+    "switch_window_over_50ms": 0,
+    "entities": 1201,
+    "scene_builds_ms": []
+   },
+   {
+    "name": "town_day_walk",
+    "frames": 961,
+    "seconds": 8.01,
+    "avg_fps": 120,
+    "p50_ms": 8.3,
+    "p95_ms": 9.1,
+    "p99_ms": 9.8,
+    "max_ms": 10.7,
+    "frames_over_16_7ms": 0,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 237,
+    "switch_window_max_ms": 50.6,
+    "switch_window_over_50ms": 1,
+    "entities": 1091,
+    "scene_builds_ms": [
+     22.5
+    ]
+   },
+   {
+    "name": "town_night",
+    "frames": 958,
+    "seconds": 8.01,
+    "avg_fps": 119.6,
+    "p50_ms": 8.3,
+    "p95_ms": 9,
+    "p99_ms": 9.7,
+    "max_ms": 25.7,
+    "frames_over_16_7ms": 2,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 241,
+    "switch_window_max_ms": 9.9,
+    "switch_window_over_50ms": 0,
+    "entities": 1094,
+    "scene_builds_ms": []
+   },
+   {
+    "name": "farmhouse",
+    "frames": 961,
+    "seconds": 8.96,
+    "avg_fps": 107.3,
+    "p50_ms": 8.3,
+    "p95_ms": 8.9,
+    "p99_ms": 9.5,
+    "max_ms": 958.3,
+    "frames_over_16_7ms": 1,
+    "frames_over_33ms": 1,
+    "frames_over_50ms": 1,
+    "switch_window_frames": 76,
+    "switch_window_max_ms": 1008.1,
+    "switch_window_over_50ms": 1,
+    "entities": 1214,
+    "scene_builds_ms": [
+     0.2
+    ]
+   },
+   {
+    "name": "tavern",
+    "frames": 961,
+    "seconds": 8.01,
+    "avg_fps": 120,
+    "p50_ms": 8.3,
+    "p95_ms": 8.9,
+    "p99_ms": 9.5,
+    "max_ms": 15.1,
+    "frames_over_16_7ms": 0,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 241,
+    "switch_window_max_ms": 11.1,
+    "switch_window_over_50ms": 0,
+    "entities": 1104,
+    "scene_builds_ms": [
+     0.4
+    ]
+   },
+   {
+    "name": "mountain",
+    "frames": 961,
+    "seconds": 8.01,
+    "avg_fps": 120,
+    "p50_ms": 8.3,
+    "p95_ms": 8.8,
+    "p99_ms": 9.4,
+    "max_ms": 12.5,
+    "frames_over_16_7ms": 0,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 240,
+    "switch_window_max_ms": 25.6,
+    "switch_window_over_50ms": 0,
+    "entities": 1110,
+    "scene_builds_ms": [
+     8.4
+    ]
+   },
+   {
+    "name": "mine_floor_60",
+    "frames": 961,
+    "seconds": 8.01,
+    "avg_fps": 120,
+    "p50_ms": 8.3,
+    "p95_ms": 8.9,
+    "p99_ms": 9.4,
+    "max_ms": 10.9,
+    "frames_over_16_7ms": 0,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 240,
+    "switch_window_max_ms": 16.9,
+    "switch_window_over_50ms": 0,
+    "entities": 1034,
+    "scene_builds_ms": [
+     0.7
+    ]
+   },
+   {
+    "name": "farm_zoomed_out",
+    "frames": 881,
+    "seconds": 9,
+    "avg_fps": 97.9,
+    "p50_ms": 8.3,
+    "p95_ms": 9,
+    "p99_ms": 9.8,
+    "max_ms": 1001.2,
+    "frames_over_16_7ms": 3,
+    "frames_over_33ms": 2,
+    "frames_over_50ms": 2,
+    "switch_window_frames": 125,
+    "switch_window_max_ms": 12.7,
+    "switch_window_over_50ms": 0,
+    "entities": 1233,
+    "scene_builds_ms": []
+   },
+   {
+    "name": "ui_shop_open",
+    "frames": 961,
+    "seconds": 8.01,
+    "avg_fps": 120,
+    "p50_ms": 8.3,
+    "p95_ms": 9,
+    "p99_ms": 9.7,
+    "max_ms": 10.3,
+    "frames_over_16_7ms": 0,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 239,
+    "switch_window_max_ms": 33.1,
+    "switch_window_over_50ms": 0,
+    "entities": 1237,
+    "scene_builds_ms": [
+     0.2
+    ]
+   },
+   {
+    "name": "map_transitions",
+    "frames": 960,
+    "seconds": 8.01,
+    "avg_fps": 119.9,
+    "p50_ms": 8.3,
+    "p95_ms": 9.4,
+    "p99_ms": 12.3,
+    "max_ms": 16.3,
+    "frames_over_16_7ms": 0,
+    "frames_over_33ms": 0,
+    "frames_over_50ms": 0,
+    "switch_window_frames": 0,
+    "switch_window_max_ms": 0,
+    "switch_window_over_50ms": 0,
+    "entities": 1052,
+    "scene_builds_ms": [
+     0.3,
+     0.2,
+     0.2,
+     0.3
+    ]
+   }
+  ]
+ }
+}

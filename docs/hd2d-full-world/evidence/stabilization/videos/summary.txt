@@ -1,0 +1,15 @@
+01_enxada: 170 frames (5.7 s); energy 150 -> 142; water 40 -> 40; one-shot clips started 4; no item changes
+02_regador: 170 frames (5.7 s); energy 150 -> 142; water 40 -> 36; one-shot clips started 4; no item changes
+03_machado: 170 frames (5.7 s); energy 150 -> 142; water 40 -> 40; one-shot clips started 4; item 60: 24 -> 32
+04_picareta: 170 frames (5.7 s); energy 150 -> 142; water 40 -> 40; one-shot clips started 4; item 61: 18 -> 24, item 62: 6 -> 10
+05_foice: 170 frames (5.7 s); energy 150 -> 146; water 40 -> 40; one-shot clips started 4; item 10: 20 -> 21, item 63: 0 -> 4
+06_pesca: 225 frames (7.5 s); energy 150 -> 146; water 40 -> 40; one-shot clips started 2; item 97: 0 -> 1
+07_colheita: 135 frames (4.5 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 3; item 32: 0 -> 2, item 40: 0 -> 1, item 34: 0 -> 1
+08_ordenha: 130 frames (4.3 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 1; item 52: 3 -> 4
+09_carinho: 140 frames (4.7 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 2; no item changes
+10_porta_galinheiro_com_galinhas: 151 frames (5.0 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 2; no item changes
+11_porta_celeiro_com_vaca_e_ovelha: 200 frames (6.7 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 2; no item changes
+12_estacao_primavera: 135 frames (4.5 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 0; no item changes
+13_estacao_verao: 135 frames (4.5 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 0; no item changes
+14_estacao_outono: 135 frames (4.5 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 0; no item changes
+15_estacao_inverno: 135 frames (4.5 s); energy 150 -> 150; water 40 -> 40; one-shot clips started 0; no item changes

@@ -1,26 +1,82 @@
-//! Lavoura e coleta: área das ferramentas, efeito de cada ferramenta no tile, colheita, coleta de
-//! ovos e flores e a caixa de envio.
+//! Lavoura e coleta: área das ferramentas por nível, efeito de cada ferramenta num tile,
+//! colheita, coleta de ovos e flores e a caixa de envio.
+//!
+//! # Onde fica na arquitetura
+//!
+//! Parte do núcleo de simulação (`src/`), compartilhado pelo jogo 2D (WASM) e pelo app HD-2D
+//! (Bevy). Os métodos daqui são chamados pelos despachantes de `actions.rs`
+//! (`use_active_item` e `interact`), nunca direto pelos frontends; o resultado aparece nas
+//! duas telas porque ambas desenham os mesmos `farm_tiles` e `farm_plots`.
+//!
+//! # Modelo de dados da lavoura
+//!
+//! A fazenda tem dois grids paralelos de `FARM_W × FARM_H` tiles, indexados por
+//! `y * FARM_W + x`:
+//!
+//! * `farm_tiles`: o terreno (`src/tiles.rs`): grama, água, cerca, estruturas colocadas...;
+//! * `farm_plots`: um `FarmPlot` por tile com o estado agrícola: arado, regado, cultura,
+//!   dias de crescimento, maduro e obstáculo natural (`tiles::obstacle`).
+//!
+//! O ciclo de uma cultura atravessa vários arquivos:
+//!
+//! ```text
+//! enxada (aqui) → semente (actions.rs) → regador (aqui)
+//!   → virada do dia (calendar.rs): canteiro regado ganha +1 em days_grown;
+//!     days_grown >= days_to_grow ⇒ harvest_ready
+//!   → colheita (aqui): itens + XP de Cultivo; culturas que rebrotam voltam alguns dias
+//! ```
+//!
+//! Ordem de leitura sugerida: `compute_tool_area`, `apply_tool_on_tile`,
+//! `try_harvest_or_pickup` e `ship_selected_item`.
 
 use super::*;
 use crate::progression::{NODE_HARVEST_HANDS, SKILL_FARMING};
 use crate::tiles::{self, obstacle};
 
 impl Game {
+    /// Lista os tiles que um golpe de ferramenta atinge, conforme o item e o nível dele.
+    ///
+    /// `tx`, `ty`: tile alvo (em tiles); `item`: id da ferramenta; `tier`: nível em
+    /// `tool_levels` (1 normal, 2 cobre, 3 prata, 4 ouro, 5 mithril). Devolve as coordenadas em
+    /// tiles, começando pelo alvo; tiles fora da fazenda são descartados depois, em
+    /// `apply_tool_on_tile`. Chamada por `use_active_item`. Não muda o estado.
+    ///
+    /// Só enxada, regador e foice ganham área; machado e picareta atingem sempre um tile. A área
+    /// cresce a partir do alvo na direção em que o jogador olha (`pdir`, já virado para o alvo
+    /// por `use_active_item`):
+    ///
+    /// ```text
+    /// olhando para o sul (A = alvo, números = passos à frente, x = laterais)
+    ///
+    /// nível 1    nível 2    nível 3    níveis 4 e 5
+    ///    A          A        x A x        x A x
+    ///               1        x 1 x        x 1 x
+    ///               2          2          x 2 x
+    ///  1 tile    3 tiles    7 tiles      9 tiles
+    /// ```
+    ///
+    /// Matemática: `(dx, dy)` é o vetor unitário da direção do olhar e `(-dy, dx)` é esse vetor
+    /// girado 90°, a direção lateral. O passo `step` à frente fica em `alvo + step·(dx, dy)` e as
+    /// laterais em `alvo + step·(dx, dy) ± (-dy, dx)`. O rótulo da loja para o nível 3 diz
+    /// "Área 3x2", mas a forma real é o bloco 3×2 mais a ponta central do passo 2.
     pub(super) fn compute_tool_area(&self, tx: i32, ty: i32, item: u16, tier: u8) -> Vec<(i32, i32)> {
+        // Capacidade 9: o maior caso (3×3), então o `Vec` nunca realoca.
         let mut out = Vec::with_capacity(9);
         out.push((tx, ty));
         if matches!(item, ITEM_HOE | ITEM_WATERING_CAN | ITEM_SCYTHE) && tier >= 2 {
+            // Vetor da direção do olhar, em tiles (`pdir`: 0 sul, 1 norte, 2 oeste, 3 leste).
             let (dx, dy) = match self.pdir {
                 0 => (0, 1),
                 1 => (0, -1),
                 2 => (-1, 0),
                 _ => (1, 0),
             };
-            // Copper (2): 3 tiles in a line!
+            // Cobre (2): linha de 3 tiles à frente.
             out.push((tx + dx, ty + dy));
             out.push((tx + dx * 2, ty + dy * 2));
-            // Silver+ (3+): 3x2 / 3x3 area!
+            // Prata (3): laterais dos passos 0 e 1; ouro e mithril (4+): também do passo 2.
             if tier >= 3 {
+                // Vetor perpendicular (rotação de 90°); os dois lados entram com `+` e `-`.
                 let (px, py) = (-dy, dx);
                 for step in 0..=2 {
                     if step == 2 && tier < 4 {
@@ -34,20 +90,44 @@ impl Game {
         out
     }
 
+    /// Aplica o efeito de uma ferramenta num único tile e diz se algo mudou.
+    ///
+    /// `item`: id da ferramenta; `_tier`: nível (hoje não altera o efeito por tile, só a área
+    /// calculada em `compute_tool_area`); `tx`, `ty`: tile, em tiles. Chamada por
+    /// `use_active_item` para cada tile da área. O retorno `true` ("trabalhou") faz o chamador
+    /// cobrar a energia do golpe uma vez, mesmo que vários tiles mudem.
+    ///
+    /// Efeitos por ferramenta (só na fazenda, fora da borda de 1 tile):
+    ///
+    /// * **enxada**: ara grama livre fora do pasto; com chuva o canteiro já nasce regado; 1 chance
+    ///   em 35 de achar 15 de ouro;
+    /// * **regador**: rega canteiro arado e gasta 1 carga (mesmo se já estava regado); só conta
+    ///   como trabalho se o canteiro estava seco; sem cargas, avisa e falha;
+    /// * **machado**: tira galho (+2 madeira) ou erva daninha;
+    /// * **picareta**: recolhe decoração (em qualquer mapa) ou estrutura colocada; quebra pedra
+    ///   (+2 pedras) ou rocha com minério (+1 pedra, +2 minérios); desfaz terra arada sem cultura;
+    /// * **foice**: corta capim alto (+2 de ração) ou erva daninha (25% de chance de uma semente
+    ///   silvestre).
+    ///
+    /// Também toca o som da ferramenta e solta partículas. Os itens são dados com `add_item` sem
+    /// conferir o retorno: com a mochila cheia, o obstáculo some e o item se perde.
     pub(super) fn apply_tool_on_tile(&mut self, item: u16, _tier: u8, tx: i32, ty: i32) -> bool {
         if item == ITEM_PICKAXE && self.retrieve_decoration(tx, ty) { return true; }
+        // Só a fazenda tem lavoura; a borda de 1 tile em volta do mapa nunca é afetada.
         if self.map != MapId::Farm || tx < 1 || ty < 1 || tx >= (FARM_W as i32 - 1) || ty >= (FARM_H as i32 - 1) {
             return false;
         }
         let idx = (ty as usize) * FARM_W + (tx as usize);
         let tile = self.farm_tiles[idx];
+        // Centro do tile em pixels da simulação, para as partículas.
         let wx = (tx * 16 + 8) as f32;
         let wy = (ty * 16 + 8) as f32;
 
         match item {
             ITEM_HOE => {
                 self.push_sfx(SFX_HOE);
-                // Prevent tilling inside fenced animal pasture (x 26..=40, y 3..=13)
+                // Não ara dentro do pasto cercado dos animais (tiles x 26..=40, y 3..=13; o mesmo
+                // retângulo barra estruturas em `place_structure`).
                 if tile == tiles::GRASS && !((26..=40).contains(&tx) && (3..=13).contains(&ty)) {
                     let obs = self.farm_plots[idx].obstacle;
                     if obs == obstacle::NONE && !self.farm_plots[idx].tilled {
@@ -56,7 +136,7 @@ impl Game {
                             self.farm_plots[idx].watered = true;
                         }
                         self.spawn_particles(wx, wy, 5, hex(0x8F5D38), 0);
-                        // Small chance to unearth bonus gold coin or ore!
+                        // Pequena chance (1 em 35) de desenterrar 15 de ouro.
                         if (self.rand_u32() % 35) == 0 {
                             self.gold += 15;
                             self.show_toast("Achou +15g enterrados na terra!");
@@ -113,6 +193,7 @@ impl Game {
                     self.show_toast("+2 Minérios Brilhantes coletados!");
                     return true;
                 } else if self.farm_plots[idx].tilled && !self.farm_plots[idx].has_crop {
+                    // Desfaz o arado (útil para liberar espaço para estruturas e decorações).
                     self.farm_plots[idx].tilled = false;
                     self.farm_plots[idx].watered = false;
                     return true;
@@ -129,6 +210,8 @@ impl Game {
                     return true;
                 } else if obs == obstacle::WEED {
                     self.farm_plots[idx].obstacle = obstacle::NONE;
+                    // `& 3 == 0`: 1 chance em 4. A semente sorteada é uma das quatro primeiras
+                    // culturas (`ITEM_SEED_BASE + 0..=3`: nabo, batata, morango, cenoura).
                     if (self.rand_u32() & 3) == 0 {
                         let seed_off = (self.rand_u32() % 4) as u16;
                         self.add_item(ITEM_SEED_BASE + seed_off, 1);
@@ -143,9 +226,34 @@ impl Game {
         }
     }
 
+    /// Colhe a cultura madura ou recolhe o ovo/flor do tile `(tx, ty)` (em tiles).
+    ///
+    /// Chamada por `interact` (tile à frente e tile do jogador) e por `use_active_item` (com
+    /// qualquer item exceto picareta e machado). Devolve `true` quando a ação foi consumida,
+    /// inclusive quando a colheita falha por mochila cheia (o aviso já foi dado).
+    ///
+    /// Casos:
+    ///
+    /// * **galinheiro**: `coop_eggs` (0 vazio, 1 ovo, 2 ovo dourado) vira o item correspondente;
+    /// * **fazenda, obstáculo**: ovo no chão ou flor silvestre vão para a mochila;
+    /// * **fazenda, cultura madura**: rende `qty` unidades (fórmula abaixo); culturas de colheita
+    ///   única liberam o canteiro, as que rebrotam voltam `regrow_days` dias no crescimento;
+    ///   dá `14 + 4·qty` de XP de Cultivo.
+    ///
+    /// Quantidade colhida (cada termo booleano vale 0 ou 1):
+    ///
+    /// ```text
+    /// qty = harvest_min + (rand % (harvest_max - harvest_min + 1))   sorteio uniforme na faixa
+    ///     + nó "Mãos de Colheita"                                    (NODE_HARVEST_HANDS)
+    ///     + espantalho a até 3 tiles                                 (scarecrow_near)
+    ///     + bônus de colheita ativo                                  (BUFF_HARVEST)
+    /// ```
+    ///
+    /// Ovos e flores usam `add_item` sem conferir o retorno: com a mochila cheia, se perdem.
     pub(super) fn try_harvest_or_pickup(&mut self, tx: i32, ty: i32) -> bool {
         if self.map == MapId::Coop && tx >= 0 && ty >= 0 && (tx as usize) < INDOOR_W && (ty as usize) < INDOOR_H {
             let cidx = (ty as usize) * INDOOR_W + (tx as usize);
+            // Conteúdo do ninho: 0 vazio, 1 ovo, 2 ovo dourado.
             let eg = self.coop_eggs[cidx];
             if eg > 0 {
                 self.coop_eggs[cidx] = 0;
@@ -162,6 +270,7 @@ impl Game {
             return false;
         }
         let idx = (ty as usize) * FARM_W + (tx as usize);
+        // Centro do tile em pixels da simulação, para as partículas.
         let wx = (tx * 16 + 8) as f32;
         let wy = (ty * 16 + 8) as f32;
 
@@ -184,10 +293,12 @@ impl Game {
         if self.farm_plots[idx].has_crop && self.farm_plots[idx].harvest_ready {
             if let Some(kind) = CropKind::from_u8(self.farm_plots[idx].crop) {
                 let def = kind.def();
+                // Número de resultados possíveis do sorteio: `harvest_min..=harvest_max`.
                 let span = (def.harvest_max - def.harvest_min + 1) as u32;
                 let qty = def.harvest_min as u16 + (self.rand_u32() % span) as u16
                     + self.has_node(NODE_HARVEST_HANDS) as u16 + self.scarecrow_near(tx, ty) as u16
                     + self.buff_active(BUFF_HARVEST) as u16;
+                // Os ids das colheitas seguem a ordem de `CropKind` a partir de `ITEM_CROP_BASE`.
                 let item_id = ITEM_CROP_BASE + kind as u16;
                 if !self.add_item(item_id, qty) {
                     self.show_toast("Mochila cheia! Venda itens na Caixa de Envio!");
@@ -195,7 +306,8 @@ impl Game {
                     return true;
                 }
                 if def.regrow_days > 0 {
-                    // Regrowing crop stays planted!
+                    // A cultura que rebrota continua plantada: recua `regrow_days` dias no
+                    // crescimento e precisa de outras tantas noites regada para amadurecer.
                     self.farm_plots[idx].harvest_ready = false;
                     self.farm_plots[idx].days_grown = def.days_to_grow.saturating_sub(def.regrow_days);
                 } else {
@@ -214,6 +326,13 @@ impl Game {
         false
     }
 
+    /// Põe uma unidade do item selecionado na caixa de envio; o ouro chega na manhã seguinte.
+    ///
+    /// Chamada por `interact` e por `use_active_item` quando o alvo é a caixa de envio. O preço
+    /// é `item_sell_price(item, season)` (colheitas valem 30% a mais na estação ideal) e se
+    /// acumula em `pending_shipping_gold`, que `advance_day` (`calendar.rs`) paga e zera. Recusa,
+    /// com aviso e som de erro, mão vazia, ferramentas e itens sem preço de venda. Diferente de
+    /// vender na loja (`shop_sell_slot`), que paga na hora.
     pub(super) fn ship_selected_item(&mut self) {
         let item = self.inv[self.selected_slot].item;
         let price = item_sell_price(item, self.season);
@@ -234,10 +353,12 @@ impl Game {
     }
 }
 
+/// Testes de como a progressão (estruturas, nós de habilidade) altera a colheita.
 #[cfg(test)]
 mod progression_tests {
     use super::*;
 
+    /// Um espantalho a 1 tile rende +1 nabo, e o XP cresce junto (14 + 4·2 = 22).
     #[test]
     fn harvesting_near_scarecrow_gives_extra_crop_and_xp() {
         let mut game = Game::new();

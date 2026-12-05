@@ -139,3 +139,41 @@ do benchmark esperam o fim. A página do navegador mantém a tela de carregament
 `hd2d_ready()` (com limite de 60 s) e mostra o progresso. `--no-warmup` (desktop) e
 `?warmup=0` (navegador) desligam, para medir a diferença; o relatório sai em
 `hd2d_warmup_json()` e no JSON do benchmark (`warmup`, `after_warmup_*`).
+
+### D-21 · Personagens em camadas desenhados por código no crate HD-2D (upgrade visual)
+Os sprites do fazendeiro, moradores, animais, culturas e obstáculos passaram a vir de
+`crates/cozy_hd2d/src/pixelart/` em vez do rasterizador 16×24 do núcleo (`hd2d_sprites.rs`, que
+continua servindo ícones e retratos da UI e o jogo 2D). Motivo: para os braços e a ferramenta se
+moverem de verdade é preciso um esqueleto com partes separadas desenhadas por profundidade, o que
+não cabe num sprite de 16 px. Ficou no crate HD-2D para não mexer no núcleo nem no jogo 2D. A
+célula é 64×78 (64 de pé + 14 deitados no chão, D-23) com 0,032 unidade de mundo por pixel.
+
+### D-22 · A animação lê eventos que a simulação já produz
+O clipe é escolhido a partir da fila de SFX, do `swing_timer`, do estado da pesca e de diferenças
+de inventário — nenhum campo novo no `Game`, nenhum save afetado. As mudanças visuais no mundo
+(solo arado, rega, obstáculo removido) esperam o quadro de impacto do clipe (`ImpactGate`), no
+máximo ~0,22 s; a simulação em si não espera.
+
+### D-23 · Aba do sprite dobrada no chão
+Os 14 pixels de baixo da célula do personagem são uma faixa deitada no chão à frente dele
+(`build_folded_sprite_quad`). Com a câmera a 40°, um golpe de frente desenhado num quad em pé
+parecia acertar o ar; deitado, ele cai no tile à frente. Para os lados e para trás a faixa fica
+quase vazia.
+
+### D-24 · Uma árvore para todos os mapas
+`kit::grow_tree` substitui as duas implementações (fazenda e kit). Copa com ~15 tufos
+sombreados pelo lado do sol em vez de 5 esferas grandes. Custo dentro do ruído da medição
+numa RX 7700 XT (VISUAL_UPGRADE.md §4); em GPU modesta ainda não foi medido.
+
+### D-25 · Color grading pequeno, sem bloom
+`ColorGrading` da câmera varia com hora, estação e clima, com temperatura entre −0,03 e +0,06 e
+saturação pós-tonemapping entre 0,82 (noite chuvosa de inverno) e 1,12 (hora dourada no verão). Valores maiores (testados: +0,07 no outono, −0,10 à noite) deixavam a
+imagem laranja ou verde-azulada e as janelas sem o tom âmbar. O bloom foi testado e removido: a
+direção de arte proíbe, o ganho visual era mínimo e exigia HDR.
+
+### D-26 · Jornada ignora o mouse do sistema
+Com o cursor real do Windows parado sobre a janela, o Bevy UI usa a posição dele em vez da do
+toque simulado, e a jornada falhava em quase tudo (2/58 tanto antes quanto depois do upgrade).
+No modo `--journey` a janela é criada com `hit_test: false` (o mouse atravessa a janela); o jogo
+normal não muda.
+

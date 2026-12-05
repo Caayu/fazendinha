@@ -7,9 +7,18 @@ Ponto de partida: `docs/experiments/cozy-hd2d/art-direction.md` (experimento), e
 
 * **Nada de medieval escuro, sépia, vinheta ou bloom estourado.** Sem pós-processamento de
   bloom/DOF; tonemapping padrão do Bevy; MSAA 4x. Sombras tingidas por luz ambiente azul-clara.
-* **Pixel art nítida.** Personagens, animais, culturas, obstáculos, ícones e retratos usam o
-  rasterizador de pixel art do núcleo (`hd2d_sprites.rs`) com amostragem `nearest`, pivô em `Y = 0`
-  e sombra de contato.
+  Único ajuste de imagem: `ColorGrading` pequeno por hora/estação/clima (D-25).
+* **Pixel art nítida e em camadas.** Fazendeiro, moradores, animais, culturas e obstáculos vêm de
+  `crates/cozy_hd2d/src/pixelart/` (D-21): partes separadas por profundidade, rampa de 6 tons com
+  sombras frias e luzes quentes, contorno seletivo (escuro por fora, colorido por dentro), luz-chave
+  sempre do alto à esquerda. Ícones e retratos da UI continuam no núcleo (`hd2d_sprites.rs`).
+  Amostragem `nearest`, pivô em `Y = 0`, sombra de contato.
+* **Animação legível.** Antecipação longa, um quadro de *smear*, impacto segurado, recuperação;
+  squash & stretch só sutil; cabelo, chapéu e ferramenta atrasam um pouco (follow-through). O
+  efeito no mundo aparece no impacto, não no clique.
+* **Cenário com densidade, não com ruído.** Árvores de copa em tufos, rochas compostas, margens
+  com taboas e seixos, construções com tábuas, acabamento e pequenos objetos de uso; partículas
+  de estação discretas (pétalas, sementes, folhas, neve, respingos).
 * **Leitura de jogo primeiro.** Tile arado, regado, cultura madura, obstáculo, porta e alvo do
   clique sempre distinguíveis. A retícula mostra o tile exato (vermelha fora do alcance).
 * **Geometria derivada dos tiles.** Cada mapa é montado a partir de `Game::get_tile`, então o que
@@ -52,7 +61,8 @@ As paletas da mina são as mesmas do renderizador 2D, levemente clareadas para a
 |---|---|---|
 | Fira Sans Regular/Bold (`assets/fonts/`) | Mozilla / Carrois (distribuída com o Bevy) | SIL Open Font License 1.1 (`FiraSans-License.txt`) |
 | Shaders `terrain.wesl`, `water.wesl`, `wind_foliage.wesl` | Escritos para este projeto | Licença do projeto |
-| Sprites, ícones, retratos | Gerados por código no núcleo (`hd2d_sprites.rs`, `render.rs`) | Licença do projeto |
+| Personagens, animais, culturas, obstáculos | Gerados por código (`crates/cozy_hd2d/src/pixelart/`) | Licença do projeto |
+| Ícones, retratos | Gerados por código no núcleo (`hd2d_sprites.rs`, `render.rs`) | Licença do projeto |
 | Ícones de glifo da UI | Gerados por código (`ui/mod.rs::draw_glyph`) | Licença do projeto |
 | Geometria 3D | Procedural (`scene/kit.rs` e construtores de mapa) | Licença do projeto |
 | Áudio | Tons sintetizados em tempo de execução (`audio.rs`) | Licença do projeto |

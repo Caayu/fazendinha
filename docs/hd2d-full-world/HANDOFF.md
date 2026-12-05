@@ -69,6 +69,20 @@ cargo run --release -- --benchmark target/soak.json --soak-seconds 600
 
 (soak de transições; o JSON traz as sondas de entidades e assets a cada 30 s)
 
+Arte (upgrade visual, ver VISUAL_UPGRADE.md):
+
+```powershell
+cargo run --release -- --sprite-sheet target/sheets
+```
+
+(folhas de sprite em PNG: fazendeiro por clipe e direção, moradores, animais, culturas)
+
+```powershell
+cargo run --release -- --capture target/visual/depois --width 1600 --height 900
+```
+
+(tour de 62 capturas, com closes 51–61 do fazendeiro usando cada ferramenta, animais e moradores)
+
 ## Controles
 
 W/A/S/D ou setas andam · clique esquerdo/toque usa o item no tile da retícula · clique direito ou
@@ -104,6 +118,12 @@ A aprovação final é sua, jogando. Pontos que a automação **não** substitui
     aceitável para você (no Chrome levou ~8 s; `?warmup=0` desliga para comparar).
 11. **Quadros de ~1 s no navegador (OBS-02)**: com a janela do Chrome em primeiro plano, rode
     `?bench=1` e veja se `after_warmup_stutters_over_50ms` fica em 0.
+
+12. **Upgrade visual (VISUAL_UPGRADE.md)**: olhar de perto o fazendeiro usando enxada, machado,
+    picareta, foice, regador e vara nas 4 direções (o braço e a ferramenta devem se mover; a
+    terra só muda no golpe); fazer carinho, ordenhar e tosquiar; ver os moradores andando; as
+    árvores, o celeiro, o galinheiro e o lago; as partículas de cada estação e da chuva. Dizer o
+    que ainda parece "de protótipo".
 
 ## Estado
 

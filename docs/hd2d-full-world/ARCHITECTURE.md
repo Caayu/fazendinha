@@ -25,7 +25,11 @@ Simulação: `fazendinha_wasm::world::Game` (crate raiz), **a mesma** usada pela
 │ actors.rs       câmera, jogador (+ silhueta através de oclusores), NPCs, animais, culturas, obstáculos,    │
 │                 estruturas/decorações, ovos, props da mina, grama, splat do terreno, retícula, pesca,    │
 │                 chuva                                                                                    │
-│ lighting.rs     sol/céu por horário, perfis Exterior/Interior/Mina, chuva, luzes noturnas                  │
+│ pixelart/       sprites em camadas desenhados por código: esqueleto 3D, ferramentas, 19 clipes,           │
+│                 visuais dos moradores, animais, culturas e obstáculos (VISUAL_UPGRADE.md)                 │
+│ animator.rs     clipe do jogador a partir de eventos da simulação, portão de impacto, partículas          │
+│ ambience.rs     partículas de estação e chuva (pool fixo ancorado no mundo)                               │
+│ lighting.rs     sol/céu por horário, perfis Exterior/Interior/Mina, chuva, luzes noturnas, grading        │
 │ materials.rs    materiais compartilhados, TerrainMaterial (splat), água, vento, raio-X (silhueta)         │
 │ audio.rs        SFX da fila da simulação + ambiência por área (tons sintetizados, sem assets)             │
 │ showcase.rs     fazenda de demonstração, tour de capturas, benchmark e soak (apenas com flags)            │

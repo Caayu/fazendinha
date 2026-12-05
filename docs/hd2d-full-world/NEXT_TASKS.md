@@ -16,3 +16,8 @@ verificado automaticamente nesta entrega.
 | 8 | Teste de imersão longo no navegador (memória do processo da aba) | O soak foi no desktop; no navegador só a sessão de benchmark | Chrome Task Manager durante `?bench=1` repetido |
 | 9 | Investigar o crescimento de memória por quadro no Vulkan (OPEN-04) | Com FPS sem limite a memória sobe ~1,4 MB/min; no DX12 e com vsync estabiliza | Comparar versões do wgpu/driver; `WGPU_BACKEND=dx12` como contorno a medir |
 | 10 | Script `build-web.ps1` no Windows PowerShell 5.1 | `cargo` escreve progresso no stderr e o `$ErrorActionPreference = 'Stop'` aborta | Trocar por `& cargo ... 2>&1 \| Out-Host` ou `$PSNativeCommandUseErrorActionPreference` |
+| 11 | Validação visual do upgrade de arte (VISUAL_UPGRADE.md) jogando | Só o usuário aprova a arte; dizer o que ainda parece de protótipo | HANDOFF.md item 12 |
+| 12 | Tornar a jornada imune a animais no caminho | Numa de três execuções uma galinha parada fez o passo 14 esgotar o tempo | `journey.rs`: afastar os animais da porta antes do passo ou aumentar o desvio |
+| 13 | Obstáculos com cor de inverno; copa das árvores menos facetada de perto | Mato/flores ficam verdes na neve; tufos ainda mostram facetas | `pixelart/crops.rs` (estação no `render_obstacle`); `meshes.rs::push_foliage_lobe` |
+| 14 | Medir o upgrade de arte no navegador e em GPU modesta | Só a RX 7700 XT (desktop) foi medida nesta rodada | `?bench=1`, `--benchmark` |
+

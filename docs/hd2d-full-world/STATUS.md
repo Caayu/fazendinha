@@ -4,6 +4,16 @@ Branch `feat/cozy-hd2d-full-world` (base `experiment/cozy-hd2d` @ `619b008`). Na
 mesclado ou publicado; a `main` não foi tocada. **A aprovação final é a validação do usuário
 jogando** — este documento resume só o que foi verificado automaticamente e com evidência.
 
+## Upgrade de arte e animação (rodada mais recente)
+
+Ver VISUAL_UPGRADE.md. Fazendeiro, moradores, animais, culturas e obstáculos redesenhados em
+camadas, com braços e ferramentas animados (19 clipes, impacto sincronizado com o mundo);
+árvores, rochas, margens, celeiro e galinheiro mais ricos; partículas por estação e chuva;
+color grading leve. Verificado: testes HD-2D 34/34, núcleo 24/24, jogo 2D 7/7; jornada 58/58
+(numa de três execuções, 38/58 por um animal parado no caminho — ver TEST_REPORT §1b); 62
+capturas antes/depois e 24 comparações lado a lado em `evidence/visual-upgrade/`; desempenho no
+nível da versão anterior (VISUAL_UPGRADE §4). A aprovação visual é sua.
+
 ## Resumo
 
 **Pronto para a validação manual.** O HD-2D roda o jogo inteiro — os 11 mapas, a mina de 100

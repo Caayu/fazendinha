@@ -5,6 +5,17 @@ usuário jogando.
 
 ## O que muda para quem joga
 
+* **Personagens vivos.** O fazendeiro, os nove moradores, as vacas, ovelhas e galinhas foram
+  redesenhados com mais detalhe e volume. Ao usar uma ferramenta, o braço e a ferramenta se mexem
+  de verdade (preparo, golpe, retorno), e a terra só muda no momento do golpe, com lascas,
+  terra, faíscas ou gotas. Pescar, colher, plantar, ordenhar, tosquiar e fazer carinho têm
+  animação própria; os animais respiram, piscam, pastam e pulam de alegria.
+* **Cenário mais rico.** Árvores mais cheias (com frutas no verão e outono), rochas com musgo,
+  taboas e pedrinhas na beira do lago e do rio, celeiro e galinheiro com tábuas, janelas,
+  floreiras, lanterna e cata-vento.
+* **Estações no ar.** Pétalas na primavera, sementes flutuando no verão, folhas caindo no
+  outono, neve no inverno e respingos no chão quando chove; cores levemente mais quentes nas
+  horas douradas.
 * **O mundo inteiro em HD-2D.** Os 11 mapas do jogo — Fazenda, Casa, Celeiro, Galinheiro, Vila
   Mineral, Armazém, Rancho, Ferraria, Taverna, Montanha e a Mina de 100 andares em 4 biomas — com
   as 4 estações, ciclo de dia e noite e chuva. Antes, o experimento ficava preso na Fazenda.

@@ -35,6 +35,19 @@ começou (com limites e escala da UI); toque sobrevive à reconstrução do pain
 copiado de um toque é ignorado; arquivo escolhido no seletor do navegador é importado pelo loop do
 jogo num espaço livre; nome do save importado a partir do nome do arquivo.
 
+## 1b. Upgrade de arte e animação (rodada mais recente)
+
+| Suíte | Resultado |
+|---|---|
+| HD-2D `cargo test --release` | **34/34** (7 novos: rampas de cor, PNG, todos os clipes em todas as direções, impacto só depois de uma antecipação visível, braços acompanhando a ferramenta no golpe, todos os quadros dos animais, todas as culturas e obstáculos) |
+| Núcleo `cargo test --release` na raiz | **24/24** |
+| Jogo 2D `npm test` | **7/7 suítes** |
+| Jornada 1600×900 | **58/58** na 3ª execução; 1ª: 57/58 (a janela ficou momentaneamente sem tamanho no passo 55, captura de 72 bytes); 2ª: 38/58 (uma galinha parada na frente do jogador fez o passo 14 “entrar no galinheiro” esgotar o tempo, e os passos que dependiam do ovo falharam em cascata) |
+| Benchmark antes/depois | `evidence/visual-upgrade/bench_*.json`, VISUAL_UPGRADE §4 |
+
+Antes de corrigir a jornada (D-26), ela dava 2/58 tanto na versão anterior quanto na nova: o
+cursor real do Windows parado sobre a janela tinha prioridade sobre os toques simulados.
+
 ## 2. Jornada no executável real
 
 `cargo run --release -- --journey <dir> --width 1600 --height 900` abre o jogo normal (título, saves em

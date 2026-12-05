@@ -70,8 +70,8 @@ impl Game {
         self.kitchen_open = false;
         self.active_dialogue_npc = -1;
         self.morning_summary.clear();
-        if self.fishing.mode > 0 {
-            self.fishing.mode = 0;
+        if self.fishing.mode != FishingMode::Idle {
+            self.fishing.mode = FishingMode::Idle;
         }
     }
 

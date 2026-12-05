@@ -11,7 +11,7 @@ use bevy::{
     window::{PrimaryWindow, WindowFocused},
 };
 use fazendinha_wasm::{
-    types::HOTBAR_SIZE,
+    types::{FishingMode, HOTBAR_SIZE},
     world::Game,
 };
 
@@ -341,7 +341,7 @@ pub fn gameplay_input(
     }
 
     // Fishing minigame: hold Space or the left button to reel.
-    let reeling = game.fishing.mode == 3;
+    let reeling = game.fishing.mode == FishingMode::Reeling;
     if reeling {
         if keys.just_pressed(KeyCode::Space) {
             ui.reel_key = true;
@@ -370,7 +370,7 @@ pub fn gameplay_input(
     if world && !reeling {
         if left_pressed {
             ui.mouse_mode = true;
-            if game.fishing.mode > 0 {
+            if game.fishing.mode != FishingMode::Idle {
                 // Hook the bite (or cancel an early pull) like the 2D game.
                 let (fx, fy) = game.front_tile();
                 game.use_active_item(fx, fy);

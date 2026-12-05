@@ -150,7 +150,7 @@ pub extern "C" fn set_reel_hold(hold: u8) {
 
 #[no_mangle]
 pub extern "C" fn fishing_mode() -> u8 {
-    game().fishing.mode
+    game().fishing.mode as u8
 }
 
 #[no_mangle]

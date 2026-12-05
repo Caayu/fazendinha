@@ -29,17 +29,17 @@ impl Game {
             }
             if self.minutes >= 1560.0 {
                 // Passed out at 02:00 AM!
-                self.fishing.mode = 0;
+                self.fishing.mode = FishingMode::Idle;
                 self.advance_day(true);
                 return;
             }
 
-            if self.fishing.mode > 0 {
+            if self.fishing.mode != FishingMode::Idle {
                 self.walk_anim = 0.0;
                 self.tick_fishing(dt);
                 // Allow WASD to cancel waiting_bite (mode 1) if player walks away
-                if self.fishing.mode == 1 && self.input_mask != 0 {
-                    self.fishing.mode = 0;
+                if self.fishing.mode == FishingMode::WaitingBite && self.input_mask != 0 {
+                    self.fishing.mode = FishingMode::Idle;
                     self.show_toast("Recolheu a linha de pesca.");
                 }
             } else {

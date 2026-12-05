@@ -44,7 +44,7 @@ use bevy::{
 use fazendinha_wasm::{
     npcs::NPC_ANN,
     types::{
-        AnimalKind, MapId, Season, FISH_COUNT, ITEM_EGG, ITEM_FISHING_ROD, ITEM_FISH_BASE, ITEM_FODDER, ITEM_HOE, ITEM_MILK, ITEM_MILKER, ITEM_OMELET, ITEM_PICKAXE, ITEM_SEED_BASE,
+        AnimalKind, FishingMode, MapId, Season, FISH_COUNT, ITEM_EGG, ITEM_FISHING_ROD, ITEM_FISH_BASE, ITEM_FODDER, ITEM_HOE, ITEM_MILK, ITEM_MILKER, ITEM_OMELET, ITEM_PICKAXE, ITEM_SEED_BASE,
         ITEM_SHEARS, ITEM_STONE_PATH, ITEM_WATERING_CAN, ITEM_WOOL,
     },
     world::{Game, FARM_W, INDOOR_W, TOWN_W},
@@ -1165,12 +1165,12 @@ fn steps() -> Vec<JStep> {
             }
             2 => {
                 let mode = c.g().fishing.mode;
-                if mode == 2 {
+                if mode == FishingMode::BiteAlert {
                     // '!' on the bobber: tap the water again to hook it.
                     let t = c.mem.tile.unwrap();
                     c.tap_tile(t);
                     c.next_stage();
-                } else if mode == 0 && c.stage_time() > 0.8 {
+                } else if mode == FishingMode::Idle && c.stage_time() > 0.8 {
                     if c.mem.attempts >= 5 {
                         return fail("a boia não ficou na água em 5 arremessos");
                     }
@@ -1182,13 +1182,13 @@ fn steps() -> Vec<JStep> {
             3 => {
                 let f = c.g().fishing;
                 match f.mode {
-                    3 => {
+                    FishingMode::Reeling => {
                         // Watch the bar like a player and hold Space to lift it toward the fish.
                         let centre = f.bar_pos + f.bar_size * 0.5;
                         let lift = f.fish_pos - centre - f.bar_vel * 0.25 > 0.0;
                         c.mem.want_mask = if lift { 16 } else { 0 };
                     }
-                    0 if c.stage_time() > 0.3 => {
+                    FishingMode::Idle if c.stage_time() > 0.3 => {
                         c.mem.want_mask = 0;
                         let now = fish_count(c.g());
                         if now > c.mem.count {

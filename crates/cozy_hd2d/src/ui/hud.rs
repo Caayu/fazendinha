@@ -6,7 +6,7 @@ use fazendinha_wasm::{
     cooking::{BUFF_FISHING, BUFF_HARVEST, BUFF_MINING, BUFF_SPEED, BUFF_VIGOR},
     mine::mine_biome,
     progression::{SKILL_COUNT, SKILL_NAMES},
-    types::{item_desc, item_name, MapId, Season, Weather, HOTBAR_SIZE, ITEM_FISH_BASE},
+    types::{item_desc, item_name, FishingMode, MapId, Season, Weather, HOTBAR_SIZE, ITEM_FISH_BASE},
 };
 
 use super::{button_with, clean, image, item_tier, row, Action, BtnKind, FrameTelemetry, Glyph, UiBlocker, UiButton, UiFonts, UiIcons, HUD_BG, HUD_LINE, HUD_SOFT, HUD_TEXT, INK, LAYER_HUD};
@@ -427,7 +427,7 @@ pub fn update_hud(
     let show = ui.screen != Screen::MainMenu && ui.hud_visible;
     let toast_on = g.toast_timer > 0.0 && !clean(&g.toast_text).is_empty();
     let hint = clean(&g.context_hint);
-    let hint_on = !hint.is_empty() && ui.accepts_world_input() && !g.modal_open() && g.fishing.mode == 0;
+    let hint_on = !hint.is_empty() && ui.accepts_world_input() && !g.modal_open() && g.fishing.mode == FishingMode::Idle;
     for (v, mut vis) in &mut vis_q {
         let on = match v {
             HudVis::Root => show,
@@ -573,7 +573,7 @@ pub fn update_fishing_widget(
     mut progress: Query<&mut Node, (With<FishProgress>, Without<FishBar>, Without<FishIcon>, Without<FishTreasure>)>,
 ) {
     let f = &sim.game.fishing;
-    let on = f.mode == 3 && ui.screen == Screen::Playing;
+    let on = f.mode == FishingMode::Reeling && ui.screen == Screen::Playing;
     if let Ok(mut v) = widget.single_mut() {
         let want = if on { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {

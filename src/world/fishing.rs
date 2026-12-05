@@ -82,7 +82,7 @@ impl Game {
             let bx = (wtx * 16 + 8) as f32;
             let by = (wty * 16 + 8) as f32;
             self.fishing = FishingState {
-                mode: 1,
+                mode: FishingMode::WaitingBite,
                 bobber_x: bx,
                 bobber_y: by,
                 timer: 1.1 + ((self.rand_u32() % 14) as f32) * 0.1,
@@ -112,7 +112,7 @@ impl Game {
     }
 
     pub fn start_fishing_minigame(&mut self) {
-        self.fishing.mode = 3;
+        self.fishing.mode = FishingMode::Reeling;
         self.fishing.progress = 0.36;
         self.fishing.bar_pos = 0.12;
         self.fishing.bar_vel = 0.0;
@@ -122,11 +122,11 @@ impl Game {
 
     pub(super) fn tick_fishing(&mut self, dt: f32) {
         match self.fishing.mode {
-            1 => {
+            FishingMode::WaitingBite => {
                 // Waiting for bite
                 self.fishing.timer -= dt;
                 if self.fishing.timer <= 0.0 {
-                    self.fishing.mode = 2;
+                    self.fishing.mode = FishingMode::BiteAlert;
                     self.fishing.timer = 1.65; // Generous 1.65s reaction window!
                     self.push_sfx(SFX_HEART);
                     let bx = self.fishing.bobber_x;
@@ -134,16 +134,16 @@ impl Game {
                     self.spawn_particles(bx, by, 10, hex(0xFFE03B), 4);
                 }
             }
-            2 => {
+            FishingMode::BiteAlert => {
                 // Bite alert ("!") flashing!
                 self.fishing.timer -= dt;
                 if self.fishing.timer <= 0.0 {
-                    self.fishing.mode = 0;
+                    self.fishing.mode = FishingMode::Idle;
                     self.push_sfx(SFX_ERROR);
                     self.show_toast("💨 O peixe beliscou a isca e fugiu! Seja rápido no '!'");
                 }
             }
-            3 => {
+            FishingMode::Reeling => {
                 // Stardew-style Vertical Catch Bar Minigame!
                 let diff = FISHES[self.fishing.fish_idx as usize].difficulty;
                 if self.fishing.reel_hold {
@@ -212,7 +212,7 @@ impl Game {
                     let got_chest = self.fishing.treasure_claimed;
                     let bx = self.fishing.bobber_x;
                     let by = self.fishing.bobber_y;
-                    self.fishing.mode = 0;
+                    self.fishing.mode = FishingMode::Idle;
                     self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
                     self.add_item(item_id, 1);
                     let bonus_fish = self.has_node(6) && self.rand_u32() % 100 < 20 && self.add_item(item_id, 1);
@@ -237,12 +237,12 @@ impl Game {
                     self.spawn_particles(bx, by, 14, hex(0xFFE059), 4);
                     self.spawn_particles(self.px, self.py - 12.0, 10, hex(0x7CE8FF), 4);
                 } else if self.fishing.progress <= 0.0 {
-                    self.fishing.mode = 0;
+                    self.fishing.mode = FishingMode::Idle;
                     self.push_sfx(SFX_ERROR);
                     self.show_toast("💨 O peixe escapou! Segure Espaço ou Clique para controlar a barra verde.");
                 }
             }
-            _ => {}
+            FishingMode::Idle => {}
         }
     }
 }

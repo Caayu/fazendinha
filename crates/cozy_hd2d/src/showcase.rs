@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use bevy::{app::AppExit, platform::time::Instant, prelude::*};
 use fazendinha_wasm::{
     npcs::get_dialogue,
-    types::{Animal, AnimalKind, CropKind, FarmPlot, InvSlot, MapId, Season, Weather, HOTBAR_SIZE, ITEM_AXE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_PICKAXE, ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_WATERING_CAN, TILE},
+    types::{Animal, AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, MapId, Season, Weather, HOTBAR_SIZE, ITEM_AXE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_PICKAXE, ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_WATERING_CAN, TILE},
     world::{Game, FARM_W},
 };
 
@@ -387,7 +387,7 @@ pub static BENCH_JSON: std::sync::Mutex<String> = std::sync::Mutex::new(String::
 pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, cam: &mut MainCamera) {
     let g = &mut sim.game;
     g.close_modals();
-    g.fishing.mode = 0;
+    g.fishing.mode = FishingMode::Idle;
     ui.panel = None;
     ui.confirm = None;
     ui.screen = Screen::Playing;
@@ -440,7 +440,7 @@ pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu
         Overlay::Fishing => {
             // Staged minigame state for the UI capture (the real minigame needs a bite).
             let f = &mut sim.game.fishing;
-            f.mode = 3;
+            f.mode = FishingMode::Reeling;
             f.fish_idx = 2;
             f.bar_pos = 0.38;
             f.bar_size = 0.28;
@@ -659,7 +659,7 @@ fn hold_action(s: &Step, sim: &mut SimResource) {
     sim.pose_override = s.action;
     if let Some((bx, by)) = s.bobber {
         let f = &mut sim.game.fishing;
-        f.mode = 1;
+        f.mode = FishingMode::WaitingBite;
         f.bobber_x = bx * TILE as f32;
         f.bobber_y = by * TILE as f32;
         f.timer = 30.0;

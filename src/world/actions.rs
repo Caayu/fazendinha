@@ -63,10 +63,10 @@ impl Game {
         let (ftx, fty) = self.front_tile();
         let t = self.get_tile(self.map, ftx, fty);
         let held = self.inv[self.selected_slot].item;
-        if self.fishing.mode == 1 {
+        if self.fishing.mode == FishingMode::WaitingBite {
             self.context_hint.push_str("🎣 Aguarde o sinal '!' dourado aparecer na boia...");
             return;
-        } else if self.fishing.mode == 2 {
+        } else if self.fishing.mode == FishingMode::BiteAlert {
             self.context_hint.push_str("⚡ [Espaço / Clique] FISGOU!! Puxe agora!!");
             return;
         } else if held == ITEM_FISHING_ROD && self.find_cast_water_tile(-1, -1).is_some() {
@@ -179,12 +179,12 @@ impl Game {
     // Action / Use Held Item ('Space' or left-click on tile)
     pub fn use_active_item(&mut self, target_tx: i32, target_ty: i32) {
         // If already fishing, handle bite hook / cancel!
-        if self.fishing.mode > 0 {
-            if self.fishing.mode == 1 {
-                self.fishing.mode = 0;
+        if self.fishing.mode != FishingMode::Idle {
+            if self.fishing.mode == FishingMode::WaitingBite {
+                self.fishing.mode = FishingMode::Idle;
                 self.push_sfx(SFX_ERROR);
                 self.show_toast("Puxou cedo demais! Espere o '!' aparecer sobre a boia.");
-            } else if self.fishing.mode == 2 {
+            } else if self.fishing.mode == FishingMode::BiteAlert {
                 self.start_fishing_minigame();
             }
             return;

@@ -20,7 +20,7 @@ use std::{fmt::Write as _, path::PathBuf, time::Duration};
 
 use bevy::{platform::time::Instant, prelude::*};
 use fazendinha_wasm::{
-    types::{AnimalKind, CropKind, FarmPlot, InvSlot, MapId, Season, Weather, ITEM_MILKER, TILE},
+    types::{AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, MapId, Season, Weather, ITEM_MILKER, TILE},
     world::{Game, FARM_H, FARM_W},
 };
 
@@ -305,9 +305,9 @@ fn angler(f: u32, g: &Game, cue: &mut Cue) -> Keys {
         0 => {
             if f == 20 {
                 k.tap = Some(KeyCode::Space);
-            } else if f > 20 && fishing.mode == 2 {
+            } else if f > 20 && fishing.mode == FishingMode::BiteAlert {
                 *cue = Cue { phase: 1, mark: f };
-            } else if f > 40 && fishing.mode == 0 {
+            } else if f > 40 && fishing.mode == FishingMode::Idle {
                 *cue = Cue { phase: 3, mark: f };
             }
         }
@@ -318,13 +318,13 @@ fn angler(f: u32, g: &Game, cue: &mut Cue) -> Keys {
             }
         }
         2 => match fishing.mode {
-            3 => {
+            FishingMode::Reeling => {
                 let centre = fishing.bar_pos + fishing.bar_size * 0.5;
                 if fishing.fish_pos - centre - fishing.bar_vel * 0.25 > 0.0 {
                     k.hold = SPACE;
                 }
             }
-            0 if f > cue.mark + 3 => *cue = Cue { phase: 3, mark: f },
+            FishingMode::Idle if f > cue.mark + 3 => *cue = Cue { phase: 3, mark: f },
             _ => {}
         },
         _ => k.done = f >= cue.mark + 90,
@@ -666,7 +666,7 @@ pub fn capture_recorder(mut commands: Commands, mut rec: ResMut<Recorder>, sim: 
         g.energy,
         g.water_charges,
         held,
-        g.fishing.mode
+        g.fishing.mode as u8
     );
     rec.log.push_str(&line);
     #[cfg(not(target_arch = "wasm32"))]

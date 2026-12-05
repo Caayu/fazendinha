@@ -1740,7 +1740,7 @@ pub fn draw_fishing_world(
     pdir: u8,
     bx: i32,
     by: i32,
-    mode: u8,
+    mode: FishingMode,
     tick: u32,
 ) {
     // Bamboo rod extending from player's hands in facing direction
@@ -1770,7 +1770,7 @@ pub fn draw_fishing_world(
     };
 
     // Animated water ripples around bobber
-    let bob_y = if mode == 2 {
+    let bob_y = if mode == FishingMode::BiteAlert {
         by + (((tick / 2) & 1) as i32) * 2
     } else {
         by + (((tick / 16) & 1) as i32)
@@ -1782,7 +1782,7 @@ pub fn draw_fishing_world(
     let steps = 18;
     for s in 0..=steps {
         let t = (s as f32) / (steps as f32);
-        let sag = (t * (1.0 - t)) * if mode == 3 { 3.0 } else { 14.0 };
+        let sag = (t * (1.0 - t)) * if mode == FishingMode::Reeling { 3.0 } else { 14.0 };
         let lx = tip_x as f32 + (bx as f32 - tip_x as f32) * t;
         let ly = tip_y as f32 + (bob_y as f32 - tip_y as f32) * t + sag;
         cv.pset(lx as i32, ly as i32, rgba(245, 250, 255, 215));
@@ -1794,7 +1794,7 @@ pub fn draw_fishing_world(
     cv.rect(bx - 1, bob_y, 3, 2, hex(0xFFFFFF));
 
     // Golden "!" Bite Alert above bobber & player!
-    if mode == 2 {
+    if mode == FishingMode::BiteAlert {
         for (ax, ay) in [(bx - 2, bob_y - 16), (psx + 6, psy - 19)] {
             cv.rect(ax - 1, ay - 1, 5, 11, out);
             cv.rect(ax, ay, 3, 6, hex(0xFFE03B));

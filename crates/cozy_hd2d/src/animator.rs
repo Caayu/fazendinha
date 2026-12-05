@@ -11,7 +11,7 @@ use bevy::{light::NotShadowCaster, prelude::*};
 use fazendinha_wasm::{
     hd2d_sprites::render_item_icon_rgba,
     types::{ITEM_AXE, ITEM_CROP_BASE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_MILKER, ITEM_PICKAXE, ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_SHEARS, ITEM_WATERING_CAN},
-    types::MapId,
+    types::{FishingMode, MapId},
     world::{Game, SFX_CHICKEN, SFX_CHOP, SFX_COIN, SFX_COW, SFX_DOOR, SFX_EAT, SFX_HARVEST, SFX_HEART, SFX_HOE, SFX_PICK, SFX_PLANT, SFX_SCYTHE, SFX_SHEEP, SFX_WATER},
 };
 
@@ -84,7 +84,7 @@ pub struct Observed {
 pub struct PlayerAnim {
     oneshot: Option<OneShot>,
     prev_swing: f32,
-    prev_fish: u8,
+    prev_fish: FishingMode,
     prev_inv: Vec<(u16, u16)>,
     prev_energy: i32,
     prev_water: i32,
@@ -104,7 +104,7 @@ impl Default for PlayerAnim {
         Self {
             oneshot: None,
             prev_swing: 0.0,
-            prev_fish: 0,
+            prev_fish: FishingMode::Idle,
             prev_inv: Vec::new(),
             prev_energy: 0,
             prev_water: 0,
@@ -159,7 +159,7 @@ impl PlayerAnim {
 
         // While fishing, the clips come from the fishing state alone: its sounds (the splash of
         // the cast, the bite's chime, the hook) are not tool work, care or harvests.
-        let fishing = game.fishing.mode > 0 || self.prev_fish > 0;
+        let fishing = game.fishing.mode != FishingMode::Idle || self.prev_fish != FishingMode::Idle;
         let swung = game.swing_timer > self.prev_swing + 0.05;
         let mut best: Option<(Clip, u8)> = None;
         let mut i = if fishing { game.sfx_tail } else { game.sfx_head };
@@ -203,12 +203,12 @@ impl PlayerAnim {
         // Fishing transitions.
         let mode = game.fishing.mode;
         if mode != self.prev_fish {
-            if self.prev_fish == 0 && mode > 0 {
+            if self.prev_fish == FishingMode::Idle && mode != FishingMode::Idle {
                 self.oneshot = Some(OneShot { clip: Clip::Cast, start: now, tier: tier_of(game, held) });
                 self.fish_cast_until = now + Clip::Cast.duration();
                 out.started = Some(Clip::Cast);
                 out.valid = true;
-            } else if mode == 0 && self.prev_fish >= 2 {
+            } else if mode == FishingMode::Idle && matches!(self.prev_fish, FishingMode::BiteAlert | FishingMode::Reeling) {
                 if let Some(item) = gained(&self.prev_inv, &inv) {
                     self.oneshot = Some(OneShot { clip: Clip::Catch, start: now, tier: tier_of(game, held) });
                     self.shown_item = Some((item, 1));
@@ -260,7 +260,7 @@ impl PlayerAnim {
     /// The clip and frame to show and the tier of the tool drawn.
     pub fn current(&mut self, game: &Game, now: f32) -> (Clip, u8, Extra) {
         let held = game.inv[game.selected_slot].item;
-        let moving = game.input_mask != 0 && game.walk_anim > 0.0 && game.fishing.mode == 0;
+        let moving = game.input_mask != 0 && game.walk_anim > 0.0 && game.fishing.mode == FishingMode::Idle;
         let mut extra = Extra { tier: tier_of(game, held), blink: false };
         let (clip, frame) = if let Some(os) = self.oneshot.filter(|os| {
             let t = now - os.start;
@@ -273,9 +273,9 @@ impl PlayerAnim {
             self.oneshot = None;
             self.shown_item = None;
             match game.fishing.mode {
-                1 => (Clip::FishWait, Clip::FishWait.frame_at(now)),
-                2 => (Clip::FishBite, Clip::FishBite.frame_at(now)),
-                3 => (Clip::FishReel, Clip::FishReel.frame_at(now)),
+                FishingMode::WaitingBite => (Clip::FishWait, Clip::FishWait.frame_at(now)),
+                FishingMode::BiteAlert => (Clip::FishBite, Clip::FishBite.frame_at(now)),
+                FishingMode::Reeling => (Clip::FishReel, Clip::FishReel.frame_at(now)),
                 _ if moving => (Clip::Walk, Clip::Walk.frame_at_phase(game.walk_anim / 4.5)),
                 _ => {
                     extra.blink = now.rem_euclid(3.7) < 0.12;
@@ -414,13 +414,13 @@ fn fx_for(clip: Clip) -> Option<Fx> {
 }
 
 /// Clip and progress for a frozen capture pose (`SimResource::pose_override`).
-fn override_clip(item: u16, progress: f32, fishing: u8) -> (Clip, u8) {
+fn override_clip(item: u16, progress: f32, fishing: FishingMode) -> (Clip, u8) {
     let clip = match item {
         0 => Clip::Harvest,
         ITEM_FISHING_ROD => match fishing {
-            2 => Clip::FishBite,
-            3 => Clip::FishReel,
-            _ => Clip::FishWait,
+            FishingMode::BiteAlert => Clip::FishBite,
+            FishingMode::Reeling => Clip::FishReel,
+            FishingMode::Idle | FishingMode::WaitingBite => Clip::FishWait,
         },
         i => clip_for_item(i),
     };

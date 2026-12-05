@@ -320,7 +320,7 @@ impl Game {
                 hex(0xD94848),
                 true,
             );
-            if self.fishing.mode > 0 {
+            if self.fishing.mode != FishingMode::Idle {
                 let bx = (self.fishing.bobber_x as i32) - cam_x;
                 let by = (self.fishing.bobber_y as i32) - cam_y;
                 draw_fishing_world(&mut cv, psx, psy, self.pdir, bx, by, self.fishing.mode, tick);

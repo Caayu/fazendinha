@@ -697,9 +697,27 @@ pub fn item_edible_energy(id: u16) -> i32 {
     }
 }
 
+/// Etapa da pesca: a máquina de estados `Idle → WaitingBite → BiteAlert → Reeling → Idle`.
+///
+/// Os valores numéricos (`as u8`) são o contrato com o JavaScript do jogo 2D
+/// (`fishing_mode()` em `wasm_api.rs`): 0 parado, 1 esperando, 2 mordida, 3 minijogo.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(u8)]
+pub enum FishingMode {
+    /// Sem linha na água.
+    #[default]
+    Idle = 0,
+    /// Boia na água esperando a mordida.
+    WaitingBite = 1,
+    /// O peixe mordeu ("!" sobre a boia): é a janela para fisgar.
+    BiteAlert = 2,
+    /// Fisgado: o minijogo da barra de captura está em curso.
+    Reeling = 3,
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct FishingState {
-    pub mode: u8, // 0=none, 1=waiting_bite, 2=bite_alert, 3=minigame
+    pub mode: FishingMode,
     pub bobber_x: f32,
     pub bobber_y: f32,
     pub timer: f32,

@@ -16,7 +16,7 @@ use bevy::{
 use fazendinha_wasm::{
     mine::{MINE_H, MINE_W},
     npcs::{NPCS, NPC_COUNT},
-    types::{AnimalKind, CropKind, FarmPlot, MapId, Season, Weather, CROP_COUNT},
+    types::{AnimalKind, CropKind, FarmPlot, FishingMode, MapId, Season, Weather, CROP_COUNT},
     world::{Game, FARM_W, INDOOR_W},
 };
 
@@ -507,7 +507,7 @@ fn ray_hits_box(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> bool {
 /// Tile reticle: yellow on the tile an action will affect, red when a cursor target is out of
 /// reach. Hidden in menus and while a modal is open.
 pub fn sync_reticle(time: Res<Time>, hover: Res<Hover>, ui: Res<UiState>, sim: Res<SimResource>, mut q: Query<(&Reticle, &mut Transform, &mut Visibility)>) {
-    let show = ui.accepts_world_input() && !sim.game.modal_open() && sim.game.fishing.mode == 0;
+    let show = ui.accepts_world_input() && !sim.game.modal_open() && sim.game.fishing.mode == FishingMode::Idle;
     let pulse = 1.0 + (time.elapsed_secs() * 4.5).sin() * 0.025;
     for (r, mut tf, mut vis) in &mut q {
         let Some((tx, ty)) = hover.tile else {
@@ -1199,15 +1199,15 @@ pub fn sync_fishing(
         return;
     }
     let f = &sim.game.fishing;
-    let active = f.mode > 0;
+    let active = f.mode != FishingMode::Idle;
     let t = time.elapsed_secs();
-    let pos = sim_to_world(f.bobber_x, f.bobber_y) + Vec3::Y * (-0.1 + (t * 3.0).sin() * 0.02 - if f.mode == 2 { 0.05 } else { 0.0 });
+    let pos = sim_to_world(f.bobber_x, f.bobber_y) + Vec3::Y * (-0.1 + (t * 3.0).sin() * 0.02 - if f.mode == FishingMode::BiteAlert { 0.05 } else { 0.0 });
     if let Ok((mut tf, mut vis)) = bob_q.single_mut() {
         *vis = if active { Visibility::Visible } else { Visibility::Hidden };
         tf.translation = pos;
     }
     if let Ok((mut tf, mut vis)) = alert_q.single_mut() {
-        *vis = if f.mode == 2 { Visibility::Visible } else { Visibility::Hidden };
+        *vis = if f.mode == FishingMode::BiteAlert { Visibility::Visible } else { Visibility::Hidden };
         tf.translation = pos + Vec3::Y * (0.5 + (t * 8.0).sin().abs() * 0.1);
     }
     // The line: from the rod tip to the bobber, sagging when slack and taut while reeling.
@@ -1216,8 +1216,8 @@ pub fn sync_fishing(
         _ => None,
     };
     let sag = match f.mode {
-        1 => 0.35,
-        2 => 0.12,
+        FishingMode::WaitingBite => 0.35,
+        FishingMode::BiteAlert => 0.12,
         _ => 0.05,
     };
     for (seg, mut tf, mut vis) in &mut line_q {

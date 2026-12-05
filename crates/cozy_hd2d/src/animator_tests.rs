@@ -13,7 +13,7 @@
 //! * drop its particles if the player changes map before the impact.
 
 use fazendinha_wasm::{
-    types::{AnimalKind, CropKind, FarmPlot, InvSlot, ITEM_CROP_BASE, ITEM_FISH_BASE, ITEM_FODDER, ITEM_MILK, ITEM_NONE, ITEM_STONE, ITEM_WOOD, ITEM_WOOL},
+    types::{AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, ITEM_CROP_BASE, ITEM_FISH_BASE, ITEM_FODDER, ITEM_MILK, ITEM_NONE, ITEM_STONE, ITEM_WOOD, ITEM_WOOL},
     world::{Game, FARM_H, FARM_W},
 };
 
@@ -400,21 +400,21 @@ fn fishing_casts_once_and_catches_once() {
     let mut started = Vec::new();
     let f = rig.frame(&[click(wx, wy)]);
     started.extend(f.obs.started);
-    assert_eq!(rig.game.fishing.mode, 1, "line in the water");
+    assert_eq!(rig.game.fishing.mode, FishingMode::WaitingBite, "line in the water");
     assert_eq!(rig.game.energy, energy - 4, "a cast costs energy once");
     // Wait for the bite, hook it, then play the minigame perfectly.
     for _ in 0..(5.0 / DT) as usize {
-        if rig.game.fishing.mode == 2 {
+        if rig.game.fishing.mode == FishingMode::BiteAlert {
             break;
         }
         started.extend(rig.frame(&[]).obs.started);
     }
-    assert_eq!(rig.game.fishing.mode, 2, "a bite");
+    assert_eq!(rig.game.fishing.mode, FishingMode::BiteAlert, "a bite");
     // Hooking goes through `use_active_item` like the app's Space and click while fishing.
     started.extend(rig.frame(&[WorldCommand::Action]).obs.started);
-    assert_eq!(rig.game.fishing.mode, 3, "hooked");
+    assert_eq!(rig.game.fishing.mode, FishingMode::Reeling, "hooked");
     for _ in 0..(8.0 / DT) as usize {
-        if rig.game.fishing.mode != 3 {
+        if rig.game.fishing.mode != FishingMode::Reeling {
             break;
         }
         let fishing = &mut rig.game.fishing;

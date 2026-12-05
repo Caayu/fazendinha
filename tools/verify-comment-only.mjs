@@ -9,10 +9,11 @@
 // `code-lexer.mjs`). Sequências iguais ⇒ o compilador recebe o mesmo programa.
 //
 // `--consts` serve para refatorações do tipo "trocar número mágico por constante nomeada": as
-// constantes `pub const NOME: T = valor;` do arquivo indicado são substituídas pelo seu valor na
-// versão nova (inclusive quando qualificadas, como `tiles::WATER`) e as declarações `use` são
-// ignoradas nas duas versões. Se o resultado for igual ao original, cada constante foi colocada
-// exatamente onde estava o número que ela representa.
+// constantes `pub const NOME: T = valor;` do arquivo indicado que *não existiam* na versão base
+// são substituídas pelo seu valor na versão nova (inclusive quando qualificadas, como
+// `tiles::WATER`); as declarações delas e as declarações `use` são ignoradas. Se o resultado for
+// igual ao original, cada constante nova foi colocada exatamente onde estava o número que ela
+// representa — e nenhum outro token mudou.
 //
 // Saída: uma linha por arquivo (OK, DIFF, NEW, DELETED, SKIP). Código de saída 1 se houver DIFF.
 
@@ -38,13 +39,39 @@ const files = paths.length
   ? paths
   : git('diff', '--name-only', base).split('\n').filter(Boolean);
 
-// Tabela NOME -> tokens do valor, lida das constantes indicadas em `--consts`.
+// Tabela NOME -> tokens do valor: as constantes de `--consts` criadas desde `--base`.
+const CONST_RE = /pub const ([A-Z][A-Z0-9_]*)\s*:\s*[^=]+=\s*([^;]+);/g;
 const consts = new Map();
 for (const f of constFiles) {
-  const text = readFileSync(f, 'utf8');
-  for (const m of text.matchAll(/pub const ([A-Z][A-Z0-9_]*)\s*:\s*[^=]+=\s*([^;]+);/g)) {
-    consts.set(m[1], tokenize('rust', m[2]).tokens);
+  let old = '';
+  try {
+    old = git('show', `${base}:${f.replaceAll('\\', '/')}`);
+  } catch {
+    old = ''; // arquivo novo: todas as constantes são novas
   }
+  const existing = new Set([...old.matchAll(CONST_RE)].map((m) => m[1]));
+  for (const m of readFileSync(f, 'utf8').matchAll(CONST_RE)) {
+    if (!existing.has(m[1])) consts.set(m[1], tokenize('rust', m[2]).tokens);
+  }
+}
+
+// Remove as declarações `pub const NOME …;` das constantes novas (o `;` final fica fora de
+// colchetes, porque tipos como `[T; N]` também têm `;`).
+function dropConstDecls(tokens) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === 'pub' && tokens[i + 1] === 'const' && consts.has(tokens[i + 2]) && tokens[i + 3] === ':') {
+      let depth = 0;
+      while (i < tokens.length && !(tokens[i] === ';' && depth === 0)) {
+        if (tokens[i] === '[' || tokens[i] === '(' || tokens[i] === '{') depth++;
+        else if (tokens[i] === ']' || tokens[i] === ')' || tokens[i] === '}') depth--;
+        i++;
+      }
+      continue;
+    }
+    out.push(tokens[i]);
+  }
+  return out;
 }
 
 // Remove declarações `use …;` (só no modo de constantes).
@@ -104,7 +131,7 @@ for (const file of files) {
   let b = tokenize(lang, after).tokens;
   if (consts.size && lang === 'rust') {
     a = dropUses(a);
-    b = inlineConsts(dropUses(b));
+    b = inlineConsts(dropConstDecls(dropUses(b)));
   }
   let k = 0;
   while (k < a.length && k < b.length && a[k] === b[k]) k++;

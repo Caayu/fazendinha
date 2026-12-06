@@ -292,6 +292,17 @@ pub fn level_for_xp(xp: u32) -> u8 {
 
 /// Métodos de progressão do `Game`: loja de decorações, casa, habilidades, fabricação e
 /// estruturas.
+/// Preço em ouro da próxima reforma da casa a partir do nível `level`: 300 (0 → 1), 800 (1 → 2);
+/// `None` no nível máximo. Fonte única para `Game::upgrade_house` e para as telas dos dois
+/// frontends (AUD-15).
+pub fn house_upgrade_price(level: u8) -> Option<u32> {
+    match level {
+        0 => Some(300),
+        1 => Some(800),
+        _ => None,
+    }
+}
+
 impl Game {
     /// Compra uma decoração: debita o ouro e põe as peças na mochila.
     ///
@@ -322,14 +333,12 @@ impl Game {
         true
     }
 
-    /// Reforma a fachada da casa: do nível 0 para o 1 custa 300 de ouro, do 1 para o 2 custa
-    /// 800. No nível 2 (o máximo) devolve `false`. Só muda a aparência: os renderizadores leem
+    /// Reforma a fachada da casa pelo preço de `house_upgrade_price` (300 e depois 800 de ouro).
+    /// No nível 2 (o máximo) devolve `false`. Só muda a aparência: os renderizadores leem
     /// `Game::house_level`.
     pub fn upgrade_house(&mut self) -> bool {
-        let price = match self.house_level {
-            0 => 300,
-            1 => 800,
-            _ => return false,
+        let Some(price) = house_upgrade_price(self.house_level) else {
+            return false;
         };
         if self.gold < price {
             self.show_toast("Ouro insuficiente para reformar a casa.");
@@ -341,6 +350,17 @@ impl Game {
         self.push_sfx(SFX_UPGRADE);
         self.show_toast("Casa reformada! A fachada ganhou novos detalhes.");
         true
+    }
+
+    /// Minutos de bônus que uma refeição com `base` minutos dá a este jogador: `base`, mais 60
+    /// com o nó "Tempero de Mestre" (`NODE_MASTER_SEASONING`). Fonte única para a regra
+    /// (`eat`) e para o cartão da cozinha do HD-2D, que antes repetia a soma (AUD-15).
+    pub fn meal_buff_minutes(&self, base: f32) -> f32 {
+        base + if self.has_node(NODE_MASTER_SEASONING) {
+            60.0
+        } else {
+            0.0
+        }
     }
 
     /// Escolhe a cor do telhado (`style` de 0 a 2), de graça. Estilos fora da faixa devolvem

@@ -52,11 +52,11 @@ use bevy::{
     window::WindowCloseRequested,
 };
 use fazendinha_wasm::{
-    commands::{item_buy_price, tool_tier_label, tool_upgrade_cost},
+    commands::{item_buy_price, tool_tier_label, tool_upgrade_cost, ANIMAL_CAPACITY},
     cooking::COOKING_RECIPES,
     mine::mine_biome,
     npcs::{heart_color_name, RelationStatus, NPCS},
-    progression::{decor_offer, xp_for_level, NODES, NODE_MASTER_SEASONING, RECIPES, SKILL_NAMES},
+    progression::{decor_offer, house_upgrade_price, xp_for_level, NODES, RECIPES, SKILL_NAMES},
     types::{
         item_edible_energy, item_name, item_sell_price, AnimalKind, MapId, CROPS, FISHES,
         FISH_COUNT, HOTBAR_SIZE, INV_SIZE, ITEM_CROP_BASE, ITEM_FISH_BASE,
@@ -1523,8 +1523,9 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
                         c,
                         cx,
                         &format!(
-                            "Animais na fazenda: {}/14 · Ração no cocho: {}",
+                            "Animais na fazenda: {}/{} · Ração no cocho: {}",
                             g.animals.len(),
+                            ANIMAL_CAPACITY,
                             g.trough_feed
                         ),
                         13.0,
@@ -1827,17 +1828,12 @@ fn kitchen_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                                                     });
                                             }
                                         });
-                                    // +60 min com "Tempero de Mestre" (regra do núcleo repetida só para
-                                    // exibir).
+                                    // Duração com o nó "Tempero de Mestre", pela regra do núcleo
+                                    // (`Game::meal_buff_minutes`).
                                     let minutes = if r.minutes > 0 {
                                         format!(
                                             " ({} min)",
-                                            r.minutes
-                                                + if g.has_node(NODE_MASTER_SEASONING) {
-                                                    60
-                                                } else {
-                                                    0
-                                                }
+                                            g.meal_buff_minutes(r.minutes as f32) as u32
                                         )
                                     } else {
                                         String::new()
@@ -2485,10 +2481,10 @@ fn decor_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                         INK,
                         true,
                     );
-                    // Preço da próxima reforma pelo nível atual (0 → 300g, 1 → 800g; 2 = casa completa),
-                    // repetido de `Game::upgrade_house` para exibir.
-                    match [300u32, 800].get(lvl) {
-                        Some(&price) => btn(
+                    // Preço da próxima reforma pelo nível atual (`None` = casa completa), da
+                    // mesma função que `Game::upgrade_house` usa.
+                    match house_upgrade_price(lvl as u8) {
+                        Some(price) => btn(
                             c,
                             cx,
                             &format!("Reformar ({price}g)"),

@@ -32,7 +32,6 @@
 //! deslocamento de 4 bits divide por 16 arredondando para baixo.
 
 use super::*;
-use crate::progression::NODE_MASTER_SEASONING;
 use crate::tiles::{self, obstacle};
 
 impl Game {
@@ -488,12 +487,7 @@ impl Game {
                 if food_buff_kind != BUFF_NONE {
                     self.buff_kind = food_buff_kind;
                     // O nó "Tempero de Mestre" estende o bônus em 60 minutos de jogo.
-                    self.buff_minutes = food_buff_minutes
-                        + if self.has_node(NODE_MASTER_SEASONING) {
-                            60.0
-                        } else {
-                            0.0
-                        };
+                    self.buff_minutes = self.meal_buff_minutes(food_buff_minutes);
                 }
                 self.consume_slot(self.selected_slot, 1);
                 self.push_sfx(SFX_EAT);

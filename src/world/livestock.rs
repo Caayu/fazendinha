@@ -484,9 +484,9 @@ impl Game {
     ///
     /// Dá +35 de afeição uma vez por dia e mostra balão de coração, som e partículas. O toast
     /// mostra os corações atuais (`affection / 100`, de 0 a 5). Repetir no mesmo dia só repete a
-    /// reação, sem afeição extra. Chamada por `interact` e `use_active_item` (mão vazia) com um
-    /// animal a até 26 px.
-    pub(super) fn pet_animal(&mut self, idx: usize) {
+    /// reação, sem afeição extra. Chamada por `interact` e `use_active_item` (mão vazia) com o
+    /// animal mais próximo a até 26 px, e por `click_world` com o animal clicado.
+    pub(crate) fn pet_animal(&mut self, idx: usize) {
         // Corações saem do topo do sprite (`y` sem `+ 8`), centrados em x.
         let ax = self.animals[idx].x + 8.0;
         let ay = self.animals[idx].y;

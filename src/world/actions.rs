@@ -96,9 +96,9 @@ impl Game {
                 .push_str("[E / Clique] Cozinhar no fogão · [C] livro de receitas");
             return;
         }
-        // Aldeão a até 28 px (pixels da simulação) do jogador. `vendor_kind > 0` marca os
+        // Aldeão ao alcance (`NPC_REACH_PX`, o mesmo de `interact`). `vendor_kind > 0` marca os
         // lojistas, que abrem a loja em vez de conversar.
-        if let Some(nid) = self.find_nearby_npc(28.0) {
+        if let Some(nid) = self.find_nearby_npc(NPC_REACH_PX) {
             let name = NPCS[nid].name;
             let held = self.inv[self.selected_slot].item;
             if NPCS[nid].vendor_kind > 0 {
@@ -117,9 +117,10 @@ impl Game {
             return;
         }
 
-        // Animal a até 24 px, em qualquer mapa onde ele esteja (pasto, celeiro ou galinheiro).
+        // Animal ao alcance (`ANIMAL_CARE_REACH`), em qualquer mapa onde ele esteja (pasto, celeiro
+        // ou galinheiro).
         // Ordenha só com a vaca pronta; tosquia só com a lã crescida (`wool_days == 0`).
-        if let Some(aidx) = self.find_nearby_animal(24.0) {
+        if let Some(aidx) = self.find_nearby_animal(crate::commands::ANIMAL_CARE_REACH) {
             let a = &self.animals[aidx];
             let held = self.inv[self.selected_slot].item;
             if a.kind == AnimalKind::Cow && held == ITEM_MILKER && a.product_ready {
@@ -157,11 +158,9 @@ impl Game {
                 .push_str("🎣 [Espaço / Clique na Água] Arremessar Vara de Pesca!");
             return;
         }
-        // Os números são ids de `src/tiles.rs` escritos sem nome.
+        // O fogão não aparece aqui: ele só existe na casa da fazenda, tratada acima (o braço que
+        // havia era inalcançável; AUD-11).
         match t {
-            // O fogão só existe na casa da fazenda, já tratada acima, então na prática este braço
-            // não é alcançado.
-            tiles::STOVE => self.context_hint.push_str("[E / Clique] Cozinhar no fogão"),
             // Balcão das lojas.
             tiles::COUNTER => self
                 .context_hint
@@ -283,7 +282,7 @@ impl Game {
 
         // Aldeão próximo: lojistas abrem a loja deles (`vendor_kind` usa a mesma numeração de
         // `active_shop`); os demais conversam.
-        if let Some(nid) = self.find_nearby_npc(30.0) {
+        if let Some(nid) = self.find_nearby_npc(NPC_REACH_PX) {
             if NPCS[nid].vendor_kind > 0 {
                 self.active_shop = NPCS[nid].vendor_kind;
                 self.push_sfx(SFX_DOOR);
@@ -305,8 +304,8 @@ impl Game {
             return;
         }
 
-        // Carinho no animal mais próximo a até 26 px.
-        if let Some(aidx) = self.find_nearby_animal(26.0) {
+        // Carinho no animal mais próximo ao alcance.
+        if let Some(aidx) = self.find_nearby_animal(crate::commands::ANIMAL_CARE_REACH) {
             self.pet_animal(aidx);
             return;
         }
@@ -450,10 +449,10 @@ impl Game {
             return;
         }
 
-        // Presente: só para pretendentes (`romanceable`) a até 28 px, e só com item que não seja
+        // Presente: só para pretendentes (`romanceable`) ao alcance, e só com item que não seja
         // ferramenta. Vale o aldeão mais próximo, não necessariamente o tile clicado.
         if held != ITEM_NONE && !item_is_tool(held) {
-            if let Some(nid) = self.find_nearby_npc(28.0) {
+            if let Some(nid) = self.find_nearby_npc(NPC_REACH_PX) {
                 if NPCS[nid].romanceable {
                     self.gift_to_npc(nid, self.selected_slot);
                     return;
@@ -461,9 +460,9 @@ impl Game {
             }
         }
 
-        // Animal a até 26 px: ferramenta de cuidado (ordenhadeira, tosquiadeira, ração) ou
+        // Animal ao alcance: ferramenta de cuidado (ordenhadeira, tosquiadeira, ração) ou
         // carinho de mão vazia. Com outros itens a ação segue adiante.
-        if let Some(aidx) = self.find_nearby_animal(26.0) {
+        if let Some(aidx) = self.find_nearby_animal(crate::commands::ANIMAL_CARE_REACH) {
             if self.care_for_animal(aidx) {
                 return;
             }

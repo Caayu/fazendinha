@@ -231,11 +231,15 @@ impl Game {
     /// Prende `floor` em 1..=100, atualiza o andar mais fundo alcançado (`mine_deepest`, que
     /// libera destinos do elevador), sorteia `mine_seed` com o RNG do jogo (`rand_u32`), zera
     /// os blocos quebrados e gera o andar. Põe o jogador logo abaixo do elevador, virado para
-    /// baixo, com som de porta e um toast (nos múltiplos de 5, o toast anuncia o elevador).
+    /// baixo, com som de porta e um toast (na primeira chegada a um múltiplo de 5, o toast
+    /// anuncia o elevador).
     /// Chamada ao entrar pela caverna (andar 1), ao pisar na escada (andar + 1), pelo elevador
     /// (`travel_mine`) e por código do HD-2D (`persistence.rs`, `showcase.rs`).
     pub fn enter_mine_floor(&mut self, floor: u16) {
         self.mine_floor = floor.clamp(1, MINE_FLOORS);
+        // O aviso "elevador liberado" só vale na primeira chegada ao andar (antes repetia a
+        // cada visita; AUD-14).
+        let first_visit = self.mine_floor > self.mine_deepest;
         self.mine_deepest = self.mine_deepest.max(self.mine_floor);
         self.mine_seed = self.rand_u32();
         self.mine_broken = 0;
@@ -245,7 +249,7 @@ impl Game {
         self.py = 4.4 * 16.0;
         self.pdir = 0;
         self.push_sfx(SFX_DOOR);
-        if self.mine_floor.is_multiple_of(5) {
+        if self.mine_floor.is_multiple_of(5) && first_visit {
             self.show_toast(&format!(
                 "Andar {} descoberto! Elevador liberado.",
                 self.mine_floor
@@ -495,7 +499,7 @@ impl Game {
             }
             tiles::STAIRS_SEALED => {
                 self.show_toast(&format!(
-                    "Quebre {}/{} rochas para revelar a escada.",
+                    "Faltam {} de {} rochas para revelar a escada.",
                     self.mine_stairs_needed() - self.mine_broken.min(self.mine_stairs_needed()),
                     self.mine_stairs_needed()
                 ));

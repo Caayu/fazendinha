@@ -108,7 +108,8 @@
   const TOOL_NAMES = ["Enxada", "Regador", "Machado", "Picareta", "Foice"];
   // Rótulo de cada nível de ferramenta, indexado pelo nível (1 = Normal … 5 = Mithril; o índice
   // 0 não é usado). Entre parênteses, a área afetada em tiles por golpe.
-  const TIER_LABELS = ["", "Normal", "Cobre (1x3)", "Prata (3x2)", "Ouro (3x3)", "Mithril (3x3)"];
+  // Cópia de `tool_tier_label` (`src/commands.rs`): mudar lá exige mudar aqui (AUD-15).
+  const TIER_LABELS = ["", "Normal", "Cobre (1x3)", "Prata (área de 7)", "Ouro (3x3)", "Mithril (3x3)"];
   /**
    * Custo para chegar a cada nível de ferramenta, indexado pelo nível *de destino*
    * (`TIER_COSTS[nivelAtual + 1]`); `null` quando não há compra (níveis 0 e 1).
@@ -121,7 +122,7 @@
     null,
     null,
     { gold: 300, ore: 2, label: "Cobre (Área 1x3)" },
-    { gold: 650, ore: 4, label: "Prata (Área 3x2)" },
+    { gold: 650, ore: 4, label: "Prata (Área de 7)" },
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];

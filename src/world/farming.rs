@@ -58,7 +58,7 @@ impl Game {
     /// Matemática: `(dx, dy)` é o vetor unitário da direção do olhar e `(-dy, dx)` é esse vetor
     /// girado 90°, a direção lateral. O passo `step` à frente fica em `alvo + step·(dx, dy)` e as
     /// laterais em `alvo + step·(dx, dy) ± (-dy, dx)`. O rótulo da loja para o nível 3 diz
-    /// "Área 3x2", mas a forma real é o bloco 3×2 mais a ponta central do passo 2.
+    /// "Área de 7": o bloco 3×2 mais a ponta central do passo 2.
     pub(super) fn compute_tool_area(
         &self,
         tx: i32,

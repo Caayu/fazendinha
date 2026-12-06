@@ -52,7 +52,7 @@ use bevy::{
     window::WindowCloseRequested,
 };
 use fazendinha_wasm::{
-    commands::{item_buy_price, tool_upgrade_cost},
+    commands::{item_buy_price, tool_tier_label, tool_upgrade_cost},
     cooking::COOKING_RECIPES,
     mine::mine_biome,
     npcs::{heart_color_name, RelationStatus, NPCS},
@@ -1602,17 +1602,16 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
                     let room = g.animals.len() < 14;
                     shop_card(grid, cx, icon, title, meta, None, vec![(format!("Adotar {} ({}g)", kind.name(), price), Action::BuyAnimal(kind_id), room && g.gold >= price)]);
                 }
-                // Preços escritos à mão nestes rótulos repetem `item_buy_price` (63 feno, 6
-                // ordenhadeira, 7 tosquiadeira).
-                shop_card(grid, cx, 63, "Feno / ração animal", "Abasteça o cocho do pasto para manter os animais felizes!", None, vec![("x1 (20g)".into(), Action::BuyItem(63, 1), g.gold >= 20), ("x5 (100g)".into(), Action::BuyItem(63, 5), g.gold >= 100)]);
-                shop_card(grid, cx, 6, "Ordenhadeira", "Ferramenta para ordenhar suas vacas.", None, vec![("Comprar (250g)".into(), Action::BuyItem(6, 1), g.gold >= 250)]);
-                shop_card(grid, cx, 7, "Tosquiadeira", "Ferramenta para tosquiar a lã das ovelhas.", None, vec![("Comprar (250g)".into(), Action::BuyItem(7, 1), g.gold >= 250)]);
+                // Preços lidos do núcleo (`item_buy_price`): 63 feno, 6 ordenhadeira, 7
+                // tosquiadeira. Antes eram escritos à mão nos rótulos (AUD-15).
+                let (fodder, milker, shears) = (item_buy_price(63), item_buy_price(6), item_buy_price(7));
+                shop_card(grid, cx, 63, "Feno / ração animal", "Abasteça o cocho do pasto para manter os animais felizes!", None, vec![(format!("x1 ({fodder}g)"), Action::BuyItem(63, 1), g.gold >= fodder), (format!("x5 ({}g)", fodder * 5), Action::BuyItem(63, 5), g.gold >= fodder * 5)]);
+                shop_card(grid, cx, 6, "Ordenhadeira", "Ferramenta para ordenhar suas vacas.", None, vec![(format!("Comprar ({milker}g)"), Action::BuyItem(6, 1), g.gold >= milker)]);
+                shop_card(grid, cx, 7, "Tosquiadeira", "Ferramenta para tosquiar a lã das ovelhas.", None, vec![(format!("Comprar ({shears}g)"), Action::BuyItem(7, 1), g.gold >= shears)]);
             }
             // 3: Ferraria (melhoria das ferramentas e minério).
             3 => {
                 let names = ["Enxada", "Regador", "Machado", "Picareta", "Foice"];
-                // Índice = nível atual em `tool_levels` (1 Normal ... 5 Mithril).
-                let labels = ["", "Normal", "Cobre (1x3)", "Prata (3x2)", "Ouro (3x3)", "Mithril (3x3)"];
                 for (idx, name) in names.iter().enumerate() {
                     let cur = g.tool_levels[idx];
                     // `(ouro, minérios, rótulo)` do próximo nível, lidos do núcleo.
@@ -1621,7 +1620,7 @@ fn shop_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx, shop: u8) {
                     let meta = if maxed { "Nível máximo (Mithril)!".to_string() } else { format!("Próximo: {next_label} ({gold}g + {ore} minérios)") };
                     // 62 = minério brilhante (`ITEM_ORE`), gasto junto com o ouro.
                     let buttons = if maxed { vec![] } else { vec![(format!("Aprimorar ({gold}g)"), Action::UpgradeTool(idx), g.gold >= gold && g.item_count(62) >= ore as u32)] };
-                    shop_card(grid, cx, idx as u16 + 1, &format!("{} ({})", name, labels[cur.min(5) as usize]), &meta, maxed.then_some(("Mestre", true)), buttons);
+                    shop_card(grid, cx, idx as u16 + 1, &format!("{} ({})", name, tool_tier_label(cur)), &meta, maxed.then_some(("Mestre", true)), buttons);
                 }
                 // Preço repetido de `item_buy_price(62)`.
                 shop_card(grid, cx, 62, "Minério brilhante", "Usado para forjar melhorias nas suas 5 ferramentas!", None, vec![("x1 (110g)".into(), Action::BuyItem(62, 1), g.gold >= 110), ("x2 (220g)".into(), Action::BuyItem(62, 2), g.gold >= 220)]);

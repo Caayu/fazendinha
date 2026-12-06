@@ -678,7 +678,9 @@ pub const FISHES: [FishDef; FISH_COUNT] = [
         sell_price: 185,
         energy: 55,
         difficulty: 0.56,
-        habitat: "Lago & Rio em dias Ensolarados",
+        // O sorteio não olha o clima (ver `try_cast_fishing_rod`): o texto antigo dizia "em
+        // dias Ensolarados" (AUD-14).
+        habitat: "Lago & Rio",
         body_col: 0xE6AE38,
         fin_col: 0x4E943B,
     },
@@ -705,7 +707,7 @@ pub const FISHES: [FishDef; FISH_COUNT] = [
         sell_price: 580,
         energy: 100,
         difficulty: 0.82,
-        habitat: "Raro • Águas profundas do Vale & Fonte",
+        habitat: "Raro • Qualquer água, qualquer clima",
         body_col: 0xFFD238,
         fin_col: 0xFF6B3B,
     },

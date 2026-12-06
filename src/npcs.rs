@@ -205,7 +205,7 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         id: NPC_JEFF,
         name: "Jeff",
         role: "Vendedor • Armazém de Sementes",
-        romanceable: true == false, // vale `false`: Jeff não é pretendente (escrita incomum)
+        romanceable: false, // Jeff não é pretendente (era escrito `true == false`; AUD-14)
         vendor_kind: 1,
         hair_color: 0xFF6B4C38,
         outfit_color: 0xFF2E7D5B,

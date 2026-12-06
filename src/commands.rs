@@ -101,10 +101,29 @@ pub fn item_buy_price(item: u16) -> u32 {
 pub fn tool_upgrade_cost(next_tier: u8) -> (u32, u16, &'static str) {
     match next_tier {
         2 => (300, 2, "Cobre (Área 1x3)"),
-        3 => (650, 4, "Prata (Área 3x2)"),
+        // 3 à frente + 2 de cada lado nos dois primeiros passos = 7 tiles (`compute_tool_area`);
+        // o rótulo antigo dizia "3x2" (AUD-14).
+        3 => (650, 4, "Prata (Área de 7)"),
         4 => (1200, 6, "Ouro (Área 3x3)"),
         5 => (2200, 8, "Mithril (Mestre 3x3)"),
         _ => (0, 0, "Máximo"),
+    }
+}
+
+/// Rótulo curto do nível `level` de uma ferramenta (1 Normal .. 5 Mithril), com a área afetada
+/// por golpe entre parênteses; `""` fora de 1..=5.
+///
+/// Fonte única para as telas dos dois frontends (o HD-2D lê daqui; o `web/app.js` ainda tem uma
+/// cópia em `TIER_LABELS`, que precisa acompanhar esta função — AUD-15). A área é a de
+/// `Game::compute_tool_area` para enxada, regador e foice.
+pub fn tool_tier_label(level: u8) -> &'static str {
+    match level {
+        1 => "Normal",
+        2 => "Cobre (1x3)",
+        3 => "Prata (área de 7)",
+        4 => "Ouro (3x3)",
+        5 => "Mithril (3x3)",
+        _ => "",
     }
 }
 
@@ -253,7 +272,7 @@ impl Game {
     ///    ferramenta dá presente; o resto conversa;
     /// 2. animal (`animal_at_click`): clique esquerdo com ordenhadeira, tosquiadeira ou ração
     ///    cuida *desse* animal se ele estiver a até `ANIMAL_CARE_REACH`; senão usa o item no tile;
-    ///    outros cliques chamam `interact`;
+    ///    outros cliques fazem carinho *nesse* animal ao alcance, ou pedem para chegar perto;
     /// 3. tile: o botão esquerdo usa o item na mão no tile clicado (`use_active_item`) e o direito
     ///    interage (`interact`, que age no tile à frente).
     pub fn click_world(&mut self, wx: f32, wy: f32, right_click: bool) {
@@ -287,8 +306,13 @@ impl Game {
                     return;
                 }
                 self.use_active_item(tx, ty);
+            } else if dist_player <= ANIMAL_CARE_REACH {
+                // Carinho no animal **clicado** (antes `interact()` escolhia o mais próximo do
+                // jogador, o mesmo erro do BUG-25; AUD-12).
+                self.pet_animal(i);
             } else {
-                self.interact();
+                let name = self.animals[i].name;
+                self.show_toast(&format!("Chegue mais perto de {name} para fazer carinho."));
             }
             return;
         }

@@ -81,6 +81,13 @@ mod warps;
 /// mudar o valor invalida saves antigos.
 pub const FARM_W: usize = 44;
 
+/// Alcance, em pixels da simulação (centro a centro), para conversar, abrir a loja ou presentear
+/// um aldeão. Uma só constante para a dica de contexto, `interact` (E) e `use_active_item`
+/// (Espaço/clique): antes eram 28, 30 e 28 px, e havia um anel em que E agia sem dica (AUD-11).
+/// O alcance dos animais é `commands::ANIMAL_CARE_REACH` (26 px), agora usado também pela dica
+/// (que usava 24 px).
+pub const NPC_REACH_PX: f32 = 30.0;
+
 /// Período das fases de caminhada (`Game::walk_anim`, `NpcState::walk_anim`): depois de 36
 /// unidades o ciclo visível se repete igual nos dois frontends.
 ///

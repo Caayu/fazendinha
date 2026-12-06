@@ -401,7 +401,7 @@ impl Game {
     /// Ignora índices inválidos, espaço vazio e ferramentas. Três casos:
     ///
     /// * **Buquê** (`ITEM_BOUQUET`): só pretendentes com 6+ corações; vira namoro
-    ///   (`RelationStatus::Dating`) e +100 pontos;
+    ///   (`RelationStatus::Dating`) e +100 pontos. O cônjuge recusa (sem gastar o buquê);
     /// * **Pena Azul** (`ITEM_BLUE_FEATHER`): pretendente com 8+ corações e jogador ainda não
     ///   casado; casamento (`Married`, 1000 pontos, `married_to`). Não exige namoro antes;
     /// * **presente comum**: um por aldeão por dia; `evaluate_gift` (`npcs.rs`) dá os pontos e
@@ -428,6 +428,13 @@ impl Game {
         if item == ITEM_BOUQUET {
             if !NPCS[nid].romanceable {
                 self.show_toast("Apenas pretendentes solteiros aceitam o Buquê!");
+                return;
+            }
+            // O cônjuge recusa o Buquê sem gastá-lo: aceitar rebaixava o casamento para namoro
+            // com `married_to` ainda apontando para ele (AUD-08). Se namoro com outra pessoa
+            // durante o casamento deve ser possível é uma decisão de regra, não tratada aqui.
+            if self.npcs[nid].status == RelationStatus::Married {
+                self.show_toast(&format!("Você e {} já são casados! 💍", name));
                 return;
             }
             if hearts < 6 {

@@ -86,8 +86,15 @@ pub struct SlotInfo {
     pub has_save: bool,
     /// Resumo do save, se ele existe e pôde ser lido.
     pub summary: Option<SaveSummary>,
-    /// O save existe mas não pode ser lido (mostrado para o jogador poder apagá-lo).
+    /// Nem o save nem a cópia anterior (`.bak`) podem ser lidos: "Jogar" fica desabilitado e o
+    /// jogador decide se apaga ou exporta o arquivo (o jogo nunca apaga sozinho).
     pub corrupt: bool,
+    /// O save atual está danificado, mas a cópia anterior é válida: o resumo e "Jogar" usam a
+    /// cópia anterior (é o que `load` abre).
+    pub from_backup: bool,
+    /// Por que o save atual não pôde ser lido (`SaveError::message`), para a tela de espaços
+    /// mostrar; `None` quando ele está bom.
+    pub problem: Option<String>,
 }
 
 /// O índice de perfis em memória (ver o formato no topo do módulo).
@@ -479,23 +486,28 @@ impl Backend {
         }
     }
 
-    /// Apaga `key` e a sua cópia `.bak` (erros são ignorados: apagar o que não existe é ok).
+    /// Apaga `key`, a sua cópia `.bak` e a cópia danificada `.corrupt` guardada por
+    /// `SaveStore::load` (erros são ignorados: apagar o que não existe é ok). Só é chamada quando
+    /// o jogador pede para apagar o espaço.
     fn remove(&mut self, key: &str) {
         match self {
             Backend::Memory(m) => {
                 m.remove(key);
                 m.remove(&format!("{key}.bak"));
+                m.remove(&format!("{key}.corrupt"));
             }
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Files(dir) => {
                 let _ = std::fs::remove_file(dir.join(format!("{key}.txt")));
                 let _ = std::fs::remove_file(dir.join(format!("{key}.bak")));
+                let _ = std::fs::remove_file(dir.join(format!("{key}.corrupt.txt")));
             }
             #[cfg(target_arch = "wasm32")]
             Backend::Browser => {
                 if let Some(s) = local_storage() {
                     let _ = s.remove_item(&format!("{WEB_PREFIX}{key}"));
                     let _ = s.remove_item(&format!("{WEB_PREFIX}{key}.bak"));
+                    let _ = s.remove_item(&format!("{WEB_PREFIX}{key}.corrupt"));
                 }
             }
         }
@@ -628,19 +640,40 @@ impl SaveStore {
     /// Os espaços 0..3 em ordem; `None` para um espaço vazio.
     ///
     /// Para cada perfil, lê o save e faz o parse completo com `Game::from_save` (para o resumo
-    /// e para detectar saves corrompidos). É trabalho de leitura e parse por chamada; as telas
-    /// só chamam ao se redesenhar. `std::array::from_fn` monta o array chamando a closure com
-    /// cada índice.
+    /// e para detectar saves corrompidos). Se o save atual não abre, tenta a cópia anterior
+    /// (`.bak`) do mesmo jeito que `load`, para a tela prometer exatamente o que "Jogar" fará.
+    ///
+    /// Um espaço corrompido nunca impede os outros de aparecer: cada um é lido sozinho e
+    /// `Game::from_save` não entra em pânico (AUD-01). É trabalho de leitura e parse por
+    /// chamada; as telas só chamam ao se redesenhar. `std::array::from_fn` monta o array
+    /// chamando a closure com cada índice.
     pub fn slots(&self) -> [Option<SlotInfo>; SLOT_LIMIT] {
         std::array::from_fn(|slot| {
             let p = self.index.profiles.iter().find(|p| p.slot == slot)?;
-            let text = self.backend.get(&Self::save_key(&p.id)).ok().flatten();
-            let parsed = text.as_deref().map(Game::from_save);
+            let key = Self::save_key(&p.id);
+            let text = self.backend.get(&key);
+            let has_save = matches!(text, Ok(Some(_)));
+            let (game, problem, from_backup) = match text {
+                Ok(None) => (None, None, false),
+                Ok(Some(text)) => match Game::from_save(&text) {
+                    Ok(game) => (Some(game), None, false),
+                    Err(err) => {
+                        let backup = self.backend.get_backup(&key).map(|b| Game::from_save(&b));
+                        match backup {
+                            Some(Ok(game)) => (Some(game), Some(err.message()), true),
+                            _ => (None, Some(err.message()), false),
+                        }
+                    }
+                },
+                Err(read_error) => (None, Some(read_error), false),
+            };
             Some(SlotInfo {
                 profile: p.clone(),
-                has_save: text.is_some(),
-                summary: parsed.as_ref().and_then(|r| r.as_ref().ok()).map(summarize),
-                corrupt: matches!(parsed, Some(Err(_))),
+                has_save,
+                summary: game.as_ref().map(summarize),
+                corrupt: problem.is_some() && game.is_none(),
+                from_backup,
+                problem,
             })
         })
     }
@@ -728,7 +761,7 @@ impl SaveStore {
             return Err("Fazenda não encontrada.".into());
         }
         let text = game.export_save();
-        validate_save(&text).map_err(|e| e.message().to_string())?;
+        validate_save(&text).map_err(|e| e.message())?;
         self.backend.set(&Self::save_key(id), &text, true)?;
         if let Some(p) = self.index.profiles.iter_mut().find(|p| p.id == id) {
             p.updated_at = now_ms().max(1);
@@ -771,8 +804,14 @@ impl SaveStore {
     ///
     /// `Ok(None)` significa que o perfil existe mas nunca foi salvo (começa um jogo novo nele).
     /// `Err` traz uma mensagem para o jogador quando nem a cópia atual nem o `.bak` podem ser
-    /// lidos.
-    pub fn load(&self, id: &str) -> Result<Option<Game>, String> {
+    /// lidos; nada é gravado nem apagado nesse caso.
+    ///
+    /// Ao abrir pelo `.bak`, a cópia danificada é guardada em `<chave>.corrupt` (se ainda não
+    /// houver uma) **antes** de o jogo continuar: o próximo salvamento rebaixaria o arquivo
+    /// danificado para `.bak` e o seguinte o sobrescreveria. Assim um save inválido nunca é
+    /// destruído automaticamente — só "Apagar save", pedido pelo jogador, remove essa cópia.
+    /// Por isso `&mut self`.
+    pub fn load(&mut self, id: &str) -> Result<Option<Game>, String> {
         if self.profile(id).is_none() {
             return Err("Fazenda não encontrada.".into());
         }
@@ -783,7 +822,13 @@ impl SaveStore {
         match Game::from_save(&text) {
             Ok(game) => Ok(Some(game)),
             Err(err) => match self.backend.get_backup(&key).map(|b| Game::from_save(&b)) {
-                Some(Ok(game)) => Ok(Some(game)),
+                Some(Ok(game)) => {
+                    let quarantine = format!("{key}.corrupt");
+                    if matches!(self.backend.get(&quarantine), Ok(None)) {
+                        self.backend.set(&quarantine, &text, false)?;
+                    }
+                    Ok(Some(game))
+                }
                 _ => Err(format!(
                     "{} O espaço pode ser apagado para recomeçar.",
                     err.message()
@@ -816,7 +861,7 @@ impl SaveStore {
     /// `create` + `save` e depois devolve o perfil ativo ao que era antes: importar não troca a
     /// fazenda em jogo. Se o save falhar, apaga o perfil recém-criado.
     pub fn import_text(&mut self, name: &str, text: &str) -> Result<Profile, String> {
-        let game = Game::from_save(text).map_err(|e| e.message().to_string())?;
+        let game = Game::from_save(text).map_err(|e| e.message())?;
         let slot = self
             .free_slot()
             .ok_or("Os três espaços de save estão ocupados. Apague um antes de importar.")?;
@@ -1307,14 +1352,61 @@ mod tests {
             .backend
             .set(&SaveStore::save_key(&p.id), "lixo", false)
             .unwrap();
+        let slot = store.slots()[0].clone().unwrap();
+        assert!(slot.from_backup && !slot.corrupt && slot.problem.is_some());
+        assert_eq!(slot.summary.unwrap().gold, 777);
         assert_eq!(store.load(&p.id).unwrap().unwrap().gold, 777);
+        // A cópia danificada foi guardada e sobrevive a dois salvamentos seguidos.
+        let quarantine = format!("{}.corrupt", SaveStore::save_key(&p.id));
+        store.save(&p.id, &g).unwrap();
+        store.save(&p.id, &g).unwrap();
+        assert_eq!(
+            store.backend.get(&quarantine).unwrap().as_deref(),
+            Some("lixo")
+        );
         // Estraga as duas: erro legível, e o espaço continua listado como corrompido.
+        store
+            .backend
+            .set(&SaveStore::save_key(&p.id), "lixo", false)
+            .unwrap();
         store
             .backend
             .set(&format!("save_{}.bak", p.id), "lixo", false)
             .unwrap();
         assert!(store.load(&p.id).is_err());
         assert!(store.slots()[0].as_ref().unwrap().corrupt);
+    }
+
+    /// AUD-01: o save que derrubava a tela de título (um caractere multibyte na grade da mina)
+    /// agora aparece como danificado, com o motivo, e não impede os outros espaços de abrir.
+    /// Nada é apagado: o texto continua no armazenamento.
+    #[test]
+    fn a_save_that_used_to_panic_is_listed_as_damaged_beside_healthy_slots() {
+        let mut store = SaveStore::memory();
+        let bad = store.create("Quebrada", 0).unwrap();
+        let good = store.create("Inteira", 1).unwrap();
+        let mut g = Game::new();
+        g.gold = 1234;
+        store.save(&good.id, &g).unwrap();
+        let text = g.export_save();
+        let grid = text.lines().find(|l| l.starts_with("MINE|")).unwrap();
+        let grid = grid.rsplit('|').next().unwrap();
+        let broken = text.replace(grid, &format!("aé{}", &grid[3..]));
+        let key = SaveStore::save_key(&bad.id);
+        store.backend.set(&key, &broken, false).unwrap();
+        let slots = store.slots();
+        let damaged = slots[0].as_ref().unwrap();
+        assert!(damaged.corrupt);
+        assert!(damaged.problem.as_deref().unwrap().contains("MINE"));
+        assert_eq!(
+            slots[1].as_ref().unwrap().summary.as_ref().unwrap().gold,
+            1234
+        );
+        assert!(store.load(&bad.id).is_err());
+        assert_eq!(
+            store.backend.get(&key).unwrap().as_deref(),
+            Some(broken.as_str())
+        );
     }
 
     /// Fixa que o índice sobrevive a serializar e ler de volta, que lixo vira índice vazio e
@@ -1450,7 +1542,7 @@ mod tests {
         store.save(&p.id, &g).unwrap();
         g.gold = 22;
         store.save(&p.id, &g).unwrap();
-        let reopened = SaveStore::open(Some(dir.clone()));
+        let mut reopened = SaveStore::open(Some(dir.clone()));
         assert_eq!(reopened.load(&p.id).unwrap().unwrap().gold, 22);
         assert!(dir.join(format!("save_{}.bak", p.id)).exists());
         assert!(!dir.join(format!("save_{}.tmp", p.id)).exists());
@@ -1461,7 +1553,7 @@ mod tests {
         // ressuscitá-la).
         let mut store = SaveStore::open(Some(dir.clone()));
         store.remove(&p.id).unwrap();
-        let reopened = SaveStore::open(Some(dir.clone()));
+        let mut reopened = SaveStore::open(Some(dir.clone()));
         assert!(
             reopened.slots().iter().all(|s| s.is_none()),
             "deleted farm came back after reopening"

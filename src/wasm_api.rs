@@ -759,9 +759,15 @@ pub extern "C" fn alloc_import_buf(len: usize) -> *mut u8 {
 
 /// Aplica o save escrito no buffer de importação; devolve 1 se aplicou, 0 se não.
 ///
-/// `len`: quantos bytes do buffer usar. Devolve 0 se `len` passa do tamanho reservado ou se os
-/// bytes não são UTF-8 válido. Não confere o cabeçalho (o JS só chama com textos que começam com
-/// `FAZ1|`) e usa a leitura permissiva `Game::import_save_unchecked` sobre o jogo global.
+/// `len`: quantos bytes do buffer usar. Devolve 0 se `len` passa do tamanho reservado, se os
+/// bytes não são UTF-8 válido ou se `Game::from_save` recusar o texto (cabeçalho, versão,
+/// arquivo cortado, campo corrompido; ver `src/save.rs`).
+///
+/// Transação simples: o save é lido num `Game` novo e só **depois** de validado inteiro ele
+/// substitui o jogo global. Um save corrompido deixa a partida atual intacta, e o JS mostra o
+/// mensagem de erro no menu (`loadFromBrowser` devolve `false`). O motivo detalhado
+/// (`SaveError::message`) não atravessa a fronteira C — ela só passa números —; quem quer vê-lo
+/// é o HD-2D, que chama `Game::from_save` direto.
 #[no_mangle]
 pub extern "C" fn import_save_buf(len: usize) -> u8 {
     // `data` empresta direto do buffer global, sem copiar.
@@ -776,6 +782,11 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
             Err(_) => return 0,
         }
     };
-    game().import_save_unchecked(data);
-    1
+    match Game::from_save(data) {
+        Ok(loaded) => {
+            *game() = loaded;
+            1
+        }
+        Err(_) => 0,
+    }
 }

@@ -2862,7 +2862,7 @@ fn steps() -> Vec<JStep> {
             c.tap(Action::ConfirmYes);
         }
         if c.after(1, 1.0) {
-            let reopened = c.reopened();
+            let mut reopened = c.reopened();
             let gone = c.store.slots()[0].is_none() && reopened.slots()[0].is_none() && !matches!(reopened.load(&c.mem.profile_id), Ok(Some(_)));
             let other_kept = reopened.load(&c.mem.imported_id).ok().flatten().is_some();
             return if gone && other_kept { ok("“Sim, apagar” removeu a fazenda do índice e do disco (confirmado reabrindo a pasta); a fazenda importada continuou intacta") } else { fail(format!("apagada {gone}, importada intacta {other_kept}")) };

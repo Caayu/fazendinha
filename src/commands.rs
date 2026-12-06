@@ -111,7 +111,7 @@ pub fn tool_upgrade_cost(next_tier: u8) -> (u32, u16, &'static str) {
 /// Nome do animal de espécie `kind` que é o `index_of_kind`-ésimo (a partir de 0) dessa espécie.
 ///
 /// Os nomes não são gravados no save: compra (`shop_buy_animal`) e carregamento
-/// (`import_save_unchecked`, em `src/save.rs`) usam o mesmo rodízio, por isso o nome sobrevive
+/// (`Game::read_animals`, em `src/save.rs`) usam o mesmo rodízio, por isso o nome sobrevive
 /// a salvar e carregar. Depois de 6 animais da mesma espécie os nomes se repetem.
 pub fn animal_name(kind: AnimalKind, index_of_kind: usize) -> &'static str {
     match kind {

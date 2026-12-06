@@ -439,8 +439,10 @@ impl Game {
     /// * **escada lacrada**: só informa quantos blocos faltam (`faltam/necessários`);
     /// * qualquer outro tile: `false`.
     ///
-    /// Pré-condição implícita: um `CHEST` só existe em andares múltiplos de 10, como a geração
-    /// garante. Num andar abaixo de 10, `mine_floor / 10 - 1` estouraria (pânico em debug).
+    /// Um `CHEST` só existe em andares múltiplos de 10: a geração garante e a leitura do save
+    /// recusa outros (AUD-02). Mesmo assim o bit é calculado com `checked_sub`, porque num andar
+    /// abaixo de 10 `mine_floor / 10 - 1` estouraria (pânico em debug, deslocamento inválido em
+    /// release): um baú fora de lugar vira chão e não dá recompensa.
     pub fn mine_interact_tile(&mut self, tx: i32, ty: i32) -> bool {
         if self.map != MapId::Mine || tx < 0 || ty < 0 || tx >= MINE_W as i32 || ty >= MINE_H as i32
         {
@@ -450,7 +452,13 @@ impl Game {
         match self.mine_tiles[idx] {
             tiles::CHEST => {
                 // O mesmo bit de `generate_mine_floor`: aceso, o baú não volta a aparecer.
-                let bit = 1 << (self.mine_floor / 10 - 1);
+                let milestone = self.mine_floor.is_multiple_of(10);
+                let Some(shift) = (self.mine_floor / 10).checked_sub(1).filter(|_| milestone)
+                else {
+                    self.mine_tiles[idx] = tiles::CAVE_FLOOR;
+                    return false;
+                };
+                let bit = 1 << shift;
                 let item = if self.mine_floor >= 50 {
                     ITEM_CRYSTAL
                 } else {

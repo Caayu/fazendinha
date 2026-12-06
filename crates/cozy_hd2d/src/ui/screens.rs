@@ -951,8 +951,19 @@ fn slots_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                                 badge(r, cx, "em jogo", Color::srgb(0.84, 0.94, 0.80), GOOD);
                             }
                         });
+                        // Danificado sem cópia boa: o motivo e o que o jogador pode fazer
+                        // (o jogo nunca apaga sozinho). Danificado com cópia boa: o resumo da
+                        // cópia, que é o que "Jogar" abre, com o aviso.
                         let detail = if info.corrupt {
-                            "Save danificado — apague para liberar o espaço.".to_string()
+                            format!(
+                                "Save danificado: {} Exporte para guardar ou apague para liberar o espaço.",
+                                info.problem.as_deref().unwrap_or("")
+                            )
+                        } else if let (true, Some(s)) = (info.from_backup, &info.summary) {
+                            format!(
+                                "Save atual danificado; abrirá a cópia anterior (Dia {} · {} · Ano {} · {}g).",
+                                s.day, s.season, s.year, s.gold
+                            )
                         } else if let Some(s) = &info.summary {
                             format!(
                                 "Dia {} · {} · Ano {} · {}g · {}",
@@ -966,7 +977,11 @@ fn slots_screen(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                             cx,
                             &detail,
                             14.0,
-                            if info.corrupt { BAD } else { INK_SOFT },
+                            if info.corrupt || info.from_backup {
+                                BAD
+                            } else {
+                                INK_SOFT
+                            },
                             false,
                         );
                         t(
@@ -3614,7 +3629,7 @@ mod tests {
             farm.export_save(),
         )));
         app.update();
-        let store = app.world().resource::<SaveStore>();
+        let mut store = app.world_mut().resource_mut::<SaveStore>();
         let slot = store
             .slots()
             .into_iter()

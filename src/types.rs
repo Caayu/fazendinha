@@ -836,6 +836,16 @@ pub fn item_desc(id: u16) -> &'static str {
     }
 }
 
+/// Se `id` é um item que existe no jogo (qualquer id com nome; `ITEM_NONE` não conta).
+///
+/// Usa `item_name` como fonte única: todo item tem um nome, e ids desconhecidos caem no
+/// `"Vazio"` do braço `_`. Assim, acrescentar um item novo (um braço em `item_name`, ou uma
+/// cultura/peixe nas tabelas) já o torna válido aqui, sem uma segunda lista para manter em
+/// sincronia. Usada pela leitura do save para recusar mochilas com ids inventados. O(1).
+pub fn item_exists(id: u16) -> bool {
+    id != ITEM_NONE && item_name(id) != "Vazio"
+}
+
 /// Se o id é uma ferramenta (1..=8, da enxada à vara de pesca).
 ///
 /// Ferramentas não empilham (`Game::add_item` sempre ocupa um espaço novo), não podem ser

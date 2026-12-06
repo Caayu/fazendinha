@@ -993,6 +993,77 @@ pub(crate) mod testing {
                 })
                 .sum()
         }
+
+        /// Impressão digital (hash) de tudo o que uma cena construída produz: nome, vértices
+        /// (posição, normal, UV, cor), índices, grupo e sombra de cada malha; luzes, oclusores,
+        /// respiros de fumaça, partículas, fonte; e os bytes das texturas criadas (o splat do
+        /// terreno). Os materiais compartilhados não entram: são os mesmos em toda cena.
+        ///
+        /// Serve aos testes dourados: o hash capturado antes de reorganizar um construtor tem de
+        /// sair igual depois. Usa os bits exatos dos `f32` (`to_bits`), então qualquer diferença,
+        /// por menor que seja, muda o resultado. Variante do FNV-1a por palavra de 32 bits.
+        pub fn digest(&self, out: &SceneBuild) -> u64 {
+            let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+            let mut mix = |w: u32| {
+                h ^= w as u64;
+                h = h.wrapping_mul(0x0000_0100_0000_01B3);
+            };
+            let floats =
+                |mix: &mut dyn FnMut(u32), v: &[f32]| v.iter().for_each(|f| mix(f.to_bits()));
+            for m in &out.meshes {
+                m.name.bytes().for_each(|b| mix(b as u32));
+                mix(m.group.map_or(u32::MAX, u32::from));
+                mix(m.cast_shadows as u32);
+                let mesh = self.meshes.get(&m.mesh).expect("malha da cena");
+                for attr in [
+                    Mesh::ATTRIBUTE_POSITION,
+                    Mesh::ATTRIBUTE_NORMAL,
+                    Mesh::ATTRIBUTE_UV_0,
+                    Mesh::ATTRIBUTE_COLOR,
+                ] {
+                    match mesh.attribute(attr) {
+                        Some(VertexAttributeValues::Float32x3(v)) => {
+                            floats(&mut mix, v.as_flattened())
+                        }
+                        Some(VertexAttributeValues::Float32x2(v)) => {
+                            floats(&mut mix, v.as_flattened())
+                        }
+                        Some(VertexAttributeValues::Float32x4(v)) => {
+                            floats(&mut mix, v.as_flattened())
+                        }
+                        Some(_) => mix(0xBAD),
+                        None => mix(0),
+                    }
+                }
+                if let Some(indices) = mesh.indices() {
+                    indices.iter().for_each(|i| mix(i as u32));
+                }
+            }
+            for l in &out.lights {
+                floats(&mut mix, &l.pos.to_array());
+                floats(&mut mix, &l.color.to_linear().to_f32_array());
+                floats(&mut mix, &[l.intensity, l.range]);
+            }
+            for o in &out.occluders {
+                floats(&mut mix, &o.min.to_array());
+                floats(&mut mix, &o.max.to_array());
+                mix(o.group.map_or(u32::MAX, u32::from));
+            }
+            for p in out
+                .smoke_vents
+                .iter()
+                .chain(&out.drifters)
+                .chain(&out.fountain)
+            {
+                floats(&mut mix, &p.to_array());
+            }
+            for (_, image) in self.images.iter() {
+                if let Some(data) = &image.data {
+                    data.iter().for_each(|&b| mix(b as u32));
+                }
+            }
+            h
+        }
     }
 }
 
@@ -1002,6 +1073,47 @@ mod tests {
     use fazendinha_wasm::types::{MapId, Season};
 
     use super::{testing::Rig, *};
+
+    /// Teste dourado do construtor da fazenda (`farm::build`): o hash de `Rig::digest` nas 4
+    /// estações e em 3 combinações de reforma/telhado da casa foi capturado antes de dividir a
+    /// função; continuar igual prova que a divisão não mudou nenhum vértice nem textura. Se
+    /// uma mudança de arte for intencional, confira no jogo e troque `FARM_SCENE_HASH` pelo
+    /// valor que a falha mostra.
+    #[test]
+    fn farm_scene_output_is_unchanged() {
+        let mut game = Game::new();
+        game.map = MapId::Farm;
+        let mut hash = 0u64;
+        let mut seen = std::collections::HashSet::new();
+        let cases = [
+            (Season::Primavera, 0, 0),
+            (Season::Verao, 0, 0),
+            (Season::Outono, 0, 0),
+            (Season::Inverno, 0, 0),
+            (Season::Primavera, 1, 2),
+            (Season::Inverno, 2, 1),
+        ];
+        for (season, level, style) in cases {
+            // Uma bancada nova por caso: as texturas de um caso não entram no hash do outro.
+            let mut rig = Rig::new();
+            game.season = season;
+            game.house_level = level;
+            game.house_style = style;
+            let scene = rig.scene(&game);
+            let digest = rig.digest(&scene);
+            // Sanidade do próprio teste: cada caso muda a cena, então um hash repetido diria que
+            // o `digest` não está enxergando a geometria.
+            assert!(
+                seen.insert(digest),
+                "{season:?} {level} {style}: hash repetido"
+            );
+            hash = hash.rotate_left(7) ^ digest;
+        }
+        assert_eq!(hash, FARM_SCENE_HASH, "farm::build mudou: {hash:#018X}");
+    }
+
+    /// Hash de `farm_scene_output_is_unchanged` capturado antes da divisão de `farm::build`.
+    const FARM_SCENE_HASH: u64 = 0xE74E_CE86_9B8F_CA2D;
 
     /// Todo mapa (menos a mina) é construído nas quatro estações com a chave pedida, o tamanho
     /// jogável do núcleo, mais de 2.000 vértices finitos e luzes válidas; e os interiores

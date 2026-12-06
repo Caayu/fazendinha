@@ -536,7 +536,7 @@ pub extern "C" fn build_ui_json() -> *const u8 {
     // Habilidades: nível atual, XP acumulada e a XP total exigida para o próximo nível (no
     // nível 10, o máximo, repete a do próprio nível 10).
     let _ = write!(s, "\"skillPoints\":{},\"skills\":[", g.skill_points);
-    for i in 0..SKILL_COUNT {
+    for (i, name) in SKILL_NAMES.iter().enumerate() {
         if i > 0 {
             s.push(',');
         }
@@ -549,7 +549,7 @@ pub extern "C" fn build_ui_json() -> *const u8 {
         let _ = write!(
             s,
             "{{\"name\":\"{}\",\"level\":{},\"xp\":{},\"nextXp\":{}}}",
-            SKILL_NAMES[i], level, g.skill_xp[i], next
+            name, level, g.skill_xp[i], next
         );
     }
     // Árvore de habilidades: `prerequisite` -1 = sem pré-requisito.
@@ -683,12 +683,10 @@ pub extern "C" fn build_ui_json() -> *const u8 {
 
     // Aldeões e romance: `hearts` = pontos / 100 (0 a 10); a biografia é escapada.
     s.push_str("\"npcs\":[");
-    for i in 0..NPC_COUNT {
+    for (i, (n, def)) in g.npcs.iter().zip(NPCS.iter()).enumerate() {
         if i > 0 {
             s.push(',');
         }
-        let n = &g.npcs[i];
-        let def = &NPCS[i];
         let hearts = n.points / 100;
         let st = match n.status {
             RelationStatus::Single => "Solteiro(a)",

@@ -1221,7 +1221,7 @@ pub fn sync_npcs(
 ) {
     let game = &sim.game;
     if npc_q.is_empty() {
-        for id in 0..NPC_COUNT {
+        for (id, def) in NPCS.iter().enumerate() {
             let mat = npc_material(
                 &mut sprites,
                 &mut images,
@@ -1233,7 +1233,7 @@ pub fn sync_npcs(
             );
             commands
                 .spawn((
-                    Name::new(format!("Npc_{}", NPCS[id].name)),
+                    Name::new(format!("Npc_{}", def.name)),
                     NpcSprite { id },
                     Mesh3d(sprites.npc_mesh.clone()),
                     MeshMaterial3d(mat),

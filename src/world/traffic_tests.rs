@@ -139,9 +139,8 @@ fn step(game: &mut Game, mask: u32) {
             );
         }
     }
-    for i in 0..ROMANCE_COUNT {
-        let n = &game.npcs[i];
-        let (m, x, y) = npcs_before[i];
+    let romance = game.npcs.iter().zip(&npcs_before).take(ROMANCE_COUNT);
+    for (i, (n, &(m, x, y))) in romance.enumerate() {
         if m == n.map && n.map == MapId::Town {
             let d = ((n.x - x).powi(2) + (n.y - y).powi(2)).sqrt();
             assert!(

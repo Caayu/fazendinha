@@ -56,9 +56,7 @@ use fazendinha_wasm::{
     cooking::COOKING_RECIPES,
     mine::mine_biome,
     npcs::{heart_color_name, RelationStatus, NPCS},
-    progression::{
-        decor_offer, xp_for_level, NODES, NODE_MASTER_SEASONING, RECIPES, SKILL_COUNT, SKILL_NAMES,
-    },
+    progression::{decor_offer, xp_for_level, NODES, NODE_MASTER_SEASONING, RECIPES, SKILL_NAMES},
     types::{
         item_edible_energy, item_name, item_sell_price, AnimalKind, MapId, CROPS, FISHES,
         FISH_COUNT, HOTBAR_SIZE, INV_SIZE, ITEM_CROP_BASE, ITEM_FISH_BASE,
@@ -2194,7 +2192,7 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
             });
             b.spawn((wrap_row(8.0), Pickable::IGNORE))
                 .with_children(|r| {
-                    for i in 0..SKILL_COUNT {
+                    for (i, name) in SKILL_NAMES.iter().enumerate() {
                         let level = g.skill_level(i);
                         // XP acumulado para chegar ao nível atual e ao próximo (`25 · (n − 1) · n`, até o
                         // nível 10).
@@ -2244,7 +2242,7 @@ fn skills_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                         };
                         r.commands().entity(e).with_children(|c| {
                             c.spawn((
-                                Text::new(format!("{} · Nv. {}", SKILL_NAMES[i], level)),
+                                Text::new(format!("{} · Nv. {}", name, level)),
                                 fonts.font(14.0, true),
                                 TextColor(INK),
                                 Pickable::IGNORE,

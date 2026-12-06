@@ -327,6 +327,10 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
 /// só recebe grama) são pintados por `Game::render` em passes posteriores, e a mina tem sua
 /// própria função, `draw_mine_tile`. Custo O(1) por tile; `Game::render` a chama uma vez por
 /// tile visível a cada quadro.
+// Muitos parâmetros de propósito: são coordenadas e estados independentes que o chamador já
+// tem soltos (`Game::render` e os sprites de `hd2d_sprites`); agrupá-los num struct só para o
+// lint obrigaria cada chamada a montar um valor a mais, sem ganho de leitura.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_tile(
     cv: &mut Canvas,
     sx: i32,
@@ -1301,6 +1305,10 @@ pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
 ///   detalhes no chão;
 /// * primeiro pinta o chão (sempre), depois o objeto do tile (parede, rocha, elevador, escada,
 ///   baú, cogumelo).
+// Muitos parâmetros de propósito: são coordenadas e estados independentes que o chamador já
+// tem soltos (`Game::render` e os sprites de `hd2d_sprites`); agrupá-los num struct só para o
+// lint obrigaria cada chamada a montar um valor a mais, sem ganho de leitura.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_mine_tile(
     cv: &mut Canvas,
     sx: i32,
@@ -1845,6 +1853,10 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
 ///
 /// `Game::render` a chama no passe de prédios, depois de todo o chão. As posições dos prédios
 /// estão repetidas à mão em `render` e em `world/maps.rs`: mover um prédio exige mudar os dois.
+// Muitos parâmetros de propósito: são coordenadas e estados independentes que o chamador já
+// tem soltos (`Game::render` e os sprites de `hd2d_sprites`); agrupá-los num struct só para o
+// lint obrigaria cada chamada a montar um valor a mais, sem ganho de leitura.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_building(
     cv: &mut Canvas,
     sx: i32,
@@ -2184,6 +2196,10 @@ pub fn draw_mini_heart(cv: &mut Canvas, x: i32, y: i32, col: u32) {
 ///
 /// Ordem de pintura: sombra, pés, tronco, cabeça, cabelo e rosto e, por último, o chapéu, cada
 /// parte com contorno escuro de 1 px. Também usada por `hd2d_sprites` (fazendeiro e moradores).
+// Muitos parâmetros de propósito: são coordenadas e estados independentes que o chamador já
+// tem soltos (`Game::render` e os sprites de `hd2d_sprites`); agrupá-los num struct só para o
+// lint obrigaria cada chamada a montar um valor a mais, sem ganho de leitura.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_humanoid(
     cv: &mut Canvas,
     sx: i32,
@@ -2486,6 +2502,10 @@ pub fn draw_tool_swing(
 ///
 /// A boia balança 1 px a cada 16 quadros; na mordida (`BiteAlert`) treme 2 px a cada 2 quadros
 /// e um "!" amarelo aparece sobre a boia e sobre o jogador.
+// Muitos parâmetros de propósito: são coordenadas e estados independentes que o chamador já
+// tem soltos (`Game::render` e os sprites de `hd2d_sprites`); agrupá-los num struct só para o
+// lint obrigaria cada chamada a montar um valor a mais, sem ganho de leitura.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_fishing_world(
     cv: &mut Canvas,
     psx: i32,

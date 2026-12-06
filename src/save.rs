@@ -257,6 +257,11 @@ pub fn validate_save(data: &str) -> Result<(), SaveError> {
 // contexto da seção. Concentrar aqui o "o que é um campo válido" deixa as funções de cada seção
 // curtas e iguais entre si: lê, confere a regra do jogo, aplica.
 
+/// Função que lê uma seção do save: recebe o `Game` em construção e os campos da linha depois
+/// da etiqueta (`INV|...` → os campos de `...`). Um alias só para a tabela de `apply_save`
+/// caber numa linha legível.
+type SectionReader = fn(&mut Game, &[&str]) -> Result<(), SaveError>;
+
 /// Atalho para montar o erro `Corrupt` de uma seção.
 fn corrupt(section: &'static str, detail: &'static str) -> SaveError {
     SaveError::Corrupt { section, detail }
@@ -518,7 +523,7 @@ impl Game {
             }
         }
         // Passo 2: na ordem fixa. Cada função recebe os campos depois da etiqueta.
-        let readers: [fn(&mut Game, &[&str]) -> Result<(), SaveError>; SECTIONS.len()] = [
+        let readers: [SectionReader; SECTIONS.len()] = [
             Game::read_header,
             Game::read_tools,
             Game::read_fish,
@@ -801,8 +806,9 @@ impl Game {
         const S: &str = "SKILLS";
         ensure(f.len() >= 5, S, "faltam campos de habilidade")?;
         let cap = xp_for_level(10);
-        for i in 0..3 {
-            self.skill_xp[i] = num::<u32>(f[i], S, "XP ilegível")?.min(cap);
+        // As 3 primeiras XPs (Cultivo, Pesca, Culinária) vêm nos 3 primeiros campos.
+        for (xp, raw) in self.skill_xp.iter_mut().zip(f).take(3) {
+            *xp = num::<u32>(raw, S, "XP ilegível")?.min(cap);
         }
         self.skill_xp[3] = match f.get(5) {
             Some(v) => num::<u32>(v, S, "XP de Mineração ilegível")?.min(cap),
@@ -864,7 +870,10 @@ impl Game {
         let hex = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;
         let milestone_open =
             floor.is_multiple_of(10) && self.mine_chests & (1 << (floor / 10 - 1)) == 0;
-        for (idx, chunk) in raw.chunks_exact(3).enumerate() {
+        // `as_chunks::<3>` corta a grade em blocos `[u8; 3]` (o tamanho exato já foi conferido,
+        // então não sobra resto); o tamanho fixo dispensa a checagem de limites de `chunk[i]`.
+        let (cells, _) = raw.as_chunks::<3>();
+        for (idx, chunk) in cells.iter().enumerate() {
             let tile = hex(chunk[0]) * 16 + hex(chunk[1]);
             let damage = hex(chunk[2]);
             // Só ids de tile da mina e dano até 3, a maior resistência de uma rocha.

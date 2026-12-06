@@ -109,6 +109,44 @@ impl Game {
         let tx1 = (((cam_x + SCREEN_W as i32) >> 4) + 2).min(mw as i32);
         let ty1 = (((cam_y + SCREEN_H as i32) >> 4) + 2).min(mh as i32);
 
+        let view = FrameView {
+            cam_x,
+            cam_y,
+            map,
+            season,
+            tick,
+            is_night,
+            tx0,
+            ty0,
+            tx1,
+            ty1,
+        };
+        self.render_ground(&view);
+        self.render_buildings(&view);
+        self.render_entities(&view);
+        self.render_particles(&view);
+        self.render_lighting(&view);
+    }
+
+    /// Etapa 1 de `render`: o chão tile a tile (`draw_tile`, `draw_farm_plot`, `draw_mine_tile`),
+    /// a fachada da caverna na montanha e as miras de tile da fazenda e da mina.
+    ///
+    /// Corpo movido sem alteração de `render` (o teste dourado `full_frames_are_unchanged` prova
+    /// que nenhum pixel mudou).
+    fn render_ground(&mut self, view: &FrameView) {
+        let FrameView {
+            cam_x,
+            cam_y,
+            map,
+            season,
+            tick,
+            tx0,
+            ty0,
+            tx1,
+            ty1,
+            ..
+        } = *view;
+
         // 1. Chão, linha por linha de cima para baixo (arte que sobe para o tile de cima, como
         // juncos e culturas altas, cobre o que já foi pintado), com auto-tiling de 4 vizinhos.
         for ty in ty0..ty1 {
@@ -219,6 +257,22 @@ impl Game {
                 cv.rect_outline(hsx + 1, hsy + 1, 14, 14, rgba(255, 240, 140, 175));
             }
         }
+    }
+
+    /// Etapa 2 de `render`: prédios externos e fonte, peças de vários tiles pintadas inteiras
+    /// por cima de todo o chão.
+    ///
+    /// Corpo movido sem alteração de `render` (o teste dourado `full_frames_are_unchanged` prova
+    /// que nenhum pixel mudou).
+    fn render_buildings(&mut self, view: &FrameView) {
+        let FrameView {
+            cam_x,
+            cam_y,
+            map,
+            tick,
+            is_night,
+            ..
+        } = *view;
 
         // 2. Prédios externos e fonte: peças de vários tiles pintadas inteiras, depois de todo o
         // chão. As posições (em tiles) repetem as pegadas de `WALL` de `world/maps.rs`.
@@ -366,6 +420,28 @@ impl Game {
                 draw_fountain(&mut cv, 24 * 16 - cam_x, 16 * 16 - cam_y, tick);
             }
         }
+    }
+
+    /// Etapa 3 de `render`: animais, moradores, jogador (com pesca ou golpe), árvores e
+    /// bichinhos, nesta ordem fixa por categoria (sem y-sort; ver o comentário de `render`).
+    /// É a etapa que uma futura ordenação por profundidade (AUD-17) substituiria.
+    ///
+    /// Corpo movido sem alteração de `render` (o teste dourado `full_frames_are_unchanged` prova
+    /// que nenhum pixel mudou).
+    fn render_entities(&mut self, view: &FrameView) {
+        let FrameView {
+            cam_x,
+            cam_y,
+            map,
+            season,
+            tick,
+            is_night,
+            tx0,
+            ty0,
+            tx1,
+            ty1,
+            ..
+        } = *view;
 
         // 3. Entidades, em ordem fixa por categoria (não há y-sort): animais, moradores, jogador e,
         // por último, as árvores e os bichinhos.
@@ -503,6 +579,14 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Etapa 4 de `render`: partículas (corações, gotas de chuva, poeira), em pixels do mundo.
+    ///
+    /// Corpo movido sem alteração de `render` (o teste dourado `full_frames_are_unchanged` prova
+    /// que nenhum pixel mudou).
+    fn render_particles(&mut self, view: &FrameView) {
+        let FrameView { cam_x, cam_y, .. } = *view;
 
         // 4. Partículas (posições em pixels do mundo): 1 = coração; 2 com chuva = gota em diagonal;
         // as demais (inclusive gotas sem chuva) = quadrado de `size` px.
@@ -527,6 +611,24 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Etapa 5 de `render`: tinta de hora e clima sobre a tela toda e brilhos aditivos à noite,
+    /// só ao ar livre.
+    ///
+    /// Corpo movido sem alteração de `render` (o teste dourado `full_frames_are_unchanged` prova
+    /// que nenhum pixel mudou).
+    fn render_lighting(&mut self, view: &FrameView) {
+        let FrameView {
+            cam_x,
+            cam_y,
+            map,
+            tx0,
+            ty0,
+            tx1,
+            ty1,
+            ..
+        } = *view;
 
         // 5. Iluminação ao ar livre (não nos interiores nem na mina): uma "tinta" (cor + alfa)
         // misturada na tela toda conforme a hora e o clima e, a partir das 18:00, brilhos aditivos.
@@ -591,4 +693,31 @@ impl Game {
             }
         }
     }
+}
+
+/// Valores de um quadro calculados uma vez no começo de `Game::render` e repassados às etapas
+/// (`render_ground`, `render_buildings`...). `Copy` e pequeno (10 valores): passar `&FrameView`
+/// custa o mesmo que as variáveis locais de antes, quando tudo era uma função só.
+#[derive(Clone, Copy)]
+struct FrameView {
+    /// Canto superior esquerdo da câmera, em pixels do mundo (`Game::camera_pos`).
+    cam_x: i32,
+    /// Ver `cam_x`.
+    cam_y: i32,
+    /// Mapa sendo desenhado.
+    map: MapId,
+    /// Estação (paletas de grama, árvores e culturas).
+    season: Season,
+    /// Relógio das animações (`Game::tick_count`, +1 por quadro).
+    tick: u32,
+    /// A partir de 18:30: janelas acesas, sem bichinhos.
+    is_night: bool,
+    /// Primeira coluna de tiles visível (inclusive).
+    tx0: i32,
+    /// Primeira linha de tiles visível (inclusive).
+    ty0: i32,
+    /// Última coluna visível + 1, já com a margem e limitada ao mapa.
+    tx1: i32,
+    /// Última linha visível + 1, já com a margem e limitada ao mapa.
+    ty1: i32,
 }

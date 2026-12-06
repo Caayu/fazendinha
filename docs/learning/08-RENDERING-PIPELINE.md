@@ -83,7 +83,9 @@ pub extern "C" fn render_frame() -> *const u32 {
 ## 3. Ordem de pintura, mistura e "culling" no 2D
 
 `Game::render` é o **algoritmo do pintor**: pinta de trás para a frente e o que vem depois cobre o
-que veio antes. As etapas, numeradas nos comentários de `frame.rs`:
+que veio antes. `render` calcula a câmera e a faixa visível uma vez (`FrameView`) e chama uma
+função por etapa — `render_ground`, `render_buildings`, `render_entities`, `render_particles`,
+`render_lighting` —, na ordem abaixo:
 
 ```text
 0  fill com 0x181C28 (fundo em volta de mapas menores que a tela)
@@ -371,6 +373,7 @@ shaders":
 1. **Margem do 2D.** Em `src/render/frame.rs:Game::render`, troque os dois `+ 2` da faixa visível
    por `+ 0`. Com a câmera fora do alinhamento de 16 px, a coluna e a linha parciais da
    direita e de baixo ficam com a cor de fundo, e arte alta que sobe de um tile de baixo some.
+   Rode `cargo test --lib golden`: `full_frames_are_unchanged` falha, porque os pixels mudaram.
    Desfaça.
 2. **Sem MSAA.** Em `actors.rs:setup_actors`, troque `Msaa::Sample4` por `Msaa::Off`. As bordas dos
    telhados e das copas ficam serrilhadas; os sprites mudam pouco, porque já são recortados por

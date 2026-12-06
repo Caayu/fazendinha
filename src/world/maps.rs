@@ -191,7 +191,7 @@ impl Game {
                 if (6..=15).contains(&x) && (7..=11).contains(&y) {
                     continue;
                 }
-                if (26..=40).contains(&x) && (3..=13).contains(&y) {
+                if in_pasture(x as i32, y as i32) {
                     // `y >= 8` é sempre verdade aqui (o laço começa em 8); como o sorteio
                     // vem antes do `&&`, ele consome um número do gerador em todo tile de
                     // grama do pasto.

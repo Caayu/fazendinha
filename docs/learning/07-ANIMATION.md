@@ -33,6 +33,8 @@ que o 2D já usava e que o HD-2D reaproveita:
 * **`swing_timer`** (s reais): `0.32` ao usar ferramenta, `0.22` na ordenha e tosquia; `tick` o
   desconta até zero. O 2D desenha o golpe com `progress = 1 - swing_timer / 0.32`.
 * **`walk_anim`**: cresce 9/s com tecla de movimento e volta a 0 parado ou pescando (aldeões: 6,5/s).
+  Avança por `advance_phase`, que dá a volta ao passar de `WALK_ANIM_PERIOD` (36), múltiplo dos
+  ciclos de 4 quadros do 2D e de 8 do HD-2D, então nenhum quadro visível muda na volta.
 * **`fishing.mode`**: `Idle → WaitingBite → BiteAlert → Reeling → Idle`.
 * **`sfx_queue`**: fila circular onde cada ação deixa um `SFX_*`.
 
@@ -361,10 +363,14 @@ GPU calcula uma onda contínua em segundos, com fase diferente por planta.
   o jogador parado contra uma parede ou acelerado pelo bônus de velocidade (`tick.rs`). O
   comentário de `frame_at_phase` promete pés que "não patinam", e isso só vale na velocidade
   normal e sem obstáculo.
-* **Conversão saturante no 2D (deduzido do código, não observado).** O 2D usa
-  `(self.walk_anim as u8) & 3`, e em Rust `f32 as u8` satura em 255. Depois de ~28 s andando sem
-  soltar a tecla (255 / 9), o quadro do 2D ficaria preso em `255 & 3 = 3`. O HD-2D usa `rem_euclid`
-  e não tem esse problema.
+* **Conversão saturante (AUD-16, corrigido).** O 2D usa `(self.walk_anim as u8) & 3`, e em Rust
+  `f32 as u8` **satura** em 255 em vez de dar a volta. Com o contador crescendo sem limite, depois
+  de ~28 s andando sem soltar a tecla (255 / 9) o quadro ficava preso em `255 & 3 = 3` (aldeões em
+  ~39 s; a fase dos animais também crescia sem limite). A correção foi na origem, não no
+  desenho: `advance_phase(fase, delta, período)` mantém a fase em (0, período], com o período
+  múltiplo dos ciclos de quadros. O teste `a_long_walk_keeps_cycling_the_walk_frames` simula 60 s
+  de caminhada a 60 Hz sem janela nem GPU. Regra geral: contador de animação que cresce para
+  sempre precisa de volta (`rem_euclid`, `wrapping_add`) antes de qualquer `as` inteiro.
 * **Derivar eventos de diferenças é frágil.** Um som novo que reutilize `SFX_HOE`, ou uma ação que
   gaste energia sem mexer em `swing_timer`, muda o que o animador entende. O D-22 aceita essa
   fragilidade em troca de não tocar no `Game` nem no save

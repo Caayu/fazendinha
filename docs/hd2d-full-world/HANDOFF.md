@@ -104,7 +104,22 @@ portas com animais e as 4 estações; cada pasta tem `events.csv` e a gravação
   animação, renderização, matemática, shaders, geração procedural, memória, saves, WebAssembly,
   sistemas de jogo e padrões).
 * Decisões estruturais, com alternativas e quando reconsiderar: [`docs/adr/`](../adr/README.md).
-* Achados da auditoria que esperam decisão (nenhum foi corrigido): BUG_REGISTRY.md, AUD-01 a AUD-25.
+* Achados da auditoria: BUG_REGISTRY.md, AUD-01 a AUD-25, com o estado de cada um e as decisões
+  de regra pendentes (D-1 a D-9).
+* Verificação rápida antes de cada commit (na raiz; o CI `quality.yml` roda o mesmo, sem publicar):
+
+```powershell
+npm run check:docs
+```
+
+```powershell
+npm run check:rust
+```
+
+* Testes dourados: dividir ou reorganizar `draw_tile`, `Game::render`, `build_maps` ou
+  `scene::farm::build` não pode mudar o hash em `src/render/golden_tests.rs` nem em
+  `farm_scene_output_is_unchanged`. Se a arte mudar de propósito, confira jogando e atualize a
+  constante com o valor que a falha mostra.
 * Prova de que uma mudança só mexeu em comentários (ou trocou números por constantes novas), na raiz:
 
 ```powershell

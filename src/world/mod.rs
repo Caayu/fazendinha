@@ -54,6 +54,15 @@ use crate::progression::{PlacedDecoration, PlacedStructure, SKILL_COUNT};
 use crate::render::*;
 use crate::types::*;
 
+/// Se o tile `(tx, ty)` da fazenda fica no pasto cercado dos animais (colunas 26..=40, linhas
+/// 3..=13; a cerca é traçada em `build_farm_map`). Fonte única para as regras que dependem do
+/// pasto: não arar (`apply_tool_on_tile`), não instalar estruturas (`place_structure`), não
+/// aceitar estrutura no pasto ao ler o save e não sortear mato lá dentro na criação do mapa.
+/// Antes o retângulo estava escrito à mão em quatro lugares.
+pub(crate) fn in_pasture(tx: i32, ty: i32) -> bool {
+    (26..=40).contains(&tx) && (3..=13).contains(&ty)
+}
+
 // Submódulos: cada um acrescenta um bloco `impl Game` de um domínio (ver a lista no topo). São
 // privados, mas os métodos `pub` que declaram continuam visíveis onde `Game` for visível — a
 // visibilidade de um método vem do seu próprio `pub`, não do módulo em que ele está.

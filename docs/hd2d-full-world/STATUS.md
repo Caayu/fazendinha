@@ -4,7 +4,44 @@ Branch `feat/cozy-hd2d-full-world` (base `experiment/cozy-hd2d` @ `619b008`). Na
 mesclado ou publicado; a `main` não foi tocada. **A aprovação final é a validação do usuário
 jogando** — este documento resume só o que foi verificado automaticamente e com evidência.
 
-## Reorganização educacional (rodada mais recente)
+## Rodada de correções e arquitetura (mais recente)
+
+Base: `1022ca8` (os 35 commits sobre `e83961f` preservados); commits locais a partir de
+`bcc8773`, todos sem push. Nada novo do roteiro foi implementado (a Living Agriculture não começou).
+
+* **Bugs (BUG_REGISTRY, tabela "Classificação e estado"):** os 25 achados AUD foram classificados
+  por severidade, impacto, causa raiz, risco de dados, risco de roteiro, complexidade e
+  dependências. **Corrigidos:** AUD-01, 02, 03, 05, 06, 07, 08, 10, 11, 12, 14, 16 e 24.
+  **Parciais:** AUD-04, 15 e 23. **Dependem de regra (D-1 a D-9, com alternativas):** AUD-09, 13,
+  20 e partes de 04/07/24. **Pendentes de validação visual:** AUD-17, 18, 19, 21, 22 e 25.
+* **Saves:** leitura `FAZ1` estrita, por seção, que nunca entra em pânico (400 mutações
+  aleatórias + cortes em todas as posições no teste); o jogo atual só é trocado se o save inteiro
+  for válido; save danificado aparece no menu com o motivo, a cópia `.bak` é usada e o texto
+  danificado fica guardado em `.corrupt` — nada é apagado ou sobrescrito automaticamente.
+* **Inventário:** `add_items` tudo-ou-nada; nenhuma ação consome recurso, energia ou ouro sem
+  espaço para o resultado (colheita, mineração, pesca, baús, ordenha, tosquia, machado, foice).
+* **Arquitetura:** `draw_tile` (camadas piso/objeto), `Game::render` (5 etapas), `build_maps` (um
+  mapa por função) e `scene::farm::build` (seções da cena) divididos sem mudar um pixel, um tile
+  ou um vértice — provado por testes dourados de hash capturados antes. Regras repetidas
+  centralizadas no núcleo (rótulos de nível, preços, capacidade, reforma, bônus da refeição,
+  pasto).
+* **Qualidade:** `cargo fmt` num commit só, provado por `verify-comment-only --fmt`; Clippy com
+  **zero avisos** nos dois crates (corrigidos na origem; 5 `allow` justificados nas primitivas de
+  desenho); `tools/check-docs.mjs` (links + cobertura) no `npm run check:docs` e no novo
+  `.github/workflows/quality.yml`, que só verifica (sem publicação).
+* **Verificado nesta rodada (todos com limite de tempo, ~4 min no total):** `cargo fmt --check`
+  (2 crates), `cargo check` nativo e `wasm32-unknown-unknown` (2 crates), `cargo clippy
+  --all-targets -D warnings` (2 crates), testes do núcleo 57/57, testes do HD-2D 51/51, testes JS
+  do 2D 7/7 (com o `.wasm` recompilado do código atual e também com o `.wasm` versionado),
+  `check-docs` OK.
+* **Não executado (fora do orçamento ou proibido nesta rodada):** jornadas completas, séries de
+  10 execuções, benchmarks, medições longas no Chrome, vídeos e capturas de todos os mapas.
+  Nenhuma correção visual foi feita sem poder ver o resultado.
+* **Pendência de entrega:** `web/fazendinha.wasm` é versionado e publicado como está; as
+  correções do núcleo só chegam ao 2D depois de `npm run build` e de versionar o binário
+  (NEXT_TASKS #21).
+
+## Reorganização educacional
 
 Base: `e83961f`. Objetivo: transformar o código numa referência de estudo sem mudar o jogo.
 Nenhuma regra de jogo, arte ou animação mudou; nada novo foi implementado (a Living Agriculture
@@ -28,8 +65,8 @@ não começou). As decisões estruturais estão em `docs/adr/`; o curso de leitu
   testes 13,3 % → 100 %; funções JS 2,9 % → 100 %; shaders 0 % → 100 %; arquivos com
   documentação de módulo 46/69 → 86/86. Algoritmos com passos, complexidade e alternativas;
   matemática e gráficos explicados; shaders com estágio, bindings e equivalentes HLSL/Unreal.
-* **Achados da auditoria:** 25 grupos registrados em BUG_REGISTRY (AUD-01 a AUD-25), **nenhum
-  corrigido** (são mudanças de regra). Os mais sérios: pânico ao listar um save corrompido
+* **Achados da auditoria:** 25 grupos registrados em BUG_REGISTRY (AUD-01 a AUD-25), nenhum
+  corrigido naquela rodada (são mudanças de regra; a rodada seguinte corrigiu os objetivos). Os mais sérios: pânico ao listar um save corrompido
   (AUD-01) e itens perdidos com a mochila cheia (AUD-03).
 * **Testes:** núcleo 40/40; jogo 2D 7/7 (com o `.wasm` recompilado do código atual, sem
   commitar o binário); HD-2D 48/48; `cargo check --target wasm32-unknown-unknown` nos dois
@@ -146,7 +183,7 @@ Evidência de cada portão em TEST_REPORT.md §3. Nenhum BLOCKED.
 | HANDOFF.md | Como rodar (desktop, navegador, testes, jornada, benchmark) e roteiro de validação manual |
 | TEST_REPORT.md | Suítes, jornada passo a passo, portões com evidência, navegador |
 | PERFORMANCE.md | FPS, P50/P95/P99/máx, travadas, memória, carregamento, soak, navegador |
-| BUG_REGISTRY.md | BUG-01..31 com causa raiz, correção e evidência; abertos; achados da auditoria AUD-01..25 (não corrigidos) |
+| BUG_REGISTRY.md | BUG-01..31 com causa raiz, correção e evidência; abertos; achados da auditoria AUD-01..25 com classificação, estado e decisões pendentes |
 | PARITY_MATRIX.md | Cada recurso do 2D e como foi verificado no HD-2D |
 | MAP_COVERAGE.md | Os 11 mapas, biomas, estações e transições |
 | ARCHITECTURE.md · DECISIONS.md · ART_DIRECTION.md | Desenho técnico e decisões |

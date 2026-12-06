@@ -307,7 +307,7 @@ Dentro de `Game::tick`, sem janela modal e sem pesca em andamento
                     let speed = if self.buff_active(BUFF_SPEED) { 110.4 } else { 96.0 };
                     let vx = (dx / len) * speed * dt;
                     let vy = (dy / len) * speed * dt;
-                    self.walk_anim += dt * 9.0;
+                    self.walk_anim = advance_phase(self.walk_anim, dt * 9.0, WALK_ANIM_PERIOD);
 
                     self.try_move_player(vx, 0.0);
                     self.try_move_player(0.0, vy);

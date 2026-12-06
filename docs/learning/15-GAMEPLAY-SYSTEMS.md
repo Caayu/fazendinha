@@ -145,23 +145,41 @@ de energia (1 com o bônus de vigor ou com a foice), e `compute_tool_area` dá a
 **Regra diurna** (`livestock.rs`): carinho +35 uma vez por dia (`pet_animal`), ração na mão +25
 (`hand_feed_animal`), ordenhar +15 (leite dourado com afeição ≥ 350), tosquiar +20 (lã de novo em
 3 noites); abastecer
-o cocho dá +3 porções e marca todos como alimentados; com chuva ou depois de 1110 min os animais
-ficam dentro (`sync_animal_locations`). **Regra noturna**, em `advance_day`:
+o cocho dá +3 porções e, na hora, cada animal com fome come uma delas; com chuva ou depois de
+1110 min os animais ficam dentro (`sync_animal_locations`).
+
+**Regra do cocho: uma porção alimenta um animal por um dia** (AUD-07). Em `advance_day`:
 
 ```rust
         for i in 0..self.animals.len() {
-            let fed = self.animals[i].fed_today || self.trough_feed > 0;
-            if !self.animals[i].fed_today && self.trough_feed > 0 {
+            let mut fed = self.animals[i].fed_today;
+            if !fed && self.trough_feed > 0 {
+                self.trough_feed -= 1;
+                fed = true;
+            }
+            // ... se `fed`: afeição e produto ...
+        }
+        // Manhã: o cocho serve o dia novo, uma porção por animal, na ordem da lista.
+        for a in self.animals.iter_mut() {
+            a.fed_today = self.trough_feed > 0;
+            if a.fed_today {
                 self.trough_feed -= 1;
             }
-            self.animals[i].fed_today = self.trough_feed > 0;
-            self.animals[i].petted_today = false;
+        }
 ```
 
 Se `fed`, a afeição sobe 10 (teto 500) e o animal produz: galinha põe ovo num ninho livre da
-linha y = 3 (ou direto na mochila), vaca fica com leite pronto, ovelha desconta `wool_days`. Leitura
-atenta: o cocho só perde porção quando o animal começa a noite **não** alimentado, e a última linha
-remarca `fed_today` como verdadeiro enquanto houver ração; com o cocho não vazio, ele não esvazia.
+linha y = 3 (ou na mochila; se nada couber, o resumo da manhã avisa quantos se perderam), vaca
+fica com leite pronto, ovelha desconta `wool_days`. Invariante: **toda vez que `fed_today` vira
+verdadeiro pelo cocho, `trough_feed` desce 1**. Com 3 animais e as 6 porções do começo, o cocho
+esvazia em duas manhãs.
+
+Por que mudou: o código herdado do primeiro commit do 2D fazia só
+`self.animals[i].fed_today = self.trough_feed > 0;` na manhã, sem descontar. Como o animal
+amanhecia "alimentado", a noite nunca descontava porção: com qualquer ração no cocho, ele não
+esvaziava nunca. O ritmo exato (servir de manhã ou só à noite, se abastecer alimenta todos) é uma
+decisão de equilíbrio em aberto (BUG_REGISTRY, D-1); o teste
+`the_trough_spends_one_portion_per_animal_per_day` fixa a regra atual.
 
 **2D lê:** `animals` e `trough` no JSON. **HD-2D lê:** `sync_animals`, `sync_coop_eggs`. O
 movimento compartilhado com aldeões (desvio, zonas livres) mora em
@@ -331,11 +349,11 @@ implementação.
 | Item | Onde se encaixa | O que teria de mudar ou respeitar |
 |---|---|---|
 | Game Feel & Interaction | HD-2D: `sim.rs`, `ImpactGate`, animação; núcleo: fila de SFX, `swing_timer` | D-22 (animação lê eventos que a simulação já produz) e D-28 (um comando, um impacto); campos novos no `Game` só se a regra mudar |
-| Living Agriculture | `CropDef`/`CROPS`, laço de crescimento em `advance_day`, `FarmPlot` | crescimento hoje ignora a estação (NEXT_TASKS #17); campos novos de canteiro entram no fim de cada entrada de `PLOTS` (o import aceita `vals.len() >= 7`); tiles novos no catálogo ([ADR 0004](../adr/0004-tiles-u8-em-grids-planos.md)) |
-| Production Chains | `RECIPES`/`craft_recipe`, `PlacedStructure`, `COOKING_RECIPES` | `STRUCTS` exige exatamente 3 valores por entrada: estado de máquina pede seção nova ou `FAZ2` ([ADR 0006](../adr/0006-formato-de-save-faz1.md)); eventos tipados no `Game` ([ADR 0001](../adr/0001-simulacao-unica-compartilhada.md)) |
-| Farm Builder | `place_structure`, `PlacedDecoration`, `tiles.rs` | limites 64/160, pasto fixo em x 26..=40 / y 3..=13 (repetido em `farming.rs`); plataformas de altura quebram o picking em y = 0 ([ADR 0005](../adr/0005-picking-raio-plano-y0.md)) |
-| Animal Life | `livestock.rs`, `Animal`, `traffic.rs` | `ANIMAL_CAPACITY`, a regra do cocho (seção 3), `petted_today` não salvo; `ANIMALS` aceita campos no fim de cada entrada |
-| Living Economy | `item_sell_price`, `item_buy_price`, `ship_selected_item` | preços são funções puras sem estado; `total_earned` não é salvo; catálogos de loja vivem nos frontends (`app.js`, `ui/screens.rs`) |
+| Living Agriculture | `CropDef`/`CROPS`, laço de crescimento em `advance_day`, `FarmPlot` | crescimento hoje ignora a estação (NEXT_TASKS #17); a leitura de `PLOTS` exige **exatamente** 7 valores por entrada (`subfields`), então um campo novo de canteiro pede que a versão nova aceite 7 ou 8, ou uma seção nova; tiles novos no catálogo ([ADR 0004](../adr/0004-tiles-u8-em-grids-planos.md)) |
+| Production Chains | `RECIPES`/`craft_recipe`, `PlacedStructure`, `COOKING_RECIPES` | `STRUCTS` exige exatamente 3 valores por entrada: estado de máquina pede seção nova ou `FAZ2` ([ADR 0006](../adr/0006-formato-de-save-faz1.md)); entradas e saídas de máquina devem passar por `add_items`/`can_add_all` (tudo ou nada, AUD-03) para nunca consumir sem ter onde pôr o resultado; eventos tipados no `Game` ([ADR 0001](../adr/0001-simulacao-unica-compartilhada.md)) |
+| Farm Builder | `place_structure`, `PlacedDecoration`, `tiles.rs` | limites 64/160; o pasto é uma regra só (`world::in_pasture`), mas a cerca é traçada em `build_farm_map` com as mesmas medidas: mover o pasto pede mudar os dois; objetos altos esbarram na falta de ordenação por profundidade do 2D (AUD-17, etapa `render_entities`); plataformas de altura quebram o picking em y = 0 ([ADR 0005](../adr/0005-picking-raio-plano-y0.md)) |
+| Animal Life | `livestock.rs`, `Animal`, `traffic.rs` | `ANIMAL_CAPACITY`, a regra do cocho (seção 3, decisão D-1 em aberto), ração na mão sem limite (D-2), `petted_today` não salvo; a leitura de `ANIMALS` confere a quantidade de valores por entrada, então campos novos pedem a mesma regra "aceitar os dois tamanhos" |
+| Living Economy | `item_sell_price`, `item_buy_price`, `ship_selected_item`, `house_upgrade_price`, `tool_tier_label` | preços são funções puras sem estado; `total_earned` não é salvo (D-4); o HD-2D já lê preços e limites do núcleo, mas `web/app.js` copia tabelas (`CROP_CATALOG`, custos de ferramenta, `TIER_LABELS`) porque a ponte WASM não exporta tabelas: preço dinâmico exige essa ponte antes |
 | Living Ecosystem | forrageio em `advance_day`, `obstacle::*`, `sync_critters` | eventos de domínio pedem a fila tipada do ADR 0001 |
 | Discovery & Exploration | `MapId` (11 mapas), `warps.rs`, `mine.rs` | `MapId::from_u8` transforma valor desconhecido em `Coop`: mapa novo exige versão nova dos dois lados; terreno elevado, ADR 0005 |
 | Mastery & Automation | `NODES`, `skill_unlocks: u16`, `water_with_sprinklers` | `u16` comporta 16 nós (11 usados); o import corta pontos em `.min(36)` e mascara bits |
@@ -345,11 +363,13 @@ implementação.
 
 ## Armadilhas e decisões
 
-* **Duplicação nos frontends.** `CROP_CATALOG` em `web/app.js` repete preços e dias de `CROPS`;
-  `syncFishingWidget` repete a folga de 0,03; as lojas do HD-2D escrevem `"x1 (20g)"` e
-  `g.animals.len() < 14` à mão. Mudar a regra no Rust não muda esses textos.
-* **O pasto está escrito duas vezes** (x 26..=40, y 3..=13): em `place_structure` e na enxada de
-  `farming.rs`.
+* **Duplicação no frontend 2D.** `CROP_CATALOG` em `web/app.js` repete preços e dias de `CROPS`,
+  `TIER_LABELS` repete `tool_tier_label` e `syncFishingWidget` repete a folga de 0,03. Mudar a
+  regra no Rust não muda esses textos. O HD-2D, que chama o núcleo direto, já lê do núcleo
+  (AUD-15).
+* **Mochila cheia é recusa, não perda.** Toda ação que rende item valida antes (`can_add`,
+  `add_items` tudo-ou-nada) e não acontece sem espaço; um sistema novo que rende item deve seguir
+  o mesmo padrão "valida, depois efetiva".
 * **Relógio para em modal.** Com uma loja aberta, `tick` não avança `minutes`: um teste que abre a
   loja e espera o tempo passar não vê nada mudar.
 * **Ordem da virada do dia importa:** o clima é sorteado antes da rega para amanhã; os animais

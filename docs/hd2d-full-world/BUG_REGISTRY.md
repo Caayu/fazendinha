@@ -49,12 +49,74 @@ Estados: **Corrigido** (com evidência), **Aberto**, **Mitigado**.
 | OPEN-05 | ~~Navegador: primeiro quadro do jogo leva até 2,1 s compilando pipelines~~ | — | Resolvido como BUG-31. Custo registrado: o painel de carregamento fica 7,8 s no navegador (5,0 s com cache) e 1,2–2,0 s no desktop |
 | OBS-02 | Navegador (Chrome 158): quadros isolados de ~1 s (1001–1008 ms) em cenas diferentes a cada execução, com e sem pré-aquecimento | Se forem do jogo, seriam travadas visíveis; o valor quase constante sugere a aba limitada a 1 quadro/s pelo navegador (janela sem foco/coberta durante a automação) | Medir com a janela em primeiro plano e sem automação (o usuário, no roteiro de validação); não descontado das contagens |
 
-## Achados da auditoria educacional (abertos, não corrigidos)
+## Achados da auditoria educacional (AUD-01 a AUD-25)
 
-Encontrados ao documentar o código inteiro (dezembro de 2026). A tarefa proibia mudar regras de
-jogo, então **nada aqui foi corrigido**: cada item espera uma decisão. Linhas aproximadas, na
-versão documentada. "Confirmado" = conferido lendo o código; os demais vêm da leitura de quem
-documentou o arquivo e pedem confirmação (os visuais, jogando).
+Encontrados ao documentar o código inteiro (dezembro de 2026). A rodada de correções seguinte
+(commits `b223e4d` a `4d18b26`) classificou todos e corrigiu os que tinham correção objetiva; os
+que dependem de uma regra de jogo estão em "Decisões pendentes", com alternativas.
+
+### Classificação e estado
+
+Severidade: **Crítica** (trava ou perde progresso), **Alta** (perde itens ou quebra uma regra
+central), **Média** (comportamento errado visível), **Baixa** (texto, visual menor, ferramenta).
+"Risco de dados" = chance de o jogador perder progresso ou itens. "Risco de roteiro" = quanto o
+problema atrapalharia os próximos sistemas (Living Agriculture, Production Chains, Animal Life...).
+
+| ID | Sev. | Impacto no jogador | Causa raiz confirmada | Risco de dados | Risco de roteiro | Complexidade | Depende de | Estado |
+|---|---|---|---|---|---|---|---|---|
+| AUD-01 | Crítica | HD-2D fecha ao **listar** os saves; 2D carrega estado impossível | Leitura permissiva (`unwrap_or`) e fatia `&piece[..2]` de um texto UTF-8 por bytes | Alta (o jogador pode apagar o espaço achando-o perdido) | Alta: todo sistema novo persiste estado | Média | — | **Corrigido** `b223e4d`: leitores estritos por seção, `SaveError::Corrupt`, `.corrupt` preservado, espaço danificado visível |
+| AUD-02 | Alta | Pânico ao abrir um baú num andar < 10 (save editado) | `CHEST` aceito em qualquer andar na importação; `floor / 10 - 1` estoura | Média | Baixa | Baixa | AUD-01 | **Corrigido** `b223e4d` (leitura recusa; `mine_interact_tile` com `checked_sub`) |
+| AUD-03 | Alta | Itens somem com a mochila cheia (obstáculos, peixe, ovos, colheita, baús) | Retorno `false` de `add_item` ignorado; operações não atômicas (tira antes de dar) | Alta | Alta: Production Chains e Mastery movem itens o tempo todo | Média | — | **Corrigido** `3744b93`: `add_items` tudo-ou-nada, `can_add`, aviso único; ações não acontecem sem espaço |
+| AUD-04 | Média | Ovos nos ninhos somem ao recarregar; nível de ferramenta 0; estrutura no pasto | Formato sem seção para os ninhos; leitura sem domínio | Média | Média: Living Economy precisará de `total_earned` | Baixa | ADR 0006 | **Parcial** `3744b93`/`b223e4d`: seção `EGGS`, `TOOLS` 1..=5, estrutura no pasto volta à mochila. `rng`, `total_earned` e `last_shipped_gold` esperam decisão (D-4) |
+| AUD-05 | Média | Importação falha deixa índice divergente; download pode falhar; `<input>` sobrando | Rollback só em memória; revogação imediata do Blob; leitor JSON sem strings | Baixa | Baixa | Baixa | — | **Corrigido** `9a30712` |
+| AUD-06 | Baixa | Servidor local cai com URL malformada; build "passa" com cargo falhando | `URIError` sem `try`; prefixo de texto; `$LASTEXITCODE` ignorado | — | — | Baixa | — | **Corrigido** `9a30712` |
+| AUD-07 | Alta | Cocho com ração nunca esvazia: alimentar é de graça | Desde o primeiro commit 2D (`c53ea26`): a manhã faz `fed_today = trough > 0` sem descontar | — | Alta: Animal Life parte da alimentação | Baixa | — | **Corrigido** `3744b93` com a regra do texto do jogo (uma porção por animal por dia). Ritmo e generosidade: decisão D-1 |
+| AUD-08 | Média | Buquê ao cônjuge rebaixa o casamento para namoro | Buquê não olhava `Married` | Média (estado inconsistente salvo) | Média: Living Village | Baixa | — | **Corrigido** `4259e93`; o save repara cônjuges já gravados como namoro |
+| AUD-09 | Baixa | Ração na mão dá +25 de afeição sem limite diário | Sem contador diário | — | Média: Animal Life | Baixa | Regra | **Decisão D-2** |
+| AUD-10 | Baixa | Regar o regado gasta água | Carga descontada antes de conferir o canteiro | — | Baixa | Baixa | — | **Corrigido** `3744b93` |
+| AUD-11 | Baixa | `E` age num anel sem dica de contexto | Raios diferentes em dica e ação | — | Baixa | Baixa | — | **Corrigido** `4259e93` (`NPC_REACH_PX`, `ANIMAL_CARE_REACH`) |
+| AUD-12 | Média | Clicar num animal faz carinho no mais próximo | Clique chamava `interact()` | — | Média: Animal Life | Baixa | — | **Corrigido** `4259e93` (carinho no clicado, ou aviso de distância) |
+| AUD-13 | Baixa | Animais recolhem às 19:00, o texto diz 18:30 | `sync_animal_locations` só na virada de hora | — | Baixa | Baixa | Regra | **Decisão D-3** |
+| AUD-14 | Baixa | Textos errados (habitats, "3x2", rochas, toast repetido, Jeff romanceável) | Textos desatualizados | — | — | Baixa | — | **Corrigido** `4259e93` |
+| AUD-15 | Média | Telas mostram preços/limites que podem divergir da regra | Tabelas copiadas nos frontends | — | Alta: Living Economy muda preços | Média | API WASM | **Parcial** `4259e93`/`4d18b26`: o HD-2D lê do núcleo (rótulos de nível, preços do rancho, capacidade, reforma, bônus da refeição). `web/app.js` mantém cópias comentadas (sem ponte WASM para tabelas) |
+| AUD-16 | Alta | No 2D, a caminhada congela após ~28 s andando (aldeões ~39 s) | `walk_anim as u8` satura em 255 (255/9 ≈ 28,3 s); fases dos animais e aldeões também sem limite | — | Baixa | Baixa | — | **Corrigido** `486adb8` (`advance_phase` dá a volta; teste de 60 s sem gráficos) |
+| AUD-17 | Média | Copas cobrem a cabeça de quem está ao sul; saltos de luz | Sem ordenação por profundidade | — | Média: Farm Builder põe objetos altos | Alta | Validação visual | **Pendente**; `render_entities` agora isola a etapa a trocar |
+| AUD-18 | Baixa | Vigas mostram faces internas | Ordem de cantos de `push_beam` | — | Baixa | Baixa | Validação visual | **Pendente** |
+| AUD-19 | Baixa | Sombra das copas parada | `prepass_vertex_shader` não trocado | — | Baixa | Baixa | Validação visual | **Pendente** |
+| AUD-20 | Baixa | Vento/água saltam a cada hora | `globals.time` dá a volta em 3600 s | — | Baixa | Média | Regra de shader | **Decisão D-6** |
+| AUD-21 | Baixa | Ovelha/galinha virada à direita com corpo não espelhado | Espelhamento parcial do sprite | — | Baixa | Baixa | Validação visual | **Pendente** |
+| AUD-22 | Baixa | Ícones e efeitos de UI levemente tortos | Sinais trocados | — | Baixa | Baixa | Validação visual | **Pendente** |
+| AUD-23 | Baixa | Retrato com humor diferente em dois painéis; rolagem atravessa camadas | Limiares duplicados; rolagem sem camada | — | Baixa | Baixa/Média | — | **Parcial** `2635f09`: `PORTRAIT_LOVE_HEARTS` único. Rolagem por camada e "salvo há N min" pendentes |
+| AUD-24 | Média | Trocar de fazenda com save inválido seguia com jogo novo (risco de sobrescrever o save); toast some; teclas repetem | Retorno de `loadFromBrowser` ignorado; `syncHud` apagava o toast do JS | Alta (sobrescrita pelo salvamento automático) | Baixa | Baixa | — | **Corrigido** `2635f09`. "Atalhos cancelam a pesca": decisão D-7; o modo "profiles" continua sem entrada no menu |
+| AUD-25 | Baixa | Faces invisíveis, degraus da mina na mesma altura, props diferentes do resto do jogo | Ordem de vértices, `* 0.0` | — | Baixa | Média | Validação visual | **Pendente** (mudança visual: conferir jogando) |
+
+### Decisões pendentes (pedem aprovação)
+
+| # | Assunto | Comportamento atual (depois das correções) | Alternativas |
+|---|---|---|---|
+| D-1 | Ritmo do cocho (AUD-07) | A manhã serve uma porção a cada animal; abastecer alimenta na hora quem está com fome; à noite, quem não comeu come se houver | (a) manter; (b) consumir só à noite, e dar ração na mão poupa o cocho; (c) abastecer alimenta todos e conta como o dia (mais generoso, perto do original). Com (a), 1 feno (3 porções) dura 1 dia para 3 animais: o feno a 20g pesa mais na economia do que antes |
+| D-2 | Ração na mão (AUD-09) | +25 de afeição por ração, sem limite | 1 por animal por dia (como o carinho), ou rendimento decrescente |
+| D-3 | Horário de recolher (AUD-13) | Age às 19:00 | Rodar `sync_animal_locations` ao mudar de faixa horária, ou ajustar o texto para 19:00 |
+| D-4 | `rng`, `total_earned`, `last_shipped_gold` no save (AUD-04) | Não salvos: a sequência aleatória recomeça igual ao recarregar | Seção nova (`STATS|...`); `rng` salvo muda a reprodutibilidade de testes por save |
+| D-5 | Mochila cheia nas recompensas automáticas | Ovos da manhã que não cabem são contados e avisados no resumo; o omelete do cônjuge não vem se não couber (o texto diz isso); a semente bônus da capina não é dada | Deixar no chão/ninho para depois; caixa de "achados" na casa |
+| D-6 | Relógio dos shaders (AUD-20) | Salto a cada hora de sessão | Tempo próprio com período múltiplo dos ciclos dos shaders |
+| D-7 | Atalhos durante a pesca (AUD-24) | Abrir uma janela cancela a pesca | Bloquear atalhos enquanto pesca, ou manter |
+| D-8 | Namorar outra pessoa sendo casado; buquê para quem já namora | Permitido / recusa sem consumir | Bloquear namoro paralelo |
+| D-9 | Culturas no inverno (NEXT_TASKS #17) | Ver NEXT_TASKS | — |
+
+### Riscos residuais conhecidos
+
+* Carregar um save antigo com estrutura ou decoração sem lugar e a mochila cheia ainda pode perder
+  esse item (caminho raro de compatibilidade; o save novo nunca gera essa situação).
+* O HD-2D usa `f32` para o tempo decorrido do Bevy: em sessões de vários dias seguidos a precisão
+  das animações cai (o 2D usa contadores que dão a volta e não tem esse problema).
+* `web/fazendinha.wasm` é versionado e publicado como está pelo `pages.yml`: as correções do núcleo
+  só chegam ao 2D publicado depois de `npm run build` e de versionar o binário novo.
+
+### Descrição original dos achados
+
+Linhas aproximadas, na versão documentada antes das correções. "Confirmado" = conferido lendo o
+código; os demais vinham da leitura de quem documentou o arquivo.
 
 ### Integridade e travamentos
 

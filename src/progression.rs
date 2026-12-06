@@ -674,7 +674,7 @@ impl Game {
             || (tx - ((self.px as i32) >> 4)).abs() > 2
             || (ty - ((self.py as i32) >> 4)).abs() > 2
             || (tx == ((self.px as i32) >> 4) && ty == ((self.py as i32) >> 4))
-            || ((26..=40).contains(&tx) && (3..=13).contains(&ty))
+            || crate::world::in_pasture(tx, ty)
             || self.structures.len() >= 64
         {
             self.push_sfx(SFX_ERROR);

@@ -88,7 +88,10 @@ O jogo 2D a usa pela API C de `src/wasm_api.rs` e desenha com `src/render/`.
 
 * Índice textual `HD2D-SLOTS 1` com perfis (id, nome, slot, data) e o ativo.
 * Gravação desktop: arquivo temporário + rename atômico, cópia anterior em `.bak`; leitura com
-  fallback para o `.bak` se o principal estiver corrompido.
+  fallback para o `.bak` se o principal estiver corrompido. Nesse caso o texto danificado é
+  guardado em `<chave>.corrupt` (só se ainda não houver um) e a lista de espaços mostra o motivo
+  (`SlotInfo::problem`, `SlotInfo::from_backup`); um save inválido nunca é apagado nem
+  sobrescrito automaticamente, e um espaço danificado não impede os outros de abrir.
 * Conteúdo dos saves: texto `FAZ1` gerado por `Game::export_save()` e lido por `Game::from_save()` — o mesmo formato do jogo 2D.
 * Importação **explícita**: saves do jogo 2D (`fazendinha_profiles_v2`,
   `fazendinha_profile_save_v2_*`, `fazendinha_vale_verde_save_v1`) são copiados para o namespace

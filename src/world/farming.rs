@@ -139,9 +139,9 @@ impl Game {
         match item {
             ITEM_HOE => {
                 self.push_sfx(SFX_HOE);
-                // Não ara dentro do pasto cercado dos animais (tiles x 26..=40, y 3..=13; o mesmo
-                // retângulo barra estruturas em `place_structure`).
-                if tile == tiles::GRASS && !((26..=40).contains(&tx) && (3..=13).contains(&ty)) {
+                // Não ara dentro do pasto cercado dos animais (`in_pasture`; o mesmo retângulo
+                // barra estruturas em `place_structure`).
+                if tile == tiles::GRASS && !in_pasture(tx, ty) {
                     let obs = self.farm_plots[idx].obstacle;
                     if obs == obstacle::NONE && !self.farm_plots[idx].tilled {
                         self.farm_plots[idx].tilled = true;

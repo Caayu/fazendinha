@@ -235,6 +235,31 @@ OK       src/world/terrain.rs
 
 Mudanças só de comentário e trocas "número → constante" são provadas assim; mudanças estruturais
 (como trocar `u8` por `FishingMode`) são guiadas pelo compilador e confirmadas pelos testes.
+`--fmt` faz o mesmo para um commit de `cargo fmt`: tolera as vírgulas, chaves e `use` que o
+formatador reorganiza e acusa qualquer outra diferença.
+
+* **Testes dourados** (*golden tests*) para dividir funções grandes sem mudar o resultado. Antes de
+  dividir `draw_tile`, `Game::render`, `build_maps` e `scene::farm::build`, o resultado de cada uma
+  foi resumido num hash de 64 bits e gravado no teste:
+
+```text
+src/render/golden_tests.rs   draw_tile (49 152 tiles desenhados), 22 quadros de Game::render,
+                             todos os tiles dos mapas fixos
+crates/cozy_hd2d/src/scene/mod.rs   farm_scene_output_is_unchanged (Rig::digest: vértices,
+                             índices, luzes, oclusores e texturas da cena em 6 casos)
+```
+
+  O hash usa os bits exatos dos números (`f32::to_bits`), então qualquer diferença aparece. Depois
+  da divisão os testes continuaram passando — prova de que só a forma do código mudou. O custo: o
+  teste não diz **onde** mudou, e uma mudança de arte intencional exige atualizar a constante
+  (conferindo no jogo antes). O teste do HD-2D ainda confere que cada caso dá um hash diferente,
+  para provar que o resumo enxerga a geometria.
+
+Como as funções foram divididas: pelas **etapas que já existiam** e estavam numeradas nos
+comentários (as camadas piso/objeto de `draw_tile`, as 5 etapas do quadro, um mapa por função, as
+seções da cena da fazenda), sem limite arbitrário de linhas. O estado compartilhado entre as etapas
+virou um struct pequeno passado por referência (`TileArt`, `FrameView`, `FarmMeshes`), e cada
+função desestrutura só os campos que usa — o corpo movido fica igual ao original.
 
 ## Armadilhas e decisões
 

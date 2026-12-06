@@ -120,6 +120,7 @@
 //! Ordem de leitura sugerida: `export_save` (define o formato), `validate_save`, `from_save`,
 //! `apply_save` e as funções `read_*`, uma por seção.
 
+use crate::world::in_pasture;
 use std::fmt::Write;
 
 use crate::commands::{animal_name, ANIMAL_CAPACITY};
@@ -1102,13 +1103,6 @@ impl Game {
             self.show_toast("Progresso carregado com sucesso! 💾");
         }
     }
-}
-
-/// Se o tile `(tx, ty)` da fazenda é pasto, onde `place_structure` não deixa instalar nada
-/// (colunas 26..=40, linhas 3..=13). Compartilhada com a leitura do save para que as duas
-/// apliquem a mesma regra.
-pub(crate) fn in_pasture(tx: i32, ty: i32) -> bool {
-    (26..=40).contains(&tx) && (3..=13).contains(&ty)
 }
 
 /// Testes do formato `FAZ1`: validação, ida e volta e casos especiais.

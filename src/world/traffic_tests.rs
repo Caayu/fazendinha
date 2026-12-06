@@ -1,7 +1,7 @@
 //! Cenários de espaço compartilhado: animais e aldeões em portas e passagens estreitas.
 //!
 //! Cada cenário roda o `Game::tick` de verdade a 60 Hz fixos, com teclas de movimento seguradas
-//! (o mesmo caminho das teclas de movimento, via `input_mask`), e confere a cada passo (`step`):
+//! (o mesmo `input_mask` que o teclado preenche), e confere a cada passo (`step`):
 //!
 //! * ninguém anda mais rápido que a velocidade de caminhada ou de desvio (sem teletransporte
 //!   nem saltos de posição);

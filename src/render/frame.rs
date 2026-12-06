@@ -1,12 +1,46 @@
 //! Quadro do renderizador 2D: a câmera em pixels e a composição de um quadro inteiro no
 //! framebuffer do `Game` (terreno, prédios, personagens, copas, partículas e iluminação).
+//!
+//! Fluxo: a cada `requestAnimationFrame`, `web/app.js` chama `tick_game(dt)` e depois
+//! `render_frame()` (`src/wasm_api.rs`), que roda `Game::render` e devolve o ponteiro de
+//! `Game::fb`; o JS embrulha esses 480×270 pixels RGBA num `ImageData` e os copia para o
+//! `<canvas>` com `putImageData`. `Game::camera_pos` também serve para converter tela → mundo
+//! (cliques e mouse em `wasm_api.rs`) e para posicionar a chuva (`Game::tick`).
+//!
+//! O HUD do 2D (relógio, ouro, energia, barra de itens, janelas) não é desenhado aqui: é DOM,
+//! montado por `web/app.js` a partir do JSON de `build_ui_json`. Este arquivo pinta só o que
+//! está no mundo, incluindo as miras de tile (tile à frente do jogador e tile sob o mouse).
+//!
+//! Coordenadas: posições do jogo estão em pixels da simulação (16 por tile, `y` para o sul); a
+//! tela é o mundo menos a câmera (`sx = x − cam_x`, e `tx·16 − cam_x` para o canto de um tile).
 
 use super::*;
 use crate::mine::MINE_W;
 use crate::tiles;
 use crate::world::*;
 
+// Rust permite vários blocos `impl` do mesmo tipo espalhados pelo crate: estes métodos de
+// `Game` moram aqui, junto do renderizador, e não em `world/`.
 impl Game {
+    /// Canto superior esquerdo da câmera no mundo, em pixels da simulação: `(cam_x, cam_y)`.
+    ///
+    /// Para cada eixo, com `pw` = largura do mapa em pixels (tiles × 16) e `W = SCREEN_W` (480):
+    ///
+    /// ```text
+    /// se pw ≤ W:  cam_x = −(W − pw) / 2               mapa menor que a tela: centraliza
+    /// senão:      cam_x = clamp(px − W/2, 0, pw − W)  segue o jogador, presa às bordas
+    /// ```
+    ///
+    /// * `px − W/2` põe o jogador no centro da tela;
+    /// * o `clamp` impede mostrar além do mapa: 0 encosta a borda esquerda do mapa na da tela, e
+    ///   `pw − W` encosta a borda direita. Perto das bordas o jogador sai do centro em vez de a
+    ///   câmera mostrar o vazio;
+    /// * mapas menores que a tela (os interiores têm 16×12 tiles = 256×192 px) dão câmera
+    ///   negativa (−112, −39): o mapa fica centralizado, cercado pelo fundo que `render` pinta.
+    ///
+    /// O eixo vertical é igual, com `SCREEN_H` (270) e `py`. A câmera é inteira, sem subpixel,
+    /// para o pixel art não borrar. Tela → mundo é só somar a câmera (`click_canvas`,
+    /// `set_hover_pixel`). Não muda estado; O(1).
     pub fn camera_pos(&self) -> (i32, i32) {
         let (mw, mh) = self.map_dims(self.map);
         let pw = (mw as i32) * 16;
@@ -24,27 +58,66 @@ impl Game {
         (cx, cy)
     }
 
+    /// Desenha o quadro inteiro em `self.fb` (480×270) a partir do estado atual do jogo.
+    ///
+    /// Não muda a simulação: só lê o estado e escreve pixels (o `&mut self` existe para poder
+    /// escrever em `self.fb`). Chamada por `render_frame` (`wasm_api.rs`) uma vez por quadro,
+    /// depois de `tick`.
+    ///
+    /// Ordem de pintura ("algoritmo do pintor": o que vem depois cobre o que veio antes):
+    ///
+    /// ```text
+    /// 0. fundo escuro (aparece em volta de mapas menores que a tela)
+    /// 1. chão: draw_tile/draw_mine_tile por tile visível + canteiros (fazenda) e ovos (galinheiro)
+    ///    1b. fachada da caverna (montanha)   1c. miras de tile (fazenda e mina)
+    /// 2. prédios externos e a fonte (peças de vários tiles)
+    /// 3. animais → moradores → jogador (+ pesca ou golpe) → árvores inteiras → bichinhos
+    /// 4. partículas
+    /// 5. luz ao ar livre: tinta de chuva/pôr do sol/noite na tela toda + brilhos aditivos
+    /// ```
+    ///
+    /// Não há ordenação por profundidade (y-sort): a ordem é fixa por categoria. Animais ficam
+    /// sempre sob moradores, moradores sob o jogador, e as árvores (tronco e copa) por cima de
+    /// todos — inclusive de quem está logo ao sul de uma árvore e encosta no desenho do tronco.
+    /// Um y-sort ordenaria todos os desenháveis pelo `y` do pé antes de pintar.
+    ///
+    /// Só os tiles visíveis são percorridos. Cada etapa cria seu próprio `Canvas` num bloco `{ }`:
+    /// o `Canvas` empresta `self.fb` de forma exclusiva (`&mut`), e esse empréstimo precisa acabar
+    /// antes de chamar métodos como `self.get_tile`, que emprestam o `Game` inteiro. Ler campos
+    /// diretamente (`self.farm_plots[...]`) com o canvas vivo é permitido, porque o compilador
+    /// enxerga que são campos diferentes de `self.fb`.
+    ///
+    /// Custo por quadro: O(tiles visíveis + entidades), mais passadas pela tela inteira — o `fill`
+    /// do fundo e, ao ar livre com tinta ativa, o `blend` da iluminação.
     pub fn render(&mut self) {
         let (cam_x, cam_y) = self.camera_pos();
         let (mw, mh) = self.map_dims(self.map);
         let map = self.map;
         let season = self.season;
+        // Relógio das animações: +1 a cada `tick` (quadro).
         let tick = self.tick_count;
-        let is_night = self.minutes >= 1110.0; // after 18:30
+        let is_night = self.minutes >= 1110.0; // a partir de 18:30 (1110 min): janelas acesas
 
+        // 0. Fundo azul-noite, visível em volta dos mapas menores que a tela.
         self.fb.fill(hex(0x181C28));
 
+        // Faixa de tiles visível. `>> 4` divide por 16 arredondando para baixo (inclusive com
+        // câmera negativa); o `+ 2` é margem para arte que transborda do tile; tudo limitado ao
+        // mapa.
         let tx0 = (cam_x >> 4).max(0);
         let ty0 = (cam_y >> 4).max(0);
         let tx1 = (((cam_x + SCREEN_W as i32) >> 4) + 2).min(mw as i32);
         let ty1 = (((cam_y + SCREEN_H as i32) >> 4) + 2).min(mh as i32);
 
-        // 1. Draw Terrain & Farm Plots (with 4-neighbor auto-tiling!)
+        // 1. Chão, linha por linha de cima para baixo (arte que sobe para o tile de cima, como
+        // juncos e culturas altas, cobre o que já foi pintado), com auto-tiling de 4 vizinhos.
         for ty in ty0..ty1 {
             for tx in tx0..tx1 {
+                // Consultas ao `Game` antes de criar o `Canvas` (ver a doc da função: empréstimos).
                 let tile = self.get_tile(map, tx, ty);
                 let nmask = self.tile_neighbors(map, tx, ty, tile);
                 let smask = if map == MapId::Farm { self.soil_neighbors(tx, ty) } else { 0 };
+                // Canto do tile na tela.
                 let sx = tx * 16 - cam_x;
                 let sy = ty * 16 - cam_y;
                 {
@@ -53,17 +126,21 @@ impl Game {
                         w: SCREEN_W as i32,
                         h: SCREEN_H as i32,
                     };
+                    // A mina tem paleta e objetos próprios, e o dano acumulado de cada rocha.
                     if map == MapId::Mine {
                         let damage = self.mine_damage[ty as usize * MINE_W + tx as usize];
                         draw_mine_tile(&mut cv, sx, sy, tx, ty, tile, self.mine_floor, damage, tick);
                     } else {
                         draw_tile(&mut cv, sx, sy, tx, ty, tile, nmask, map, season, tick);
                     }
+                    // Por cima do chão: canteiro da fazenda (solo, obstáculo, cultura) ou ovo no
+                    // galinheiro.
                     if map == MapId::Farm {
                         let plot = &self.farm_plots[(ty as usize) * FARM_W + (tx as usize)];
                         draw_farm_plot(&mut cv, sx, sy, plot, smask, tick);
                     } else if map == MapId::Coop {
                         let eg = self.coop_eggs[(ty as usize) * INDOOR_W + (tx as usize)];
+                        // `coop_eggs`: 0 nenhum, 1 ovo, 2 ovo de ouro.
                         if eg > 0 {
                             let col = if eg == 2 { hex(0xFFD23F) } else { hex(0xFFFFFF) };
                             cv.ellipse_shadow(sx + 8, sy + 13, 4, 2);
@@ -75,14 +152,17 @@ impl Game {
             }
         }
 
+        // 1b. Fachada da caverna (5×5 tiles a partir de (27, 9)), por cima do chão da montanha.
         if map == MapId::Mountain {
             let mut cv = Canvas { buf: &mut self.fb, w: SCREEN_W as i32, h: SCREEN_H as i32 };
             draw_mountain_cave(&mut cv, 27 * 16 - cam_x, 9 * 16 - cam_y);
         }
 
-        // Front-tile & hover-tile target cursor on Farm and in the Mine.
+        // 1c. Miras de tile na fazenda e na mina: cantoneiras no tile à frente do jogador (onde a
+        // ação vai agir) e contorno amarelo no tile sob o mouse.
         if map == MapId::Farm || map == MapId::Mine {
             let held = self.inv[self.selected_slot].item;
+            // Cantoneiras só com ferramenta ou semente na mão (fazenda) ou com a picareta (mina).
             if (map == MapId::Farm && (item_is_tool(held) || item_is_seed(held).is_some()))
                 || (map == MapId::Mine && held == ITEM_PICKAXE) {
                 let (ftx, fty) = self.front_tile();
@@ -93,7 +173,7 @@ impl Game {
                     w: SCREEN_W as i32,
                     h: SCREEN_H as i32,
                 };
-                // Subtle corner reticle showing the exact tile Space bar will hit!
+                // Retícula discreta: 8 traços de 4 px nos quatro cantos do tile (branco, alfa 130).
                 let col = rgba(255, 255, 255, 130);
                 cv.rect(fsx + 1, fsy + 1, 4, 1, col);
                 cv.rect(fsx + 1, fsy + 1, 1, 4, col);
@@ -104,6 +184,7 @@ impl Game {
                 cv.rect(fsx + 11, fsy + 14, 4, 1, col);
                 cv.rect(fsx + 14, fsy + 11, 1, 4, col);
             }
+            // Tile sob o mouse (`set_hover_pixel`; −1 = mouse fora do canvas).
             if self.hover_tx >= 0 && self.hover_ty >= 0 {
                 let hsx = self.hover_tx * 16 - cam_x;
                 let hsy = self.hover_ty * 16 - cam_y;
@@ -116,7 +197,8 @@ impl Game {
             }
         }
 
-        // 2. Draw Exterior Buildings
+        // 2. Prédios externos e fonte: peças de vários tiles pintadas inteiras, depois de todo o
+        // chão. As posições (em tiles) repetem as pegadas de `WALL` de `world/maps.rs`.
         {
             let mut cv = Canvas {
                 buf: &mut self.fb,
@@ -124,7 +206,7 @@ impl Game {
                 h: SCREEN_H as i32,
             };
             if map == MapId::Farm {
-                // Farmhouse (bx=5, by=3, w=6, h=4, door_offset=3)
+                // Casa da fazenda (bx=5, by=3, 6×4, porta na coluna 3); telhado por `house_style`
                 draw_building(
                     &mut cv,
                     5 * 16 - cam_x,
@@ -139,7 +221,7 @@ impl Game {
                 );
                 let (hx, hy) = (5 * 16 - cam_x, 3 * 16 - cam_y);
                 if self.house_level >= 1 {
-                    // A timber porch and flower boxes make the first renovation visible.
+                    // Varanda de madeira e floreiras: a 1ª reforma (house_level ≥ 1) fica visível.
                     cv.rect(hx + 31, hy + 49, 48, 4, hex(0x704629));
                     cv.rect(hx + 34, hy + 53, 3, 11, hex(0x9B6B43));
                     cv.rect(hx + 73, hy + 53, 3, 11, hex(0x9B6B43));
@@ -150,7 +232,7 @@ impl Game {
                     }
                 }
                 if self.house_level >= 2 {
-                    // Second renovation: dormer windows, gilded trim and a broad doorstep.
+                    // Segunda reforma: águas-furtadas, frisos dourados e um degrau largo.
                     for px in [hx + 14, hx + 67] {
                         cv.rect(px, hy + 14, 14, 15, hex(0x68422F));
                         cv.rect(px + 2, hy + 16, 10, 10, if is_night { hex(0xFFE4A0) } else { hex(0x8DCCDD) });
@@ -160,7 +242,7 @@ impl Game {
                     cv.rect(hx + 47, hy + 60, 32, 3, hex(0xD7C39A));
                     cv.rect(hx + 51, hy + 63, 24, 2, hex(0xB9A477));
                 }
-                // Celeiro / Barn (bx=27, by=2, w=6, h=4, door_offset=3 -> 30,5)
+                // Celeiro (bx=27, by=2, 6×4, porta na coluna 3 → tile 30,5)
                 draw_building(
                     &mut cv,
                     27 * 16 - cam_x,
@@ -173,7 +255,7 @@ impl Game {
                     2,
                     is_night,
                 );
-                // Galinheiro / Coop (bx=34, by=2, w=5, h=4, door_offset=2 -> 36,5)
+                // Galinheiro (bx=34, by=2, 5×4, porta na coluna 2 → tile 36,5)
                 draw_building(
                     &mut cv,
                     34 * 16 - cam_x,
@@ -187,7 +269,7 @@ impl Game {
                     is_night,
                 );
             } else if map == MapId::Town {
-                // Armazém Geral (7, 4, 7, 5, door=3)
+                // Armazém Geral (7, 4; 7×5; porta na coluna 3; placa 1)
                 draw_building(
                     &mut cv,
                     7 * 16 - cam_x,
@@ -200,7 +282,7 @@ impl Game {
                     1,
                     is_night,
                 );
-                // Rancho Yodel (7, 21, 7, 5, door=3)
+                // Rancho Yodel (7, 21; 7×5; porta na coluna 3; placa 2)
                 draw_building(
                     &mut cv,
                     7 * 16 - cam_x,
@@ -213,7 +295,7 @@ impl Game {
                     2,
                     is_night,
                 );
-                // Ferraria Saibara (28, 4, 7, 5, door=3)
+                // Ferraria Saibara (28, 4; 7×5; porta na coluna 3; placa 3)
                 draw_building(
                     &mut cv,
                     28 * 16 - cam_x,
@@ -226,7 +308,7 @@ impl Game {
                     3,
                     is_night,
                 );
-                // Pousada & Taverna (27, 21, 8, 5, door=3)
+                // Pousada & Taverna (27, 21; 8×5; porta na coluna 3; placa 4)
                 draw_building(
                     &mut cv,
                     27 * 16 - cam_x,
@@ -239,16 +321,17 @@ impl Game {
                     4,
                     is_night,
                 );
-                // Ornate Rose Square Fountain (2x2 at 24, 16)
+                // Fonte ornamental da Praça das Rosas (2×2 tiles em 24, 16)
                 draw_fountain(&mut cv, 24 * 16 - cam_x, 16 * 16 - cam_y, tick);
             }
         }
 
-        // 3. Y-sorted Entities (Animals, NPCs, Player, Trees)
-        // Trees above player y first, then entities, then lower trees!
+        // 3. Entidades, em ordem fixa por categoria (não há y-sort): animais, moradores, jogador e,
+        // por último, as árvores e os bichinhos.
+        // Vento nas copas: 0 ou 1 px, alternando a cada 45 quadros (o `- 0` não tem efeito).
         let sway = (((tick / 45) & 1) as i32) - 0;
 
-        // Draw animals on current map (Pasture, Barn, or Coop!)
+        // Animais do mapa atual (pasto, celeiro ou galinheiro)
         {
             let mut cv = Canvas {
                 buf: &mut self.fb,
@@ -262,7 +345,7 @@ impl Game {
             }
         }
 
-        // Draw NPCs on current map (with real walking animation!)
+        // Moradores do mapa atual, com animação de caminhada
         {
             let mut cv = Canvas {
                 buf: &mut self.fb,
@@ -271,8 +354,12 @@ impl Game {
             };
             for (i, n) in self.npcs.iter().enumerate() {
                 if n.map == map {
+                    // `self.npcs[i]` é o estado (posição, pontos); `NPCS[i]`, a definição fixa
+                    // (cores, se aceita romance).
                     let def = &NPCS[i];
                     let n_wf = (n.walk_anim as u8) & 3;
+                    // `(x − 8, y − 10)`: da posição do personagem para a referência de
+                    // `draw_humanoid`.
                     draw_humanoid(
                         &mut cv,
                         (n.x as i32) - 8 - cam_x,
@@ -285,7 +372,7 @@ impl Game {
                         hex(def.accent_color & 0xFFFFFF),
                         false,
                     );
-                    // Romanceable heart indicator above head!
+                    // Coração sobre a cabeça: personagem de romance com 2+ corações (200 pontos)
                     if def.romanceable && n.points >= 200 {
                         draw_mini_heart(&mut cv, (n.x as i32) - 3 - cam_x, (n.y as i32) - 24 - cam_y, hex(0xFF5C82));
                     }
@@ -293,12 +380,13 @@ impl Game {
             }
         }
 
-        // Draw Player + Tool Swing
+        // Jogador e, por cima dele, a pesca ou o golpe da ferramenta
         {
             let psx = (self.px as i32) - 8 - cam_x;
             let psy = (self.py as i32) - 10 - cam_y;
             let wf = (self.walk_anim as u8) & 3;
             let held = self.inv[self.selected_slot].item;
+            // Itens 1..=5 (enxada, regador, machado, picareta, foice) têm nível em `tool_levels`.
             let tier = if (1..=5).contains(&held) {
                 self.tool_levels[(held - 1) as usize]
             } else {
@@ -309,6 +397,7 @@ impl Game {
                 w: SCREEN_W as i32,
                 h: SCREEN_H as i32,
             };
+            // Cores fixas do fazendeiro (pele, cabelo, roupa, detalhe) e chapéu de palha.
             draw_humanoid(
                 &mut cv,
                 psx,
@@ -326,12 +415,13 @@ impl Game {
                 let by = (self.fishing.bobber_y as i32) - cam_y;
                 draw_fishing_world(&mut cv, psx, psy, self.pdir, bx, by, self.fishing.mode, tick);
             } else if self.swing_timer > 0.0 && item_is_tool(held) {
+                // `swing_timer` desce de 0,32 s até 0: o progresso vai de 0 a 1.
                 let progress = (1.0 - self.swing_timer / 0.32).clamp(0.0, 1.0);
                 draw_tool_swing(&mut cv, psx, psy, self.pdir, held, tier, progress);
             }
         }
 
-        // Draw Tree canopies & Wildlife Critters!
+        // Árvores inteiras (tronco e copa) por cima das entidades; depois os bichinhos.
         for ty in ty0..ty1 {
             for tx in tx0..tx1 {
                 if self.get_tile(map, tx, ty) == tiles::TREE {
@@ -344,6 +434,8 @@ impl Game {
                 }
             }
         }
+        // Bichinhos só ao ar livre (`is_indoor` também vale para a mina), sem chuva e antes das
+        // 18:30.
         if !map.is_indoor() && self.weather != Weather::Rainy && !is_night {
             let mut cv = Canvas {
                 buf: &mut self.fb,
@@ -357,7 +449,8 @@ impl Game {
             }
         }
 
-        // 4. Particles
+        // 4. Partículas (posições em pixels do mundo): 1 = coração; 2 com chuva = gota em diagonal;
+        // as demais (inclusive gotas sem chuva) = quadrado de `size` px.
         {
             let mut cv = Canvas {
                 buf: &mut self.fb,
@@ -380,30 +473,40 @@ impl Game {
             }
         }
 
-        // 5. Dynamic Sunset / Night Lighting & Warm Lantern Glows!
+        // 5. Iluminação ao ar livre (não nos interiores nem na mina): uma "tinta" (cor + alfa)
+        // misturada na tela toda conforme a hora e o clima e, a partir das 18:00, brilhos aditivos.
         if !map.is_indoor() {
             let mins = self.minutes;
+            // Alfa em 1/256 (`blend`). Chuva antes das 18:00: azul fixo, 52. Pôr do sol
+            // 17:00–19:00: laranja de 0 a 68, linear em 120 min. Noite a partir das 19:00:
+            // azul-escuro de 45 subindo 125 a cada 120 min, com teto 145 (atingido por volta das
+            // 20:36). Às 19:00 a tinta troca de uma vez (laranja 68 → azul 45). De dia: nada.
             let (tint_col, alpha) = if self.weather == Weather::Rainy && mins < 1080.0 {
                 (hex(0x283C5E), 52u32)
             } else if mins >= 1020.0 && mins < 1140.0 {
-                // Sunset 17:00 - 19:00 warm golden-coral!
+                // Pôr do sol 17:00–19:00: laranja-coral quente
                 let t = ((mins - 1020.0) / 120.0 * 68.0) as u32;
                 (hex(0xC9582E), t)
             } else if mins >= 1140.0 {
-                // Nighttime cozy deep blue
+                // Noite: azul profundo
                 let t = (((mins - 1140.0) / 120.0).min(1.0) * 125.0) as u32 + 45;
                 (hex(0x141B38), t.min(145))
             } else {
                 (0, 0)
             };
 
+            // Uma passada pelos 129.600 pixels da tela.
             if alpha > 0 {
                 for px in self.fb.iter_mut() {
                     *px = blend(*px, tint_col, alpha);
                 }
             }
 
+            // Brilhos a partir das 18:00 (1080 min).
             if mins >= 1080.0 {
+                // Coleta os postes visíveis ANTES de criar o `Canvas`: `get_tile` empresta o `Game`
+                // todo, o que o compilador não permite enquanto `self.fb` está emprestado como
+                // `&mut`. (Aloca um `Vec` pequeno por quadro, à noite.)
                 let mut lamps = Vec::with_capacity(12);
                 for ty in ty0..ty1 {
                     for tx in tx0..tx1 {
@@ -417,9 +520,9 @@ impl Game {
                     w: SCREEN_W as i32,
                     h: SCREEN_H as i32,
                 };
-                // Player cozy lantern aura
+                // Aura de lampião em volta do jogador (raio 54 px, tom quente)
                 cv.add_light((self.px as i32) - cam_x, (self.py as i32) - cam_y, 54, 68, 48, 18);
-                // Streetlamps
+                // Postes (raio 58 px), centrados no topo do tile, onde fica a lâmpada
                 for (lx, ly) in lamps {
                     cv.add_light(lx, ly, 58, 95, 70, 22);
                 }

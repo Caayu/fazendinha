@@ -1,14 +1,73 @@
+//! Renderizador 2D em software: pinta o mundo do jogo, pixel a pixel, num framebuffer RGBA.
+//!
+//! Faz parte do frontend 2D (WASM no navegador, `web/` + `src/render`). A simulação
+//! (`src/world`) é a fonte da verdade; este módulo só lê o estado do `Game` e escreve cores num
+//! `Vec<u32>` (`Game::fb`, 480×270). Não há GPU, arquivos de sprite nem texturas: toda a arte é
+//! procedural — retângulos e pixels com cores fixas, escolhidos por código. Um quadro percorre:
+//!
+//! ```text
+//! web/app.js, a cada requestAnimationFrame:
+//!   tick_game(dt)                  avança a simulação (Game::tick)
+//!   ptr = render_frame()           src/wasm_api.rs → Game::render (frame.rs) → draw_* (aqui)
+//!   putImageData(ImageData(Uint8ClampedArray(memória do WASM, ptr, 480·270·4)))
+//! ```
+//!
+//! Convenções usadas em todo o módulo:
+//!
+//! * cor = `u32` no formato de `rgba` (bytes `[R, G, B, A]` na memória);
+//! * `sx`, `sy` = canto superior esquerdo de um desenho na tela, em pixels (posição no mundo
+//!   menos a câmera); `tx`, `ty` = coordenadas de tile (16×16 px) no mapa;
+//! * `tick` = `Game::tick_count`, que sobe 1 por chamada de `Game::tick` (um quadro). Animações
+//!   usam `tick / N` (muda a cada N quadros) e `& 1`/`& 3` para alternar entre 2 ou 4 poses;
+//! * a ordem das chamadas é a ordem de pintura: o que é desenhado depois cobre o que veio antes.
+//!
+//! Ordem sugerida de leitura:
+//!
+//! 1. cores: `rgba`, `hex`, `darken`, `blend`;
+//! 2. `Canvas` e suas primitivas (`pset`, `rect`, `rect_outline`, `ellipse_shadow`, `add_light`);
+//! 3. `tile_hash` (variação determinística por tile) e `draw_tile` (um braço por tipo de tile do
+//!    catálogo `crate::tiles`, com auto-tiling pelas máscaras de `Game::tile_neighbors`);
+//! 4. peças maiores: `draw_mountain_cave`, `draw_mine_tile`, `draw_fountain`, `draw_tree`,
+//!    `draw_building`;
+//! 5. fazenda: `draw_farm_plot` (solo, obstáculos) e `draw_crop_sprite` (12 culturas, 4 estágios);
+//! 6. personagens e efeitos: `draw_animal`, `draw_critter`, `draw_mini_heart`, `draw_humanoid`,
+//!    `tool_tier_color`, `draw_tool_swing`, `draw_fishing_world`;
+//! 7. imagens da interface: `render_item_icon_buf` (ícone 16×16) e `render_portrait_buf`
+//!    (retrato 48×48);
+//! 8. `frame.rs`: `Game::camera_pos` e `Game::render`, que juntam tudo num quadro.
+//!
+//! As mesmas rotinas servem a outros consumidores: `src/hd2d_sprites.rs` desenha com elas em
+//! buffers transparentes, e a interface do app HD-2D (`crates/cozy_hd2d/src/ui`) usa os ícones e
+//! retratos daqui.
+
 use crate::npcs::*;
 
+// `frame.rs`: a câmera (`Game::camera_pos`) e a montagem do quadro (`Game::render`).
 mod frame;
 use crate::types::*;
 use crate::tiles::{self, obstacle};
 
+/// Empacota quatro canais (0..=255 cada) num `u32` no formato de cor do renderizador.
+///
+/// O vermelho fica no byte menos significativo e o alfa no mais significativo (`0xAABBGGRR`
+/// quando escrito como literal). WebAssembly é little-endian, então na memória o `u32` vira os
+/// bytes `[R, G, B, A]` — exatamente o layout de `ImageData` no navegador. Por isso
+/// `web/app.js` embrulha `Game::fb` num `Uint8ClampedArray` e o entrega a `putImageData` sem
+/// converter nada (e o app nativo obtém os mesmos bytes com `u32::to_le_bytes`).
+///
+/// `const fn` permite usá-la em constantes; `#[inline(always)]` porque ela roda dentro de laços
+/// por pixel (`blend`, `add_light`).
 #[inline(always)]
 pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16) | ((a as u32) << 24)
 }
 
+/// Converte uma cor escrita como `0xRRGGBB` (notação de CSS e editores de imagem) em cor opaca.
+///
+/// Os bits 16..24 são o vermelho, 8..16 o verde e 0..8 o azul; o resultado tem alfa 255 no
+/// formato de `rgba`. Bits acima do 24º são descartados pelo `& 0xFF` de cada canal, então o
+/// `hex(cor & 0xFFFFFF)` que alguns chamadores fazem com cores `0xFFRRGGBB` (`NpcDef`,
+/// `Critter::color`) é só precaução.
 #[inline(always)]
 pub const fn hex(rgb: u32) -> u32 {
     let r = ((rgb >> 16) & 0xFF) as u8;
@@ -17,6 +76,11 @@ pub const fn hex(rgb: u32) -> u32 {
     rgba(r, g, b, 255)
 }
 
+/// Escurece (ou clareia) uma cor multiplicando R, G e B por `num / den`, mantendo o alfa.
+///
+/// `darken(c, 65, 100)` deixa cada canal com 65% do valor; com `num > den` clareia, saturando
+/// cada canal em 255. Usada para derivar sombras e contornos de uma cor base (paredes,
+/// telhados). Divide por `den`: `den = 0` entra em pânico.
 #[inline(always)]
 pub fn darken(c: u32, num: u32, den: u32) -> u32 {
     let r = ((c & 0xFF) * num / den).min(255);
@@ -26,6 +90,19 @@ pub fn darken(c: u32, num: u32, den: u32) -> u32 {
     r | (g << 8) | (b << 16) | (a << 24)
 }
 
+/// Mistura `src` sobre `dst` com opacidade `alpha` (em 1/256) e devolve uma cor opaca.
+///
+/// Por canal, em ponto fixo de 8 bits (256 = 1,0):
+///
+/// ```text
+/// saída = (dst · (256 − alpha) + src · alpha) >> 8
+/// ```
+///
+/// É a interpolação linear `dst + (src − dst)·α` sem ponto flutuante. `alpha = 0` mantém
+/// `dst`; `alpha = 256` daria `src` puro (com o alfa 255 de uma cor, sobra 1/256 do fundo). O
+/// alfa da saída é sempre 255. Pré-condição: `alpha ≤ 256` (acima disso `256 − alpha`
+/// estoura). Usada por `Canvas::pset`/`rect` para cores translúcidas, pela tinta de iluminação
+/// de `Game::render` e para derivar tons (`blend(cor, branco, 45)` = realce).
 #[inline(always)]
 pub fn blend(dst: u32, src: u32, alpha: u32) -> u32 {
     let inv = 256 - alpha;
@@ -35,13 +112,41 @@ pub fn blend(dst: u32, src: u32, alpha: u32) -> u32 {
     rgba(r as u8, g as u8, b as u8, 255)
 }
 
+/// Uma "tela" de desenho: empresta um buffer de pixels e sabe a largura e a altura dele.
+///
+/// `Canvas` não é dono da memória: guarda um `&mut [u32]` emprestado, e o tempo de vida `'a`
+/// diz ao compilador que o canvas não pode viver mais que o buffer. Assim o mesmo código
+/// desenha no framebuffer da tela (`Game::fb`, 480×270), no ícone 16×16, no retrato 48×48 e nos
+/// buffers transparentes de `hd2d_sprites`. Criá-lo é barato (três campos); `Game::render`
+/// cria um novo a cada etapa para soltar o empréstimo de `self.fb` entre elas.
+///
+/// Todas as primitivas recortam (clipping) o que cai fora de `0..w` × `0..h`: os chamadores
+/// podem desenhar parcialmente fora da tela sem verificar limites.
 pub struct Canvas<'a> {
+    /// Pixels em ordem de linhas (row-major): o pixel (x, y) é `buf[y * w + x]`, formato `rgba`.
+    ///
+    /// Precisa ter pelo menos `w * h` elementos; com menos, a indexação entra em pânico.
     pub buf: &'a mut [u32],
+    /// Largura em pixels (`i32` para combinar com as coordenadas com sinal dos desenhos).
     pub w: i32,
+    /// Altura em pixels.
     pub h: i32,
 }
 
+/// Primitivas de desenho em pixels do canvas (origem no canto superior esquerdo, `y` para baixo).
 impl<'a> Canvas<'a> {
+    /// Pinta um pixel, respeitando o alfa da cor e ignorando coordenadas fora do canvas.
+    ///
+    /// Regras de composição (o alfa está no byte alto de `c`):
+    ///
+    /// * alfa 255: sobrescreve;
+    /// * alfa 0: não faz nada;
+    /// * translúcido sobre pixel transparente (alfa de destino 0): grava `c` como está, mantendo a
+    ///   translucidez — é o que preserva as sombras suaves nos sprites transparentes de
+    ///   `hd2d_sprites`, que depois decidem se as descartam;
+    /// * translúcido sobre pixel com alfa: mistura com `blend`, e o resultado fica opaco.
+    ///
+    /// Consequência: duas camadas translúcidas sobre fundo transparente viram um pixel opaco.
     #[inline(always)]
     pub fn pset(&mut self, x: i32, y: i32, c: u32) {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {
@@ -55,6 +160,11 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Preenche um retângulo `w`×`h` com canto superior esquerdo em (`x`, `y`).
+    ///
+    /// Mesmas regras de alfa de `pset`, mas o recorte é feito uma vez, limitando o retângulo ao
+    /// canvas, em vez de testar cada pixel; `w` ou `h` ≤ 0 não desenham nada. Custo O(w·h). É a
+    /// primitiva de quase todo o pixel art deste módulo.
     #[inline(always)]
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
         let x0 = x.max(0);
@@ -78,6 +188,7 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Contorno de 1 pixel de um retângulo `w`×`h` (quatro chamadas a `rect`).
     pub fn rect_outline(&mut self, x: i32, y: i32, w: i32, h: i32, c: u32) {
         self.rect(x, y, w, 1, c);
         self.rect(x, y + h - 1, w, 1, c);
@@ -85,6 +196,11 @@ impl<'a> Canvas<'a> {
         self.rect(x + w - 1, y, 1, h, c);
     }
 
+    /// Sombra de chão: elipse cheia centrada em (`cx`, `cy`), com raios `rx` e `ry` em pixels.
+    ///
+    /// Usa a equação implícita da elipse, `dx²/rx² + dy²/ry² ≤ 1`, multiplicada por `rx²·ry²` para
+    /// trabalhar só com inteiros: `dx²·ry² + dy²·rx² ≤ rx²·ry²`. A cor é fixa (azul-acinzentado
+    /// escuro com alfa 85/255): a sombra escurece o que está embaixo sem apagá-lo. Custo O(rx·ry).
     pub fn ellipse_shadow(&mut self, cx: i32, cy: i32, rx: i32, ry: i32) {
         let sh = rgba(15, 20, 30, 85);
         for dy in -ry..=ry {
@@ -96,11 +212,27 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Soma luz colorida num disco de raio `radius` pixels: o brilho aditivo de um lampião.
+    ///
+    /// `r_add`, `g_add` e `b_add` são o acréscimo máximo de cada canal (0..=255), aplicado no
+    /// centro e reduzido até zero na borda. Para cada pixel, a distância² `d2` ao centro vira um
+    /// fator em ponto fixo de 8 bits (256 = 1,0):
+    ///
+    /// ```text
+    /// falloff = 256 − d2·256/r²      → 1 − (d/r)², linear em d²
+    /// f       = falloff² / 256       → (1 − (d/r)²)²: suave, com derivada zero na borda
+    /// canal  += canal_add · f / 256  (saturando em 255)
+    /// ```
+    ///
+    /// Elevar ao quadrado concentra a luz no centro e evita um anel visível na borda. Diferente de
+    /// `blend`, é aditivo: clareia o que já está lá em vez de cobrir com uma cor. O resultado sai
+    /// opaco. Custo O(radius²). Chamada por `Game::render` à noite (aura do jogador e postes).
     pub fn add_light(&mut self, cx: i32, cy: i32, radius: i32, r_add: i32, g_add: i32, b_add: i32) {
         let x0 = (cx - radius).max(0);
         let y0 = (cy - radius).max(0);
         let x1 = (cx + radius).min(self.w - 1);
         let y1 = (cy + radius).min(self.h - 1);
+        // Raio² e distância² em pixels²: comparar quadrados evita a raiz quadrada.
         let r2 = radius * radius;
         for py in y0..=y1 {
             let dy = py - cy;
@@ -123,6 +255,28 @@ impl<'a> Canvas<'a> {
     }
 }
 
+/// Hash inteiro determinístico de uma coordenada de tile: os "dados" de cada tile.
+///
+/// O renderizador quer variação (tufos de grama, flores, pedrinhas) sem guardar nada e sem
+/// sortear a cada quadro — um sorteio por quadro faria o chão "piscar". Então cada tile tira
+/// seus bits pseudoaleatórios da própria posição: mesmo (`tx`, `ty`) ⇒ mesmo resultado, sempre.
+///
+/// Algoritmo:
+///
+/// ```text
+/// 1. h = tx·374761393 + ty·668265263   (mod 2³²; primos do xxHash32, PRIME32_5 e PRIME32_4)
+/// 2. h = (h ^ (h >> 13)) · 1274126177  (xorshift + multiplicação: mistura bits altos e baixos)
+/// 3. h ^ (h >> 16)                     (último embaralhamento, para os bits baixos)
+/// ```
+///
+/// Multiplicar por uma constante ímpar é uma bijeção mod 2³², e os passos de xorshift fazem
+/// cada bit de saída depender de muitos bits de entrada (efeito avalanche): tiles vizinhos
+/// recebem valores sem relação aparente. As operações `wrapping_*` deixam o estouro "dar a
+/// volta" em vez de entrar em pânico (em debug, `*` com estouro entra em pânico). Coordenadas
+/// negativas viram `u32` por complemento de dois, sem problema. Não é criptográfico.
+///
+/// Uso típico: `h & 7` (0..=7), `h % 5 == 0` (≈ 1 tile em 5) e deslocamentos como `h >> 4`
+/// para tirar escolhas independentes de outros bits do mesmo hash.
 #[inline(always)]
 fn tile_hash(tx: i32, ty: i32) -> u32 {
     let mut h = (tx as u32).wrapping_mul(374761393).wrapping_add((ty as u32).wrapping_mul(668265263));
@@ -130,8 +284,42 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
     h ^ (h >> 16)
 }
 
-// Tile ids: see the catalog in `crate::tiles`.
+// Ids de tile: ver o catálogo em `crate::tiles` (um `u8` por célula do mapa).
 
+/// Desenha um tile 16×16 da superfície (fazenda, vila, montanha ou interior) na tela.
+///
+/// Parâmetros:
+///
+/// * `sx`, `sy`: canto superior esquerdo do tile na tela, em pixels;
+/// * `tx`, `ty`: coordenadas do tile no mapa — alimentam `tile_hash` e detalhes que dependem
+///   da posição (janelas das paredes, a brasa do fogão);
+/// * `tile`: id do catálogo `crate::tiles`;
+/// * `neighbors`: máscara de 4 bits de `Game::tile_neighbors` (N = 1, L = 2, S = 4, O = 8):
+///   bit ligado = o vizinho daquele lado "conecta" com este tile;
+/// * `map`: variações de interior (piso de pedra da ferraria, tons de madeira, mercadorias);
+/// * `season`: paleta da grama, das flores e dos frutos;
+/// * `tick`: relógio de animação (água, fogão, irrigador).
+///
+/// O corpo tem dois `match` em sequência, como camadas:
+///
+/// ```text
+/// 1º match — piso: pinta o chão do tile. Objetos que ficam "em cima" de um piso entram no
+///            grupo desse piso (poço e cerca sobre grama, cama e balcão sobre madeira,
+///            ninho sobre palha). Ids sem grupo caem em `_` e ganham grama lisa.
+/// 2º match — objeto: desenha o objeto por cima do piso (cerca, poço, cama, fogão...).
+/// ```
+///
+/// Auto-tiling: tiles que formam regiões contínuas (terra, calçamento, água, cerca, tapete)
+/// olham a máscara e desenham borda só nos lados sem vizinho igual. Combinações de bits
+/// identificam cantos: `neighbors & 9 == 0` (nem N nem O) é o canto superior esquerdo, `& 3`
+/// (N e L) o superior direito, `& 12` (S e O) o inferior esquerdo e `& 6` (L e S) o inferior
+/// direito. O que "conecta" com o quê (a água conecta com a ponte de madeira, por exemplo) é
+/// decidido por `Game::tile_neighbors`, não aqui.
+///
+/// Peças de vários tiles não são desenhadas aqui: prédios, a fonte e as árvores (o tile `TREE`
+/// só recebe grama) são pintados por `Game::render` em passes posteriores, e a mina tem sua
+/// própria função, `draw_mine_tile`. Custo O(1) por tile; `Game::render` a chama uma vez por
+/// tile visível a cada quadro.
 pub fn draw_tile(
     cv: &mut Canvas,
     sx: i32,
@@ -139,12 +327,14 @@ pub fn draw_tile(
     tx: i32,
     ty: i32,
     tile: u8,
-    neighbors: u8, // bit0=N, bit1=E, bit2=S, bit3=W same-type connectivity
+    neighbors: u8, // bit0=N, bit1=L, bit2=S, bit3=O: vizinho que conecta
     map: MapId,
     season: Season,
     tick: u32,
 ) {
+    // Bits pseudoaleatórios fixos deste tile (ver `tile_hash`).
     let h = tile_hash(tx, ty);
+    // Paleta da grama por estação: base, realce (claro) e sombra (escuro). No inverno, neve.
     let (grass_base, grass_hi, grass_lo) = match season {
         Season::Primavera => (hex(0x5DAE49), hex(0x76CC58), hex(0x498F38)),
         Season::Verao => (hex(0x63B33B), hex(0x82CA49), hex(0x4D942E)),
@@ -152,10 +342,13 @@ pub fn draw_tile(
         Season::Inverno => (hex(0xBFD6DC), hex(0xD8EBEF), hex(0x9FBAC4)),
     };
 
+    // ---- 1º match: o piso ----
     match tile {
+        // Grama, e tudo o que fica sobre grama (o objeto em si vem no 2º match).
         tiles::GRASS | tiles::FENCE | tiles::FLOWERBED | tiles::SHIPPING_BIN | tiles::WELL | tiles::TROUGH | tiles::STREETLAMP | tiles::TREE | tiles::BERRY_BUSH | tiles::BENCH | tiles::LOG_PILE | tiles::SCARECROW | tiles::SPRINKLER | tiles::SPRINKLER_PLUS | tiles::DECOR_FENCE => {
             cv.rect(sx, sy, 16, 16, grass_base);
-            // Richer lush pixel grass tufts & clover details
+            // Dois tufos de 2–3 px em posições do hash. `& 11` (0b1011) dá 0..=3 ou 8..=11,
+            // então cada tufo cai numa de duas faixas do tile; o `+ 2` afasta da borda.
             let gx = ((h & 11) + 2) as i32;
             let gy = (((h >> 4) & 11) + 2) as i32;
             cv.pset(sx + gx, sy + gy, grass_hi);
@@ -165,6 +358,7 @@ pub fn draw_tile(
             let gy2 = (((h >> 11) & 11) + 2) as i32;
             cv.pset(sx + gx2, sy + gy2, grass_lo);
             cv.pset(sx + gx2 + 1, sy + gy2, grass_hi);
+            // Florzinha em ~1/8 dos tiles (bits 0, 1 e 4 zerados: 19 = 0b10011); laranja no outono.
             if (h & 19) == 0 {
                 let fc = if season == Season::Outono {
                     hex(0xF26D3D)
@@ -177,6 +371,9 @@ pub fn draw_tile(
                 cv.pset(sx + 6, sy + 10, hex(0xFFFFFF));
                 cv.pset(sx + 5, sy + 11, grass_lo);
             }
+            // Detalhes maiores só na grama pura (sob um objeto ficariam escondidos): moita
+            // (1 tile em 5), touceira às vezes com botão amarelo (1 em 9) e flor (1 em 17,
+            // fora do inverno).
             if tile == tiles::GRASS {
                 if (h % 5) == 0 {
                     let x = 2 + ((h >> 5) & 5) as i32;
@@ -204,6 +401,7 @@ pub fn draw_tile(
                 }
             }
         }
+        // Caminho de pedra decorativo (do jogador): lajotas sobre grama, sem auto-tiling.
         tiles::DECOR_PATH => {
             cv.rect(sx, sy, 16, 16, grass_base);
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x9A9D91));
@@ -214,11 +412,14 @@ pub fn draw_tile(
             cv.pset(sx + 4, sy + 3, hex(0xE5DDC6));
         }
         tiles::DIRT_PATH => {
-            // Auto-tiled warm sandy dirt road with organic grassy borders!
+            // Estrada de terra com auto-tiling: base arenosa, marcas em posições do hash e
+            // bordas de grama orgânicas.
             let base = hex(0xC99A63);
             let hi = hex(0xDBAF79);
             let lo = hex(0x9E6F3C);
             cv.rect(sx, sy, 16, 16, base);
+            // Uma mancha clara 2×2 e um pixel escuro em posições do hash; sulco em 1/4 dos tiles e
+            // pedrinha clara em 1/16.
             cv.rect(sx + ((h & 7) as i32) + 2, sy + (((h >> 3) & 7) as i32) + 2, 2, 2, hi);
             cv.pset(sx + (((h >> 6) & 11) as i32) + 2, sy + (((h >> 9) & 11) as i32) + 2, lo);
             if (h & 3) == 0 {
@@ -230,7 +431,9 @@ pub fn draw_tile(
                 cv.pset(sx + 11, sy + 6, lo);
             }
 
-            // Soft organic grass borders on edges not connected to path/door
+            // Borda de grama de 2 px (com um traço escuro) em cada lado SEM vizinho que
+            // conecte. Bits: 1 = N, 4 = S, 8 = O, 2 = L; terra conecta com terra, calçamento
+            // e capacho.
             if (neighbors & 1) == 0 {
                 cv.rect(sx, sy, 16, 2, grass_base);
                 cv.rect(sx + 1, sy + 2, 14, 1, lo);
@@ -248,14 +451,17 @@ pub fn draw_tile(
                 cv.rect(sx + 14, sy, 2, 16, grass_base);
                 cv.rect(sx + 13, sy + 1, 1, 14, lo);
             }
-            // Rounded outer corners
+            // Cantos externos arredondados: 9 = N|O, 3 = N|L, 12 = S|O, 6 = L|S. Se nenhum
+            // dos dois lados do canto conecta, um quadrado 4×4 de grama "arredonda" a quina.
             if (neighbors & 9) == 0 { cv.rect(sx, sy, 4, 4, grass_base); }
             if (neighbors & 3) == 0 { cv.rect(sx + 12, sy, 4, 4, grass_base); }
             if (neighbors & 12) == 0 { cv.rect(sx, sy + 12, 4, 4, grass_base); }
             if (neighbors & 6) == 0 { cv.rect(sx + 12, sy + 12, 4, 4, grass_base); }
         }
         tiles::COBBLESTONE | tiles::FOUNTAIN | tiles::ROSE_INLAY | tiles::RAISED_PLANTER => {
-            // Mineral Town cobblestone with auto-tiled stone curb along grass!
+            // Calçamento da vila (também sob a fonte, o mosaico e o canteiro elevado):
+            // quatro pedras por tile com tons do hash; o meio-fio (auto-tiling) é só do
+            // calçamento comum.
             cv.rect(sx, sy, 16, 16, hex(0x828691));
             let c1 = if (h & 1) == 0 { hex(0xAEB3BF) } else { hex(0xA4ABB8) };
             let c2 = if (h & 2) == 0 { hex(0x9A9FA9) } else { hex(0x9299A7) };
@@ -270,6 +476,7 @@ pub fn draw_tile(
             cv.pset(sx + 1, sy + 6, dark);
             cv.pset(sx + 8, sy + 6, dark);
             cv.pset(sx + 9, sy + 14, dark);
+            // Rachaduras e brilhos ocasionais (1 tile em 7 e 1 em 11).
             if (h % 7) == 0 {
                 cv.rect(sx + 4, sy + 4, 3, 1, dark);
                 cv.pset(sx + 12, sy + 10, hi);
@@ -278,6 +485,7 @@ pub fn draw_tile(
                 cv.rect(sx + 10, sy + 3, 2, 1, dark);
                 cv.pset(sx + 5, sy + 11, hi);
             }
+            // Meio-fio escuro com fio de grama por fora, nos lados sem vizinho.
             if tile == tiles::COBBLESTONE {
                 if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, dark); cv.rect(sx, sy, 16, 1, grass_lo); }
                 if (neighbors & 4) == 0 { cv.rect(sx, sy + 14, 16, 2, dark); cv.rect(sx, sy + 15, 16, 1, grass_lo); }
@@ -286,21 +494,27 @@ pub fn draw_tile(
             }
         }
         tiles::WATER => {
-            // Auto-tiled shimmering pixel water with shoreline banks & animated foam!
+            // Água com auto-tiling: ondas animadas, margem de terra e espuma nos lados sem água.
             let w0 = hex(0x2E7BC2);
             let w1 = hex(0x4CA2E6);
             let bank = hex(0x8A633E);
+            // A espuma alterna entre dois tons a cada 16 quadros.
             let foam = if ((tick / 16) & 1) == 0 { hex(0xD4F2FF) } else { hex(0x8FD4FF) };
             cv.rect(sx, sy, 16, 16, w0);
+            // Deslocamento das duas linhas de onda (0..=7 px): anda 1 px a cada 18 quadros,
+            // com fase `tx·3 + ty·2` por tile para as ondas não andarem todas juntas.
             let shift = ((tick / 18) as i32 + tx * 3 + ty * 2) & 7;
             cv.rect(sx + shift + 2, sy + 5, 5, 1, w1);
             cv.rect(sx + ((shift + 4) & 7) + 3, sy + 11, 5, 1, w1);
+            // Vitória-régia em 1 tile de 13, só longe da margem (máscara 15 = água nos 4 lados).
             if (h % 13) == 0 && neighbors == 15 {
                 cv.rect(sx + 6, sy + 7, 5, 2, hex(0x3E995F));
                 cv.pset(sx + 10, sy + 7, w0);
                 cv.pset(sx + 7, sy + 6, hex(0x77C973));
             }
 
+            // Margens (de fora para dentro): grama escura, faixa de terra e espuma, em cada
+            // lado sem água.
             if (neighbors & 1) == 0 {
                 cv.rect(sx, sy, 16, 2, grass_lo);
                 cv.rect(sx, sy + 2, 16, 1, bank);
@@ -321,13 +535,16 @@ pub fn draw_tile(
                 cv.rect(sx + 13, sy, 1, 16, bank);
                 cv.rect(sx + 12, sy + 1, 1, 14, foam);
             }
+            // Juncos na margem norte (1 em 4): começam 2 px acima, sobre o tile de cima, que
+            // já foi pintado (`Game::render` desenha as linhas de tiles de cima para baixo).
             if (neighbors & 1) == 0 && (h & 3) == 0 {
                 cv.rect(sx + 4, sy - 2, 1, 5, hex(0x3D8D55));
                 cv.rect(sx + 6, sy - 1, 1, 4, hex(0x68AE67));
             }
         }
         tiles::WOOD_FLOOR | tiles::DOOR_MAT | tiles::COUNTER | tiles::BED | tiles::BARREL | tiles::CRATE | tiles::TABLE | tiles::BOOKSHELF | tiles::POTTED_PLANT | tiles::RUG | tiles::DECOR_RUG..=tiles::DECOR_LAMP | tiles::STOVE => {
-            // Warm wooden planks
+            // Assoalho de madeira (e o piso sob a mobília). Na ferraria, piso, barris e
+            // caixotes ficam sobre lajes de pedra; os outros móveis de lá ainda usam tábuas.
             if map == MapId::Blacksmith && matches!(tile, tiles::WOOD_FLOOR | tiles::BARREL | tiles::CRATE) {
                 cv.rect(sx, sy, 16, 16, hex(0x77767A));
                 cv.rect(sx + 1, sy + 1, 7, 7, hex(0x969397));
@@ -337,11 +554,14 @@ pub fn draw_tile(
                 cv.pset(sx + 4, sy + 4, hex(0xB2AA9E));
                 cv.pset(sx + 11, sy + 12, hex(0x56565E));
             } else {
+            // Tons das tábuas por mapa (taverna mais escura, rancho mais clara): p0/p1 alternam as
+            // fileiras e `line` é a junta escura.
             let (p0, p1, line) = match map {
                 MapId::Tavern => (hex(0x9D6841), hex(0x88552F), hex(0x644027)),
                 MapId::RanchShop => (hex(0xC49355), hex(0xAA7842), hex(0x80552E)),
                 _ => (hex(0xB87D4B), hex(0xA36B3B), hex(0x7D4E27)),
             };
+            // Quatro tábuas horizontais de 4 px com tons alternados e uma junta no fim de cada.
             cv.rect(sx, sy, 16, 16, p0);
             cv.rect(sx, sy + 4, 16, 4, p1);
             cv.rect(sx, sy + 12, 16, 4, p1);
@@ -349,8 +569,10 @@ pub fn draw_tile(
             cv.rect(sx, sy + 7, 16, 1, line);
             cv.rect(sx, sy + 11, 16, 1, line);
             cv.rect(sx, sy + 15, 16, 1, line);
+            // Emendas deslocadas por coluna (`tx·5 mod 16`), para não se alinharem entre tiles.
             cv.pset(sx + ((tx * 5) & 15), sy + 1, line);
             cv.pset(sx + ((tx * 5 + 8) & 15), sy + 9, line);
+            // Veios claros na 1ª e na 3ª tábua, em x tirado do hash.
             for y in [1, 9] {
                 let x = 3 + (((h >> (y + 2)) & 7) as i32);
                 cv.rect(sx + x, sy + y, 4, 1, hex(0xC48C57));
@@ -361,7 +583,8 @@ pub fn draw_tile(
             }
         }
         tiles::WALL => {
-            // Cozy interior timber/plaster wall
+            // Parede de interior: reboco claro entre vigas de madeira e rodapé escuro. Fora dos
+            // interiores, `WALL` é só a pegada dos prédios externos, coberta por `draw_building`.
             cv.rect(sx, sy, 16, 16, hex(0x5E402B));
             cv.rect(sx, sy + 2, 16, 10, hex(0xE8D8BE));
             cv.rect(sx, sy + 12, 16, 4, hex(0x7A5438));
@@ -369,6 +592,9 @@ pub fn draw_tile(
             cv.rect(sx + 2, sy + 4, 3, 1, hex(0xF5E8D1));
             cv.pset(sx + 11, sy + 9, hex(0xD2BE9F));
             cv.pset(sx + 7, sy + 14, hex(0xC08A5C));
+            // Detalhes em posições fixas da planta 16×12 dos interiores (`world/maps.rs`):
+            // janelas na 2ª fileira de parede (x = 4 e 11; vidro alaranjado na ferraria), um
+            // quadro em x = 7 e arandelas nas paredes laterais (y = 4 e 7).
             if map.is_indoor() && ty == 1 && (tx == 4 || tx == 11) {
                 let glass = if map == MapId::Blacksmith { hex(0xF7BF72) } else { hex(0x91C5DD) };
                 cv.rect(sx + 1, sy + 1, 14, 12, hex(0x5E3C26));
@@ -388,7 +614,7 @@ pub fn draw_tile(
             }
         }
         tiles::STRAW_FLOOR | tiles::NESTING_BOX | tiles::HAY_BALE => {
-            // Warm golden straw Barn / Coop floor!
+            // Piso de palha do celeiro e do galinheiro (também sob ninhos e fardos de feno).
             cv.rect(sx, sy, 16, 16, hex(0xC9984B));
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0xDEC068));
             cv.rect(sx + ((h & 7) as i32) + 2, sy + (((h >> 3) & 7) as i32) + 3, 5, 1, hex(0xF5DF8B));
@@ -397,15 +623,18 @@ pub fn draw_tile(
             cv.rect(sx + 9, sy + 4, 3, 1, hex(0xA87936));
             cv.pset(sx + 12, sy + 10, hex(0xF5DF8B));
         }
+        // Ids sem piso próprio (placa, paredão, caverna): grama lisa, coberta no 2º match.
         _ => {
             cv.rect(sx, sy, 16, 16, grass_base);
         }
     }
 
-    // Tile overlay props
+    // ---- 2º match: o objeto por cima do piso ----
     match tile {
         tiles::STOVE => {
-            // Two-tile iron stove with brass knobs and an animated ember.
+            // Fogão de ferro de dois tiles. A metade esquerda (tx = 12, posição fixa do fogão
+            // na casa, em `world/maps.rs`) tem a brasa, que troca de cor a cada 20 quadros; a
+            // direita, os botões.
             cv.rect(sx, sy + 3, 16, 11, hex(0x3D4247));
             cv.rect(sx, sy + 2, 16, 3, hex(0x6E7476));
             cv.rect(sx + 1, sy + 4, 14, 1, hex(0xA1A19A));
@@ -421,7 +650,8 @@ pub fn draw_tile(
             cv.rect(sx + 11, sy + 13, 3, 2, hex(0x26292A));
         }
         tiles::CLIFF => {
-            // Weathered rock face around the mine mouth.
+            // Paredão de rocha em volta da boca da mina: sombra no lado oeste e luz no topo
+            // quando não há paredão vizinho daquele lado.
             cv.rect(sx, sy, 16, 16, hex(0x444B52));
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x636B6D));
             cv.rect(sx + 2, sy + 2, 11, 3, hex(0x7F8580));
@@ -433,7 +663,8 @@ pub fn draw_tile(
             if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, hex(0x9A9B8F)); }
         }
         tiles::SIGN => {
-            // A small pickaxe sign marks the trail before the bridge ends.
+            // Plaquinha com uma picareta que marca a trilha da mina (na vila, a leste da
+            // ponte, e na montanha).
             cv.rect(sx + 7, sy + 7, 2, 9, hex(0x513729));
             cv.rect(sx + 2, sy + 2, 12, 8, hex(0x4D3223));
             cv.rect(sx + 3, sy + 3, 10, 6, hex(0xB9844D));
@@ -443,7 +674,8 @@ pub fn draw_tile(
             cv.pset(sx + 5, sy + 6, hex(0xE7E7CE));
         }
         tiles::CAVE_ENTRANCE => {
-            // Town cave entrance: dark arch framed by weathered stone.
+            // Entrada da caverna (mapa da montanha): arco escuro emoldurado por pedra. A
+            // fachada maior de `draw_mountain_cave` é pintada por cima depois.
             cv.rect(sx, sy, 16, 16, hex(0x736B62));
             cv.rect(sx + 2, sy + 3, 12, 13, hex(0x302D39));
             cv.rect(sx + 4, sy + 5, 8, 11, hex(0x101924));
@@ -454,7 +686,9 @@ pub fn draw_tile(
             cv.pset(sx + 8, sy + 8, hex(0xC8FFFF));
         }
         tiles::FENCE => {
-            // Auto-connected wooden fence rails + outlined post!
+            // Cerca com auto-tiling: trilhos horizontais para O (8) e L (2) quando há cerca
+            // (ou parede) daquele lado, trilho vertical para N (1) e S (4) e, sempre, o
+            // mourão no centro.
             let out = hex(0x3B2110);
             let rail_hi = hex(0xBD7E48);
             let rail_lo = hex(0x8F5A30);
@@ -474,26 +708,26 @@ pub fn draw_tile(
             if (neighbors & 4) != 0 {
                 cv.rect(sx + 6, sy + 12, 4, 4, rail_lo);
             }
-            // Center vertical post
+            // Mourão central, com contorno
             cv.rect(sx + 5, sy + 2, 6, 13, out);
             cv.rect(sx + 6, sy + 3, 4, 11, rail_hi);
             cv.rect(sx + 6, sy + 2, 4, 2, hex(0xDFB07A));
         }
         tiles::NESTING_BOX => {
-            // Cozy Chicken Nesting Box (inside Galinheiro!)
+            // Ninho de galinha (no galinheiro)
             cv.rect(sx + 1, sy + 2, 14, 12, hex(0x5C361B));
             cv.rect(sx + 2, sy + 3, 12, 10, hex(0x8C5630));
-            cv.rect(sx + 3, sy + 6, 10, 6, hex(0xF0D269)); // Soft golden nest hay
+            cv.rect(sx + 3, sy + 6, 10, 6, hex(0xF0D269)); // Palha dourada do ninho
             cv.pset(sx + 5, sy + 8, hex(0xFFF3A8));
             cv.pset(sx + 10, sy + 9, hex(0xFFF3A8));
         }
         tiles::DOOR_MAT => {
-            // Welcome mat / doorway warp
+            // Capacho: marca a porta / ponto de troca de mapa
             cv.rect(sx + 2, sy + 3, 12, 10, hex(0xC44747));
             cv.rect_outline(sx + 2, sy + 3, 12, 10, hex(0xF0C665));
         }
         tiles::COUNTER => {
-            // Polished shop counter
+            // Balcão de loja; a cada 3 colunas (`tx % 3 == 0`) expõe mercadorias conforme a loja.
             cv.rect(sx, sy + 2, 16, 12, hex(0x6E4223));
             cv.rect(sx, sy + 2, 16, 5, hex(0xCFA06B));
             cv.rect(sx, sy + 7, 16, 1, hex(0x4A2B15));
@@ -527,7 +761,9 @@ pub fn draw_tile(
             }
         }
         tiles::FLOWERBED => {
-            // Lush flowerbed
+            // Canteiro de flores. Não varia por mapa: nos interiores, onde `world/maps.rs`
+            // usa este id como "vaso de planta" nos cantos, o 2D desenha o mesmo canteiro
+            // sobre grama; é o HD-2D (`scene/interior.rs`) que o transforma num vaso.
             cv.rect(sx + 1, sy + 2, 14, 12, hex(0x3B8236));
             let c_a = hex(0xFF6B97);
             let c_b = hex(0xFFD94A);
@@ -538,18 +774,18 @@ pub fn draw_tile(
             cv.rect(sx + 11, sy + 9, 3, 3, c_a);
         }
         tiles::SHIPPING_BIN => {
-            // Stardew-style Shipping Bin!
+            // Caixa de envio no estilo de Stardew Valley (cada tile desenha uma caixa inteira)
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
             cv.rect(sx + 1, sy + 4, 14, 11, hex(0x7A4924));
             cv.rect(sx + 2, sy + 5, 12, 9, hex(0xA86A38));
             cv.rect(sx + 1, sy + 2, 14, 4, hex(0xC9884B));
             cv.rect(sx + 1, sy + 6, 14, 1, hex(0x4A2B13));
-            // Iron bands
+            // Cintas de ferro
             cv.rect(sx + 3, sy + 2, 2, 12, hex(0x525866));
             cv.rect(sx + 11, sy + 2, 2, 12, hex(0x525866));
         }
         tiles::WELL => {
-            // Stone water well
+            // Poço de pedra com água e telhadinho
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 3);
             cv.rect(sx + 2, sy + 6, 12, 8, hex(0x7C828D));
             cv.rect(sx + 3, sy + 7, 10, 6, hex(0x9BA1AD));
@@ -559,21 +795,21 @@ pub fn draw_tile(
             cv.rect(sx + 1, sy, 14, 3, hex(0xB84A39));
         }
         tiles::TROUGH => {
-            // Animal feed trough (Cocho)
+            // Cocho de ração dos animais
             cv.rect(sx + 1, sy + 5, 14, 8, hex(0x754724));
-            cv.rect(sx + 2, sy + 6, 12, 5, hex(0xE8C252)); // Golden hay!
+            cv.rect(sx + 2, sy + 6, 12, 5, hex(0xE8C252)); // Feno dourado
             cv.pset(sx + 5, sy + 7, hex(0xFFF099));
             cv.pset(sx + 10, sy + 8, hex(0xCCA033));
         }
         tiles::BED => {
-            // Cozy Farmhouse Bed
+            // Cama da casa da fazenda
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0x6E4223));
-            cv.rect(sx + 2, sy + 2, 12, 4, hex(0xFFF7EB)); // Pillow
-            cv.rect(sx + 2, sy + 6, 12, 8, hex(0xD94E5A)); // Warm quilt
+            cv.rect(sx + 2, sy + 2, 12, 4, hex(0xFFF7EB)); // Travesseiro
+            cv.rect(sx + 2, sy + 6, 12, 8, hex(0xD94E5A)); // Colcha
             cv.rect(sx + 2, sy + 6, 12, 2, hex(0xF59AA2));
         }
         tiles::STREETLAMP => {
-            // Iron streetlamp
+            // Poste de ferro; à noite `Game::render` soma um brilho em volta (`add_light`)
             cv.ellipse_shadow(sx + 8, sy + 14, 4, 2);
             cv.rect(sx + 7, sy + 3, 2, 12, hex(0x303642));
             cv.rect(sx + 5, sy + 13, 6, 2, hex(0x303642));
@@ -581,10 +817,11 @@ pub fn draw_tile(
             cv.rect_outline(sx + 4, sy - 1, 8, 5, hex(0x303642));
         }
         tiles::FOUNTAIN => {
-            // Fountain base tile (full fountain drawn in building/prop pass so neighbor tiles never clip it!)
+            // Nada aqui: a fonte inteira (2×2 tiles) é pintada por `draw_fountain` no passe
+            // de prédios, depois de todo o chão, para que nenhum tile vizinho a recorte.
         }
         tiles::BERRY_BUSH => {
-            // Rounded berry bush with two leaf tones and seasonal fruit.
+            // Arbusto arredondado, dois tons de folha e frutinhas da estação (laranja no outono).
             cv.ellipse_shadow(sx + 8, sy + 13, 7, 2);
             cv.rect(sx + 3, sy + 7, 11, 7, hex(0x245E2E));
             cv.rect(sx + 2, sy + 5, 12, 7, hex(0x36863A));
@@ -650,6 +887,8 @@ pub fn draw_tile(
             cv.pset(sx + 5, sy + 3, hex(0xEF7996));
         }
         tiles::RUG => {
+            // Tapete com auto-tiling: a franja clara só aparece nos lados sem tapete vizinho,
+            // então vários tiles formam um tapete grande.
             let red = hex(0xA84550);
             cv.rect(sx, sy, 16, 16, red);
             cv.rect(sx + 2, sy + 2, 12, 12, hex(0xCB7A5E));
@@ -717,6 +956,7 @@ pub fn draw_tile(
             cv.rect(sx + 7, sy + 10, 3, 2, hex(0xE29C62));
         }
         tiles::DECOR_FENCE => {
+            // Cerca de jardim: só trilhos horizontais (O = 8, L = 2), conectando com cercas iguais.
             let rail = hex(0xAB7744);
             let shade = hex(0x6B4429);
             if neighbors & 8 != 0 { cv.rect(sx, sy + 5, 8, 2, rail); cv.rect(sx, sy + 10, 8, 2, shade); }
@@ -757,6 +997,7 @@ pub fn draw_tile(
             cv.rect(sx + 5, sy + 13, 6, 2, hex(0x6A4A36));
         }
         tiles::SPRINKLER | tiles::SPRINKLER_PLUS => {
+            // Irrigador (o avançado é dourado); os respingos piscam a cada 18 quadros.
             let advanced = tile == tiles::SPRINKLER_PLUS;
             let metal = if advanced { hex(0xD0B15D) } else { hex(0x9AAEB8) };
             cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
@@ -778,12 +1019,18 @@ pub fn draw_tile(
     }
 }
 
+/// Desenha a fachada de pedra da boca da mina, um bloco de 5×5 tiles (80×80 px).
+///
+/// `sx`, `sy` é o canto superior esquerdo na tela. `Game::render` a chama uma vez por quadro no
+/// mapa da montanha, com o canto no tile (27, 9), depois do chão: a fachada cobre os tiles de
+/// `CLIFF` e de `CAVE_ENTRANCE` (x 28..=29, y 12..=13) montados em `world/maps.rs`. Pintar a
+/// peça inteira de uma vez evita emendas visíveis entre tiles numa arte grande.
 pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
     let shadow = hex(0x303942);
     let stone = hex(0x626A6C);
     let light = hex(0x9A9D94);
     let moss = hex(0x465D4A);
-    // Broad, uneven stone face with a two-tile-wide dark cave mouth.
+    // Face de pedra larga e irregular, com a boca escura da caverna de dois tiles de largura.
     cv.rect(sx + 5, sy + 4, 71, 44, shadow);
     cv.rect(sx + 2, sy + 12, 77, 34, stone);
     cv.rect(sx + 8, sy + 5, 61, 12, light);
@@ -795,7 +1042,7 @@ pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
     cv.rect(sx + 13, sy + 40, 38, 6, light);
     cv.rect(sx + 12, sy + 45, 5, 35, hex(0x808883));
     cv.rect(sx + 47, sy + 45, 5, 35, hex(0x424D53));
-    // Rock strata, chipped edges and a little moss keep the facade legible.
+    // Estratos de rocha, bordas lascadas e um pouco de musgo deixam a fachada legível.
     for (x, y, w) in [(9, 22, 18), (34, 16, 21), (58, 27, 14), (6, 36, 12), (54, 55, 19)] {
         cv.rect(sx + x, sy + y, w, 3, hex(0x414B51));
         cv.rect(sx + x + 2, sy + y - 2, w - 5, 1, light);
@@ -807,14 +1054,28 @@ pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
     cv.pset(sx + 31, sy + 65, hex(0x66838A));
 }
 
+/// Desenha um tile da mina, com paleta por faixa de andares e rachadura nas rochas golpeadas.
+///
+/// Parâmetros como em `draw_tile`, mais `floor` (andar atual, 1..=100) e `damage` (golpes já
+/// recebidos pela rocha, de `Game::mine_damage`; > 0 desenha uma rachadura).
+///
+/// * Paleta por faixa de andares: 1–25 cinza com brilho verde, 26–50 marrom-avermelhado com
+///   brilho laranja, 51–75 azul com brilho ciano, 76+ roxo com brilho lilás (`glow` também
+///   colore baús, cogumelos e a borda da escada aberta);
+/// * o hash é `tile_hash(tx + andar·3, ty + andar)`: cada andar ganha um padrão próprio de
+///   detalhes no chão;
+/// * primeiro pinta o chão (sempre), depois o objeto do tile (parede, rocha, elevador, escada,
+///   baú, cogumelo).
 pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile: u8, floor: u16, damage: u8, tick: u32) {
     let h = tile_hash(tx + floor as i32 * 3, ty + floor as i32);
+    // (chão, realce do chão, parede, realce da parede, brilho), em 0xRRGGBB.
     let (ground, ground_hi, wall, wall_hi, glow) = match floor {
         1..=25 => (0x343C43, 0x4E5C56, 0x50575B, 0x808982, 0x9FD47D),
         26..=50 => (0x433A3C, 0x66504B, 0x604B47, 0xA5795E, 0xF4B967),
         51..=75 => (0x273849, 0x416078, 0x354F65, 0x6C91A9, 0x72DDF2),
         _ => (0x302C48, 0x55456E, 0x50406A, 0x9476B0, 0xDCA4FF),
     };
+    // Chão com pedrinhas e veios em posições do hash (em 1/16, 1/7, 1/19 e 1/29 dos tiles).
     cv.rect(sx, sy, 16, 16, hex(ground));
     let fx = 2 + (h & 11) as i32;
     let fy = 2 + ((h >> 5) & 11) as i32;
@@ -846,6 +1107,8 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
             if (h & 3) == 0 { cv.pset(sx + 11, sy + 4, hex(glow)); }
         }
         tiles::ROCK..=tiles::CRYSTAL_VEIN => {
+            // Rocha mineável; os veios ganham manchas da cor do minério e um brilho que pisca
+            // com fase própria por tile (`tick / 20 + h`).
             let ore = match tile { tiles::ORE_VEIN => 0xE5A560, tiles::GEM_VEIN => 0xF37AB8, tiles::CRYSTAL_VEIN => 0x75E7F4, _ => wall_hi };
             cv.rect(sx + 2, sy + 12, 13, 3, hex(ground));
             cv.rect(sx + 2, sy + 6, 12, 7, hex(wall));
@@ -858,6 +1121,7 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
                 cv.pset(sx + 7, sy + 5, hex(0xFFF5DA));
                 if ((tick / 20 + h) & 3) == 0 { cv.pset(sx + 12, sy + 3, hex(ore)); }
             }
+            // Rocha já golpeada: rachadura.
             if damage > 0 {
                 cv.rect(sx + 7, sy + 7, 1, 5, hex(ground));
                 cv.rect(sx + 8, sy + 9, 3, 1, hex(ground));
@@ -871,6 +1135,7 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
             for row in [5, 8, 11] { cv.rect(sx + 5, sy + row, 7, 2, hex(0xD7BC7C)); }
         }
         tiles::STAIRS_OPEN | tiles::STAIRS_SEALED => {
+            // Aberta: buraco escuro e borda brilhante. Lacrada: cor de parede, faixa avermelhada.
             let open = tile == tiles::STAIRS_OPEN;
             cv.rect(sx + 1, sy + 2, 14, 12, hex(if open { 0x171A24 } else { wall }));
             cv.rect_outline(sx + 1, sy + 2, 14, 12, hex(if open { glow } else { wall_hi }));
@@ -894,17 +1159,22 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
     }
 }
 
+/// Desenha a fonte ornamental da praça (2×2 tiles = 32×32 px), com água animada.
+///
+/// `Game::render` a chama no passe de prédios da vila, com o canto no tile (24, 16) — a pegada
+/// de tiles `FOUNTAIN` montada em `world/maps.rs`. `sp` (0..=3, muda a cada 10 quadros)
+/// desloca as ondinhas e faz os jatos subirem e descerem 1 px.
 pub fn draw_fountain(cv: &mut Canvas, sx: i32, sy: i32, tick: u32) {
-    // 32x32 (2x2 tiles) ornate stone fountain in Rose Square!
+    // Fonte de pedra de 32×32 (2×2 tiles) da Praça das Rosas: sombra, borda, bacia e água.
     cv.rect(sx + 1, sy + 3, 30, 28, rgba(15, 20, 30, 80));
     cv.rect(sx + 2, sy + 2, 28, 28, hex(0x6D7582));
     cv.rect(sx + 4, sy + 4, 24, 24, hex(0x9BA3B0));
     cv.rect(sx + 6, sy + 6, 20, 20, hex(0x3689D4));
     let sp = ((tick / 10) & 3) as i32;
-    // Shimmering water ripples
+    // Ondinhas que se deslocam com `sp`
     cv.rect(sx + 8 + sp, sy + 10, 5, 1, hex(0x8CD6FF));
     cv.rect(sx + 16 - sp, sy + 21, 6, 1, hex(0x8CD6FF));
-    // Center stone pedestal + cascading water jets!
+    // Pedestal central e jatos d'água que oscilam 1 px (`sp & 1`)
     cv.rect(sx + 13, sy + 11, 6, 10, hex(0xB8C0CC));
     cv.rect(sx + 12, sy + 10, 8, 3, hex(0xDCE2EC));
     cv.rect(sx + 14, sy + 6 - (sp & 1), 4, 5, hex(0xD6F4FF));
@@ -914,18 +1184,27 @@ pub fn draw_fountain(cv: &mut Canvas, sx: i32, sy: i32, tick: u32) {
     cv.pset(sx + 20, sy + 16 + (sp & 1), hex(0xBCEBFF));
 }
 
+/// Desenha uma árvore inteira (sombra, tronco e copa) com o pé no tile cuja tela é (`sx`, `sy`).
+///
+/// A copa vai do topo do tile até 21 px acima dele e transborda 6 px para cada lado, cobrindo
+/// os tiles vizinhos de cima. Por isso `Game::render` chama esta função num passe próprio,
+/// depois do chão e dos personagens; o tile `TREE` em si só recebe grama em `draw_tile`.
+///
+/// `season` escolhe as cores (flores rosadas na primavera, copa laranja no outono, quase
+/// branca no inverno); `sway` (0 ou 1 px) desloca só a copa, simulando vento.
 pub fn draw_tree(cv: &mut Canvas, sx: i32, sy: i32, season: Season, sway: i32) {
     cv.ellipse_shadow(sx + 8, sy + 14, 9, 4);
-    // Trunk
+    // Tronco
     cv.rect(sx + 5, sy + 3, 6, 12, hex(0x6E4224));
     cv.rect(sx + 6, sy + 3, 3, 11, hex(0x8A5632));
-    // Canopy colors by season
+    // Cores da copa por estação: escuro, médio e realce
     let (c_dark, c_mid, c_hi) = match season {
         Season::Primavera => (hex(0x2F7A3E), hex(0x47A34E), hex(0x7CE06C)),
         Season::Verao => (hex(0x266E34), hex(0x3B9642), hex(0x69C955)),
         Season::Outono => (hex(0xA33B24), hex(0xD9652B), hex(0xF5A638)),
         Season::Inverno => (hex(0x4E757A), hex(0x7CA3A8), hex(0xE8F6FA)),
     };
+    // Só a copa balança; o tronco fica parado.
     let ox = sx + sway;
     cv.rect(ox - 4, sy - 12, 24, 14, c_dark);
     cv.rect(ox - 2, sy - 16, 20, 16, c_mid);
@@ -939,7 +1218,7 @@ pub fn draw_tree(cv: &mut Canvas, sx: i32, sy: i32, season: Season, sway: i32) {
     cv.rect(ox + 15, sy - 8, 4, 2, c_mid);
     cv.pset(ox + 4, sy - 8, c_dark);
     cv.pset(ox + 13, sy - 5, c_dark);
-    // Blossoms in spring!
+    // Flores na primavera
     if season == Season::Primavera {
         cv.pset(ox + 2, sy - 14, hex(0xFF9EBB));
         cv.pset(ox + 11, sy - 11, hex(0xFF9EBB));
@@ -947,59 +1226,83 @@ pub fn draw_tree(cv: &mut Canvas, sx: i32, sy: i32, season: Season, sway: i32) {
     }
 }
 
+/// Desenha o que há num canteiro da fazenda: solo arado, obstáculo e cultura, nessa ordem.
+///
+/// `plot` é o `FarmPlot` do tile; `soil_neighbors` é a máscara de `Game::soil_neighbors`
+/// (N = 1, L = 2, S = 4, O = 8: vizinho também arado). `Game::render` a chama para cada tile
+/// visível da fazenda, logo depois de `draw_tile`; `hd2d_sprites::render_obstacle_sprite` a
+/// reaproveita com máscara 0.
+///
+/// Solo com auto-tiling: o retângulo de terra encosta na borda do tile (0 ou 16) do lado em
+/// que há outro canteiro arado e recua 1 px, com contorno escuro, onde não há; assim canteiros
+/// vizinhos se fundem numa só leira. Três sulcos horizontais (y = 4, 8, 12) dão textura, e
+/// terra molhada usa uma paleta mais escura com dois reflexos.
+///
+/// Estágio visual da cultura, passado a `draw_crop_sprite`:
+///
+/// ```text
+/// harvest_ready                 → 3 (madura)
+/// days_grown == 0               → 0 (sementes)
+/// days_grown · 2 < days_to_grow → 1 (broto: primeira metade do ciclo)
+/// senão                         → 2 (crescendo)
+/// ```
 pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_neighbors: u8, tick: u32) {
     if plot.tilled {
+        // Paleta seca ou molhada (mais escura).
         let border = if plot.watered { hex(0x2E180B) } else { hex(0x5E381D) };
         let soil = if plot.watered { hex(0x4F2D17) } else { hex(0x915E38) };
         let ridge = if plot.watered { hex(0x381E0E) } else { hex(0x734727) };
         let hi = if plot.watered { hex(0x694024) } else { hex(0xAD754B) };
 
+        // Limites do retângulo de terra: 0/16 encosta no vizinho arado, 1/15 deixa 1 px de grama.
         let x0 = if (soil_neighbors & 8) != 0 { 0 } else { 1 };
         let x1 = if (soil_neighbors & 2) != 0 { 16 } else { 15 };
         let y0 = if (soil_neighbors & 1) != 0 { 0 } else { 1 };
         let y1 = if (soil_neighbors & 4) != 0 { 16 } else { 15 };
 
         cv.rect(sx + x0, sy + y0, x1 - x0, y1 - y0, soil);
+        // Contorno escuro só nos lados sem vizinho arado.
         if (soil_neighbors & 1) == 0 { cv.rect(sx + x0, sy + y0, x1 - x0, 1, border); }
         if (soil_neighbors & 4) == 0 { cv.rect(sx + x0, sy + y1 - 1, x1 - x0, 1, border); }
         if (soil_neighbors & 8) == 0 { cv.rect(sx + x0, sy + y0, 1, y1 - y0, border); }
         if (soil_neighbors & 2) == 0 { cv.rect(sx + x1 - 1, sy + y0, 1, y1 - y0, border); }
 
+        // Três sulcos: faixa escura de 2 px com uma linha clara logo acima.
         for ry in [4, 8, 12] {
             cv.rect(sx + x0 + 1, sy + ry, (x1 - x0 - 2).max(2), 2, ridge);
             cv.rect(sx + x0 + 1, sy + ry - 1, (x1 - x0 - 2).max(2), 1, hi);
         }
         if plot.watered {
-            // Subtle wet soil sheen!
+            // Reflexos sutis de terra molhada
             cv.pset(sx + 4, sy + 5, hex(0x7DA6C4));
             cv.pset(sx + 11, sy + 10, hex(0x7DA6C4));
         }
     }
 
-    // Obstacles
+    // Obstáculos (ids de `tiles::obstacle`), desenhados sobre o solo
     match plot.obstacle {
         obstacle::WEED => {
-            // Weed
+            // Erva daninha
             cv.rect(sx + 4, sy + 8, 8, 6, hex(0x3E8A34));
             cv.rect(sx + 3, sy + 6, 3, 4, hex(0x59B548));
             cv.rect(sx + 9, sy + 5, 4, 5, hex(0x59B548));
             cv.pset(sx + 6, sy + 5, hex(0x7CE065));
         }
         obstacle::STONE => {
-            // Stone
+            // Pedra
             cv.ellipse_shadow(sx + 8, sy + 13, 6, 2);
             cv.rect(sx + 3, sy + 6, 10, 7, hex(0x6D7380));
             cv.rect(sx + 4, sy + 5, 8, 6, hex(0x949BA8));
             cv.rect(sx + 5, sy + 6, 4, 2, hex(0xB9C0CC));
         }
         obstacle::BRANCH => {
-            // Wood branch / stump
+            // Galho / toco de madeira
             cv.rect(sx + 2, sy + 8, 12, 5, hex(0x6E4223));
             cv.rect(sx + 3, sy + 7, 10, 3, hex(0x966038));
             cv.rect(sx + 11, sy + 8, 2, 3, hex(0xCFA06B));
         }
         obstacle::ORE_ROCK => {
-            // Copper/Gold Ore Rock
+            // Rocha com minério (manchas de cobre e ouro)
             cv.ellipse_shadow(sx + 8, sy + 13, 6, 2);
             cv.rect(sx + 3, sy + 5, 10, 8, hex(0x585E6B));
             cv.rect(sx + 4, sy + 4, 8, 7, hex(0x767E8F));
@@ -1008,13 +1311,14 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
             cv.pset(sx + 7, sy + 5, hex(0xFFAE52));
         }
         obstacle::WILDFLOWER => {
-            // Wildflower
+            // Flor silvestre
             cv.rect(sx + 7, sy + 8, 2, 6, hex(0x3D9436));
             cv.rect(sx + 5, sy + 4, 6, 5, hex(0xFF75A0));
             cv.rect(sx + 7, sy + 6, 2, 2, hex(0xFFE45E));
         }
         obstacle::TALL_GRASS => {
-            // Swaying tall fodder grass
+            // Capim alto que balança: `sw` alterna entre −1 e 0 a cada 20 quadros, com fase pela
+            // posição na tela (`sx`).
             let sw = (((tick / 20) as i32 + sx) & 1) - 1;
             for gx in [3, 6, 9, 12] {
                 cv.rect(sx + gx, sy + 6, 2, 8, hex(0x459939));
@@ -1022,7 +1326,7 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
             }
         }
         obstacle::EGG => {
-            // Fresh Egg laid in pasture!
+            // Ovo fresco botado no pasto
             cv.ellipse_shadow(sx + 8, sy + 13, 4, 2);
             cv.rect(sx + 5, sy + 6, 6, 7, hex(0xF5EFE0));
             cv.rect(sx + 6, sy + 5, 4, 7, hex(0xFFFFFF));
@@ -1030,6 +1334,7 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
         _ => {}
     }
 
+    // Cultura: estágio visual a partir dos dias de crescimento (tabela na doc da função).
     if plot.has_crop {
         if let Some(kind) = CropKind::from_u8(plot.crop) {
             let def = kind.def();
@@ -1047,10 +1352,22 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
     }
 }
 
+/// Desenha uma cultura num estágio visual: 0 sementes, 1 broto, 2 crescendo, 3+ madura.
+///
+/// Os estágios 0 e 1 são iguais para todas as culturas; o 2 ganha detalhes por família (milho
+/// e girassol mais altos, frutíferas com flores, abóbora e melão com ramas); o 3 tem arte
+/// própria para cada uma das 12 `CropKind`. Algumas culturas maduras passam do topo do tile
+/// (até `sy − 6`) e cobrem o tile de cima — isso funciona porque `Game::render` pinta as linhas
+/// de tiles de cima para baixo. O brilho de "pronta para colher" aparece quando
+/// `(tick / 15) & 3 == 0`.
+///
+/// Usada pelo canteiro (`draw_farm_plot`), pelo ícone de colheita (`render_item_icon_buf`, com
+/// `tick = 1`, que deixa o brilho aceso) e pelo atlas de `hd2d_sprites` (`tick = 15`, que o
+/// apaga).
 pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage: u8, tick: u32) {
     match stage {
         0 => {
-            // Planted seeds
+            // Sementes plantadas
             let sc = hex(0xE3C178);
             cv.pset(sx + 5, sy + 6, sc);
             cv.pset(sx + 10, sy + 6, sc);
@@ -1058,7 +1375,7 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
             cv.pset(sx + 11, sy + 11, sc);
         }
         1 => {
-            // Cute green sprouts
+            // Brotinhos verdes
             cv.rect(sx + 7, sy + 8, 2, 5, hex(0x4CA638));
             cv.rect(sx + 4, sy + 6, 3, 2, hex(0x76D957));
             cv.rect(sx + 9, sy + 6, 3, 2, hex(0x76D957));
@@ -1067,7 +1384,7 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
             cv.rect(sx + 6, sy + 12, 4, 1, hex(0x284F24));
         }
         2 => {
-            // Leafy growing plant
+            // Planta crescendo, cheia de folhas
             cv.rect(sx + 4, sy + 5, 8, 8, hex(0x33852E));
             cv.rect(sx + 3, sy + 4, 10, 5, hex(0x52B844));
             cv.rect(sx + 5, sy + 2, 6, 3, hex(0x74D95B));
@@ -1075,6 +1392,7 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
             cv.pset(sx + 4, sy + 5, hex(0xA5E771));
             cv.pset(sx + 11, sy + 6, hex(0xA5E771));
             cv.rect(sx + 5, sy + 10, 2, 2, hex(0x4AA43A));
+            // Detalhe por família: hastes altas, flores das frutíferas, ramas das rasteiras.
             match kind {
                 CropKind::Corn | CropKind::Sunflower => {
                     cv.rect(sx + 7, sy - 2, 2, 7, hex(0x368832));
@@ -1097,14 +1415,14 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
             }
         }
         _ => {
-            // Stage 3: Ripe, distinct pixel art for all 12 crops!
+            // Estágio 3: madura, com pixel art própria para cada uma das 12 culturas
             let leaf_d = hex(0x2D7A2B);
             let leaf_l = hex(0x56BD48);
             match kind {
                 CropKind::Turnip => {
                     cv.rect(sx + 4, sy + 1, 8, 5, leaf_l);
                     cv.rect(sx + 4, sy + 6, 8, 8, hex(0xF5F2FA));
-                    cv.rect(sx + 4, sy + 6, 8, 3, hex(0xA84EC9)); // Purple crown
+                    cv.rect(sx + 4, sy + 6, 8, 3, hex(0xA84EC9)); // Coroa roxa
                     cv.rect(sx + 6, sy + 9, 3, 4, hex(0xFFFFFF));
                 }
                 CropKind::Potato => {
@@ -1127,7 +1445,7 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
                     cv.rect(sx + 6, sy + 7, 2, 4, hex(0xFFA347));
                 }
                 CropKind::Tomato => {
-                    cv.rect(sx + 7, sy - 1, 2, 14, hex(0x7A512E)); // Stake
+                    cv.rect(sx + 7, sy - 1, 2, 14, hex(0x7A512E)); // Tutor (estaca)
                     cv.rect(sx + 3, sy + 2, 10, 10, leaf_d);
                     cv.rect(sx + 4, sy + 1, 8, 6, leaf_l);
                     cv.rect(sx + 3, sy + 5, 4, 4, hex(0xEB2F2F));
@@ -1181,7 +1499,7 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
                     cv.rect(sx + 4, sy + 2, 8, 7, hex(0xFFFFFF));
                 }
             }
-            // Subtle ripe sparkle pulse!
+            // Brilho de "madura" que pisca: aceso em 1 de cada 4 janelas de 15 quadros
             if ((tick / 15) & 3) == 0 {
                 cv.pset(sx + 2, sy + 1, hex(0xFFF9B0));
                 cv.pset(sx + 1, sy + 2, hex(0xFFFFFF));
@@ -1191,6 +1509,27 @@ pub fn draw_crop_sprite(cv: &mut Canvas, sx: i32, sy: i32, kind: CropKind, stage
     }
 }
 
+/// Desenha a fachada de um prédio externo (casa, celeiro, galinheiro, lojas da vila).
+///
+/// Parâmetros:
+///
+/// * `sx`, `sy`: canto superior esquerdo da pegada na tela, em pixels;
+/// * `w_tiles`, `h_tiles`: tamanho da pegada em tiles (a mesma área marcada como `WALL` em
+///   `world/maps.rs`, que dá a colisão);
+/// * `roof_col`, `wall_col`: cores do telhado e da parede (formato `rgba`);
+/// * `door_offset_tiles`: coluna da porta, em tiles a partir da esquerda (o `DOOR_MAT` do
+///   mapa fica nessa coluna, na última fileira da pegada);
+/// * `sign_kind`: placa à direita da porta (0 nenhuma, 1 armazém, 2 rancho, 3 ferraria,
+///   4 taverna);
+/// * `is_night`: janelas acesas (âmbar) em vez de azul-céu.
+///
+/// Layout: o telhado ocupa os 55% de cima (`roof_h`), a parede o resto, e a porta (20 px de
+/// altura) encosta na base. Há uma janela perto de cada canto, omitida se ficar a 14 px ou
+/// menos da porta. Os tons de sombra, contorno e realce são derivados das cores base com
+/// `darken`/`blend`.
+///
+/// `Game::render` a chama no passe de prédios, depois de todo o chão. As posições dos prédios
+/// estão repetidas à mão em `render` e em `world/maps.rs`: mover um prédio exige mudar os dois.
 pub fn draw_building(
     cv: &mut Canvas,
     sx: i32,
@@ -1207,14 +1546,14 @@ pub fn draw_building(
     let ph = h_tiles * 16;
     let roof_h = (ph * 55) / 100;
 
-    // Ground shadow
+    // Sombra no chão
     cv.rect(sx + 3, sy + ph - 2, pw, 5, rgba(15, 20, 30, 80));
 
-    // Walls
+    // Paredes
     cv.rect(sx + 2, sy + roof_h - 4, pw - 4, ph - roof_h + 4, wall_col);
     cv.rect_outline(sx + 2, sy + roof_h - 4, pw - 4, ph - roof_h + 4, darken(wall_col, 65, 100));
 
-    // Timber beams
+    // Vigas de madeira (nos cantos e a cada 18 px) e, embaixo, um rodapé de pedra
     let beam = hex(0x593A22);
     cv.rect(sx + 2, sy + roof_h - 4, 3, ph - roof_h + 4, beam);
     cv.rect(sx + pw - 5, sy + roof_h - 4, 3, ph - roof_h + 4, beam);
@@ -1227,7 +1566,8 @@ pub fn draw_building(
         cv.rect(wx, sy + ph - 5, 1, 2, hex(0x5E5A59));
     }
 
-    // Pitched shingled roof
+    // Telhado de telhas: faixas escuras a cada 6 px, com as telhas desencontradas entre fileiras
+    // (início em 2 ou 8 px)
     let roof_dark = darken(roof_col, 72, 100);
     let roof_hi = blend(roof_col, hex(0xFFFFFF), 45);
     cv.rect(sx - 2, sy + 4, pw + 4, roof_h, roof_col);
@@ -1242,21 +1582,21 @@ pub fn draw_building(
     }
     cv.rect_outline(sx - 2, sy + 4, pw + 4, roof_h, darken(roof_col, 50, 100));
 
-    // Chimney
+    // Chaminé
     cv.rect(sx + pw - 16, sy - 8, 9, 14, hex(0x8C4A3E));
     cv.rect(sx + pw - 17, sy - 9, 11, 3, hex(0x633229));
 
-    // Door
+    // Porta
     let dx = sx + door_offset_tiles * 16;
     let dy = sy + ph - 20;
     cv.rect(dx + 1, dy, 14, 20, hex(0x4F2D18));
     cv.rect(dx + 3, dy + 2, 10, 18, hex(0x7D4A28));
     cv.rect(dx + 4, dy + 3, 2, 15, hex(0x966039));
     cv.rect(dx + 8, dy + 3, 1, 15, hex(0x5D361D));
-    cv.rect(dx + 10, dy + 10, 2, 2, hex(0xFFD24D)); // Golden doorknob
+    cv.rect(dx + 10, dy + 10, 2, 2, hex(0xFFD24D)); // Maçaneta dourada
     cv.rect(dx - 2, dy + 19, 20, 2, hex(0xB2A695));
 
-    // Cozy windows (glow warm amber at dusk/night!)
+    // Janelas (âmbar com `is_night`), omitidas se ficarem a 14 px ou menos da porta
     let win_col = if is_night { hex(0xFFE17D) } else { hex(0x8ED2FF) };
     for wx in [sx + 10, sx + pw - 24] {
         if (wx - dx).abs() > 14 {
@@ -1266,14 +1606,14 @@ pub fn draw_building(
             cv.rect(wx - 2, sy + roof_h + 5, 2, 9, hex(0x8D603B));
             cv.rect(wx + 12, sy + roof_h + 5, 2, 9, hex(0x8D603B));
             cv.pset(wx + 3, sy + roof_h + 7, hex(0xE9F4FF));
-            // Flowerbox under window!
+            // Floreira sob a janela
             cv.rect(wx - 1, sy + roof_h + 15, 14, 3, hex(0x7D4A28));
             cv.pset(wx + 2, sy + roof_h + 14, hex(0xFF6B8B));
             cv.pset(wx + 9, sy + roof_h + 14, hex(0xFFE059));
         }
     }
 
-    // Hanging shop signboard icon!
+    // Placa pendurada com o ícone da loja
     if sign_kind > 0 {
         let sgx = dx + 18;
         let sgy = dy - 2;
@@ -1281,23 +1621,23 @@ pub fn draw_building(
         cv.rect_outline(sgx, sgy, 14, 12, hex(0x593A22));
         match sign_kind {
             1 => {
-                // Seed/Turnip sign (General Store)
+                // Nabo (armazém geral)
                 cv.rect(sgx + 5, sgy + 2, 4, 3, hex(0x4BB543));
                 cv.rect(sgx + 4, sgy + 5, 6, 5, hex(0xA84EC9));
             }
             2 => {
-                // Cow/Ranch sign
+                // Vaca (rancho)
                 cv.rect(sgx + 3, sgy + 3, 8, 6, hex(0xFFFFFF));
                 cv.rect(sgx + 4, sgy + 3, 3, 3, hex(0x2B2D38));
                 cv.rect(sgx + 4, sgy + 7, 6, 3, hex(0xFFA6B8));
             }
             3 => {
-                // Blacksmith anvil/pickaxe sign
+                // Bigorna e picareta (ferraria)
                 cv.rect(sgx + 3, sgy + 6, 8, 4, hex(0x4A5263));
                 cv.rect(sgx + 5, sgy + 3, 4, 3, hex(0xF08B3E));
             }
             4 => {
-                // Tavern mug/cake sign
+                // Caneca / bolo (taverna)
                 cv.rect(sgx + 4, sgy + 4, 6, 6, hex(0xE09B36));
                 cv.rect(sgx + 4, sgy + 2, 6, 3, hex(0xFFFFFF));
             }
@@ -1306,6 +1646,17 @@ pub fn draw_building(
     }
 }
 
+/// Desenha um animal de criação (galinha, vaca ou ovelha) e o balão de emoção acima dele.
+///
+/// `sx`, `sy`: canto superior esquerdo de uma célula de ~16×16 px na tela (`Game::render`
+/// passa `Animal::x/y` menos a câmera, sem deslocamento). Quando o animal anda
+/// (`|vx| + |vy| > 0,1`), o corpo sobe 1 px nas fases ímpares de `anim_phase`, mas a sombra e
+/// as patas ficam presas ao chão (`sy`): é o "pulinho" da caminhada. `dir == 3` vira a cabeça
+/// para a direita.
+///
+/// Balões: coração enquanto `emote_timer > 0` com `emote_kind == 1` (carinho); estrelinha
+/// piscando (a cada 30 quadros) quando `product_ready`. O balão sobe e desce 1 px a cada 8
+/// quadros. Também usada por `hd2d_sprites::render_animal_sprite`.
 pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
     let bob = if (a.vx.abs() + a.vy.abs()) > 0.1 {
         (a.anim_phase as i32) & 1
@@ -1313,32 +1664,32 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
         0
     };
     let y = sy - bob;
-    let flip = a.dir == 3; // facing right
+    let flip = a.dir == 3; // virado para a direita (dir 3)
     let out = hex(0x24191E);
 
     match a.kind {
         AnimalKind::Chicken => {
             cv.ellipse_shadow(sx + 8, sy + 14, 5, 2);
-            // 1px dark silhouette outline + plump white body
+            // Contorno escuro de 1 px e corpo branco rechonchudo
             cv.rect(sx + 3, y + 5, 10, 8, out);
             cv.rect(sx + 4, y + 4, 8, 9, out);
             cv.rect(sx + 4, y + 6, 8, 6, hex(0xFFFDF7));
             cv.rect(sx + 5, y + 5, 6, 7, hex(0xFFFFFF));
-            cv.rect(sx + 4, y + 10, 8, 2, hex(0xE8DEC8)); // Shaded belly
-            // Wing
+            cv.rect(sx + 4, y + 10, 8, 2, hex(0xE8DEC8)); // Barriga sombreada
+            // Asa
             cv.rect(sx + 6, y + 7, 4, 3, hex(0xE0D4BE));
             cv.rect(sx + 7, y + 7, 2, 1, hex(0xFFFFFF));
             cv.pset(sx + 10, y + 9, hex(0xBFB39E));
             cv.rect(if flip { sx + 2 } else { sx + 12 }, y + 5, 2, 3, hex(0xF2EBDD));
-            // Red comb, wattle & beak
+            // Crista, barbela e bico
             let hx = if flip { sx + 9 } else { sx + 4 };
             let bx = if flip { sx + 13 } else { sx + 2 };
             cv.rect(hx, y + 2, 3, 2, hex(0xE63946));
             cv.pset(bx, y + 6, hex(0xFFA826));
             cv.pset(bx, y + 7, hex(0xD94545));
-            cv.pset(if flip { sx + 10 } else { sx + 5 }, y + 5, out); // eye
+            cv.pset(if flip { sx + 10 } else { sx + 5 }, y + 5, out); // olho
             cv.pset(if flip { sx + 10 } else { sx + 5 }, y + 4, hex(0xFFFFFF));
-            // Feet
+            // Pés (presos ao chão: usam `sy`, não `y`)
             cv.pset(sx + 6, sy + 13, hex(0xEB9426));
             cv.pset(sx + 9, sy + 13, hex(0xEB9426));
             cv.rect(sx + 5, sy + 14, 3, 1, hex(0xEB9426));
@@ -1346,7 +1697,7 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
         }
         AnimalKind::Cow => {
             cv.ellipse_shadow(sx + 8, sy + 15, 8, 3);
-            // Outlined plump spotted dairy cow!
+            // Vaca leiteira malhada, com contorno
             cv.rect(sx, y + 3, 16, 10, out);
             cv.rect(sx + 1, y + 4, 14, 8, hex(0xFFFFFF));
             cv.rect(sx + 1, y + 10, 14, 2, hex(0xE0D8CE));
@@ -1358,14 +1709,14 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             let tail_x = if flip { sx } else { sx + 15 };
             cv.rect(tail_x, y + 6, 2, 5, hex(0xE0D8CE));
             cv.rect(tail_x, y + 10, 2, 2, out);
-            // Pink udder
+            // Úbere rosado
             cv.rect(sx + 6, y + 12, 4, 2, hex(0xFF9EB5));
             cv.pset(sx + 7, sy + 14, hex(0xD9778E));
             cv.pset(sx + 9, sy + 14, hex(0xD9778E));
-            // Legs
+            // Pernas
             cv.rect(sx + 2, sy + 12, 2, 3, out);
             cv.rect(sx + 12, sy + 12, 2, 3, out);
-            // Head + pink snout + horns + golden bell
+            // Cabeça, focinho rosado, chifres e sino dourado
             let hx = if flip { sx + 10 } else { sx - 2 };
             cv.rect(hx - 1, y + 1, 9, 9, out);
             cv.rect(hx, y + 2, 7, 7, hex(0xFFFFFF));
@@ -1383,7 +1734,7 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
         AnimalKind::Sheep => {
             cv.ellipse_shadow(sx + 8, sy + 15, 7, 3);
             if a.wool_days == 0 {
-                // Outlined cloud-fluffy wool coat!
+                // Lã cheia (`wool_days == 0`: pronta para tosquiar), fofa como nuvem
                 cv.rect(sx, y + 2, 16, 11, out);
                 cv.rect(sx + 2, y + 1, 12, 12, out);
                 cv.rect(sx + 1, y + 3, 14, 9, hex(0xEDE3CE));
@@ -1395,15 +1746,15 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
                 }
                 cv.pset(sx + 7, y + 6, hex(0xC9BEA9));
             } else {
-                // Outlined cute shorn coat!
+                // Tosquiada: corpo menor, lã curta
                 cv.rect(sx + 2, y + 5, 12, 7, out);
                 cv.rect(sx + 3, y + 6, 10, 5, hex(0xE6D8C5));
                 cv.rect(sx + 4, y + 7, 7, 1, hex(0xF4EBDD));
             }
-            // Legs
+            // Pernas
             cv.rect(sx + 4, sy + 12, 2, 3, hex(0x3B2A23));
             cv.rect(sx + 10, sy + 12, 2, 3, hex(0x3B2A23));
-            // Cute dark face
+            // Cara escura
             let hx = if flip { sx + 10 } else { sx };
             cv.rect(hx - 1, y + 3, 8, 7, out);
             cv.rect(hx, y + 4, 6, 5, hex(0x4A3830));
@@ -1414,7 +1765,7 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
         }
     }
 
-    // Floating emote bubble above animal
+    // Balão acima do animal, subindo e descendo 1 px a cada 8 quadros
     if a.emote_timer > 0.0 || (a.product_ready && ((tick / 30) & 1) == 0) {
         let ey = y - 8 - (((tick / 8) & 1) as i32);
         if a.emote_timer > 0.0 && a.emote_kind == 1 {
@@ -1428,12 +1779,18 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
     }
 }
 
+/// Desenha um bichinho de cenário: borboleta (`kind == 0`) ou pardal (`kind != 0`).
+///
+/// O pixel de sombra fica no chão (`sy`) e o corpo sobe `Critter::z` pixels (altura de voo),
+/// o que separa visualmente "onde está" de "a que altura voa". A borboleta bate asas a cada 5
+/// quadros, com fase própria (`phase`); o pardal só bate asas no ar (`z > 1`) e olha para o
+/// lado em que anda (`vx`). `Game::render` só chama esta função ao ar livre, sem chuva e de dia.
 pub fn draw_critter(cv: &mut Canvas, sx: i32, sy: i32, c: &Critter, tick: u32) {
     let gy = sy;
     let ay = sy - (c.z as i32);
     cv.pset(sx + 1, gy + 3, rgba(15, 20, 30, 75));
     if c.kind == 0 {
-        // Fluttering butterfly!
+        // Borboleta batendo asas
         let flap = ((tick / 5 + (c.phase as u32)) & 1) == 0;
         let col = hex(c.color & 0xFFFFFF);
         cv.rect(sx + 2, ay, 1, 3, hex(0x2B2129));
@@ -1447,7 +1804,7 @@ pub fn draw_critter(cv: &mut Canvas, sx: i32, sy: i32, c: &Critter, tick: u32) {
             cv.rect(sx + 3, ay, 1, 2, col);
         }
     } else {
-        // Cute little sparrow bird!
+        // Pardalzinho
         let flap = c.z > 1.0 && ((tick / 4) & 1) == 0;
         let flip = c.vx >= 0.0;
         cv.rect(sx, ay, 5, 3, hex(0x8C5E3C));
@@ -1460,6 +1817,10 @@ pub fn draw_critter(cv: &mut Canvas, sx: i32, sy: i32, c: &Critter, tick: u32) {
     }
 }
 
+/// Desenha um coraçãozinho de 7×6 px com canto superior esquerdo em (`x`, `y`).
+///
+/// Usado nas partículas de carinho, no indicador de romance sobre moradores, nos balões dos
+/// animais e no retrato com humor alto.
 pub fn draw_mini_heart(cv: &mut Canvas, x: i32, y: i32, col: u32) {
     cv.rect(x + 1, y, 2, 2, col);
     cv.rect(x + 4, y, 2, 2, col);
@@ -1469,6 +1830,23 @@ pub fn draw_mini_heart(cv: &mut Canvas, x: i32, y: i32, col: u32) {
     cv.pset(x + 3, y + 5, col);
 }
 
+/// Desenha uma pessoa (jogador ou morador) em pixel art com contorno, nas quatro direções.
+///
+/// Parâmetros:
+///
+/// * `sx`, `sy`: referência na tela. Os pés ficam em `sy + 9..=sy + 13` e a sombra centrada
+///   em `sy + 14`; a cabeça começa em `sy − 6`. `Game::render` passa `(x − 8, y − 10)` da
+///   posição do personagem, centralizando-o;
+/// * `dir`: 0 frente (baixo), 1 costas (cima), 2 esquerda, 3 direita — os dois últimos usam
+///   um perfil lateral de verdade, não um espelho da frente;
+/// * `walk_frame`: quadro do ciclo de caminhada, 0..=3 (`walk_anim as u8 & 3`); nos quadros
+///   1 e 3 o corpo sobe 1 px e uma perna avança;
+/// * `skin`, `hair`, `outfit`, `accent`: cores base; realces e sombras são derivados com
+///   `blend` (misturando com branco ou com a cor do contorno);
+/// * `has_straw_hat`: chapéu de palha (só o jogador).
+///
+/// Ordem de pintura: sombra, pés, tronco, cabeça, cabelo e rosto e, por último, o chapéu, cada
+/// parte com contorno escuro de 1 px. Também usada por `hd2d_sprites` (fazendeiro e moradores).
 pub fn draw_humanoid(
     cv: &mut Canvas,
     sx: i32,
@@ -1481,9 +1859,12 @@ pub fn draw_humanoid(
     accent: u32,
     has_straw_hat: bool,
 ) {
+    // Pulinho da caminhada: nos quadros 1 e 3 o corpo sobe 1 px. `y` é o topo da cabeça; pés e
+    // sombra usam `sy` e ficam parados.
     let bob = if walk_frame == 1 || walk_frame == 3 { 1 } else { 0 };
     let y = sy - 6 - bob;
     let out = hex(0x23191E);
+    // Tons derivados: realces misturam com branco, sombras com a cor do contorno.
     let hair_hi = blend(hair, hex(0xFFFFFF), 55);
     let boots = hex(0x4A2E1B);
     let outfit_hi = blend(outfit, hex(0xFFFFFF), 45);
@@ -1494,11 +1875,12 @@ pub fn draw_humanoid(
     cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
 
     if dir == 2 || dir == 3 {
-        // True side-profile sprite for Left (2) and Right (3)!
+        // Perfil lateral de verdade para esquerda (2) e direita (3)
         let right = dir == 3;
+        // Passada: as botas se afastam ±2 px nos quadros 1 e 3.
         let stride = if walk_frame == 1 { 2 } else if walk_frame == 3 { -2 } else { 0 };
 
-        // Side-stepping boots with outline
+        // Botas em passada, com contorno
         cv.rect(sx + 5 + stride, sy + 9, 3, 5, out);
         cv.rect(sx + 8 - stride, sy + 9, 3, 5, out);
         cv.rect(sx + 6 + stride, sy + 10, 2, 3, boots);
@@ -1506,7 +1888,7 @@ pub fn draw_humanoid(
         cv.pset(sx + 6 + stride, sy + 11, hex(0x765033));
         cv.pset(sx + 9 - stride, sy + 11, hex(0x765033));
 
-        // Profile torso
+        // Tronco de perfil
         cv.rect(sx + 4, y + 9, 8, 8, out);
         cv.rect(sx + 5, y + 10, 6, 6, outfit);
         cv.rect(sx + 6, y + 11, 4, 5, accent);
@@ -1514,36 +1896,37 @@ pub fn draw_humanoid(
         cv.rect(sx + 5, y + 15, 6, 1, outfit_lo);
         cv.pset(sx + 8, y + 13, hex(0xE7C477));
 
-        // Profile head + hair
+        // Cabeça e cabelo de perfil (o cabelo fica na nuca, do lado oposto ao olhar)
         cv.rect(sx + 3, y + 1, 10, 9, out);
         cv.rect(sx + 4, y + 2, 8, 7, skin);
         cv.rect(sx + 6, y + 3, 3, 1, skin_hi);
         if right {
             cv.rect(sx + 3, y + 1, 6, 7, hair);
             cv.rect(sx + 4, y + 1, 6, 2, hair_hi);
-            cv.pset(sx + 10, y + 5, out); // Profile eye
-            cv.pset(sx + 9, y + 6, rgba(255, 130, 150, 140)); // Cheek blush
+            cv.pset(sx + 10, y + 5, out); // Olho de perfil
+            cv.pset(sx + 9, y + 6, rgba(255, 130, 150, 140)); // Bochecha rosada (translúcida)
             cv.pset(sx + 11, y + 7, skin_lo);
         } else {
             cv.rect(sx + 7, y + 1, 6, 7, hair);
             cv.rect(sx + 6, y + 1, 6, 2, hair_hi);
-            cv.pset(sx + 5, y + 5, out); // Profile eye
+            cv.pset(sx + 5, y + 5, out); // Olho de perfil
             cv.pset(sx + 6, y + 6, rgba(255, 130, 150, 140));
             cv.pset(sx + 4, y + 7, skin_lo);
         }
 
-        // Swinging foreground arm
+        // Braço da frente, balançando ao contrário da passada
         let arm_x = sx + 7 - stride / 2;
         cv.rect(arm_x - 1, y + 10, 4, 6, out);
         cv.rect(arm_x, y + 10, 2, 4, outfit);
         cv.pset(arm_x, y + 11, outfit_hi);
         cv.rect(arm_x, y + 14, 2, 2, skin);
     } else {
-        // Front (0) & Back (1) 16-bit outlined character!
+        // Frente (0) e costas (1), com contorno
+        // Perna esquerda sobe no quadro 1, a direita no 3; os braços acompanham em oposição.
         let l_up = if walk_frame == 1 { 1 } else { 0 };
         let r_up = if walk_frame == 3 { 1 } else { 0 };
 
-        // Outlined boots planted cleanly on ground
+        // Botas com contorno, apoiadas no chão
         cv.rect(sx + 4, sy + 9 - l_up, 4, 5, out);
         cv.rect(sx + 8, sy + 9 - r_up, 4, 5, out);
         cv.rect(sx + 5, sy + 10 - l_up, 2, 3, boots);
@@ -1551,7 +1934,7 @@ pub fn draw_humanoid(
         cv.pset(sx + 5, sy + 11 - l_up, hex(0x765033));
         cv.pset(sx + 9, sy + 11 - r_up, hex(0x765033));
 
-        // Outlined torso & swinging arms
+        // Tronco com contorno e braços balançando
         cv.rect(sx + 2, y + 9, 12, 8, out);
         cv.rect(sx + 4, y + 10, 8, 6, outfit);
         cv.rect(sx + 5, y + 11, 6, 5, accent);
@@ -1565,7 +1948,7 @@ pub fn draw_humanoid(
         cv.pset(sx + 2, y + 14 + r_up, skin);
         cv.pset(sx + 13, y + 14 + l_up, skin);
 
-        // Outlined head & hair
+        // Cabeça e cabelo com contorno
         cv.rect(sx + 2, y, 12, 10, out);
         cv.rect(sx + 4, y + 2, 8, 7, skin);
         cv.rect(sx + 5, y + 3, 2, 1, skin_hi);
@@ -1573,11 +1956,12 @@ pub fn draw_humanoid(
         cv.rect(sx + 5, y + 1, 6, 1, hair_hi);
 
         if dir == 1 {
-            // Facing up: full shaded back of hair
+            // De costas: nuca toda coberta de cabelo
             cv.rect(sx + 3, y + 2, 10, 7, hair);
             cv.rect(sx + 5, y + 2, 6, 2, hair_hi);
             cv.pset(sx + 9, y + 6, blend(hair, out, 35));
         } else {
+            // De frente: mechas laterais, olhos, bochechas e boca.
             cv.rect(sx + 3, y + 3, 2, 5, hair);
             cv.rect(sx + 11, y + 3, 2, 5, hair);
             cv.pset(sx + 6, y + 5, out);
@@ -1589,35 +1973,54 @@ pub fn draw_humanoid(
         }
     }
 
+    // Chapéu de palha: aba larga, copa e fita vermelha.
     if has_straw_hat {
         cv.rect(sx, y + 1, 16, 3, out);
         cv.rect(sx + 1, y + 2, 14, 1, hex(0xE8C15A));
         cv.rect(sx + 3, y - 1, 10, 3, out);
         cv.rect(sx + 4, y, 8, 2, hex(0xF5D778));
-        cv.rect(sx + 4, y + 1, 8, 1, hex(0xD94545)); // Red ribbon!
+        cv.rect(sx + 4, y + 1, 8, 1, hex(0xD94545)); // Fita vermelha
         cv.rect(sx + 5, y, 2, 1, hex(0xFFF0AD));
         cv.pset(sx + 11, y + 2, hex(0xB98238));
     }
 }
 
+/// Cor do metal de uma ferramenta pelo nível de melhoria (`Game::tool_levels`).
+///
+/// 1 ferro (normal), 2 cobre, 3 prata, 4 ouro, 5 ou mais mithril. Usada no golpe animado e
+/// nos ícones, para que a melhoria da ferramenta apareça no desenho.
 pub fn tool_tier_color(tier: u8) -> u32 {
     match tier {
-        1 => hex(0x9BA4B5), // Normal Iron
-        2 => hex(0xE07D42), // Copper (Cobre)
-        3 => hex(0xDCE6F7), // Silver (Prata)
-        4 => hex(0xFFD23F), // Gold (Ouro)
-        _ => hex(0x4EE8FF), // Mithril!
+        1 => hex(0x9BA4B5), // Ferro (normal)
+        2 => hex(0xE07D42), // Cobre
+        3 => hex(0xDCE6F7), // Prata
+        4 => hex(0xFFD23F), // Ouro
+        _ => hex(0x4EE8FF), // Mithril
     }
 }
 
+/// Desenha a ferramenta em uso na mão do jogador, animada pelo progresso do golpe.
+///
+/// `sx`, `sy` e `dir` como em `draw_humanoid`; `item`: id da ferramenta; `tier`: nível (cor do
+/// metal, `tool_tier_color`); `progress`: 0,0 (início) → 1,0 (fim), calculado em
+/// `Game::render` como `1 − swing_timer / 0,32` (`swing_timer` começa em 0,32 s na maioria
+/// das ações).
+///
+/// Três animações:
+///
+/// * regador: inclinado à frente, com gotas que descem em ciclos de 0..=3 px;
+/// * foice e tesoura: um arco de corte na direção do olhar (sem fases);
+/// * as demais (enxada, machado, picareta, ordenhadeira): erguida acima da cabeça enquanto
+///   `progress < 0,32`, depois o golpe na direção do olhar, com rastro até 0,72.
 pub fn draw_tool_swing(cv: &mut Canvas, sx: i32, sy: i32, dir: u8, item: u16, tier: u8, progress: f32) {
-    // progress goes from 0.0 (start of swing) to 1.0 (end of swing)
+    // progress vai de 0,0 (início do golpe) a 1,0 (fim)
     let metal = tool_tier_color(tier);
     let metal_hi = blend(metal, hex(0xFFFFFF), 110);
     let wood = hex(0x8C552B);
 
     if item == ITEM_WATERING_CAN {
-        // Tilted watering can held in front + animated pouring water droplets!
+        // Regador inclinado à frente, com gotas animadas caindo
+        // (cx, cy): corpo do regador; sp_dx: deslocamento do bico, para o lado do olhar.
         let (cx, cy, sp_dx) = match dir {
             0 => (sx + 4, sy + 6, 0),
             1 => (sx + 4, sy - 9, 0),
@@ -1627,7 +2030,7 @@ pub fn draw_tool_swing(cv: &mut Canvas, sx: i32, sy: i32, dir: u8, item: u16, ti
         cv.rect(cx, cy + 2, 7, 6, metal);
         cv.rect(cx + 1, cy + 1, 5, 2, metal_hi);
         cv.rect(cx + sp_dx, cy + 4, 3, 2, metal);
-        // Animated water stream pouring onto target tile!
+        // Fio d'água caindo sobre o tile alvo
         let drop_shift = ((progress * 12.0) as i32) & 3;
         let wx = cx + sp_dx + 1;
         let wy = cy + 6;
@@ -1639,7 +2042,7 @@ pub fn draw_tool_swing(cv: &mut Canvas, sx: i32, sy: i32, dir: u8, item: u16, ti
     }
 
     if item == ITEM_SCYTHE || item == ITEM_SHEARS {
-        // Wide horizontal crescent slash arc!
+        // Arco de corte largo na direção do olhar
         let slash = rgba(235, 248, 255, 210);
         match dir {
             0 => {
@@ -1666,14 +2069,14 @@ pub fn draw_tool_swing(cv: &mut Canvas, sx: i32, sy: i32, dir: u8, item: u16, ti
         return;
     }
 
-    // Overhead wind-up -> strike arc -> impact for Enxada, Machado, Picareta, Ordenhadeira!
+    // Enxada, machado, picareta e ordenhadeira: preparo acima da cabeça → golpe → impacto
     if progress < 0.32 {
-        // Wind-up: tool raised overhead!
+        // Preparo: ferramenta erguida acima da cabeça
         cv.rect(sx + 7, sy - 13, 2, 8, wood);
         cv.rect(sx + 4, sy - 15, 8, 3, metal);
         cv.rect(sx + 5, sy - 15, 6, 1, metal_hi);
     } else {
-        // Downward strike in facing direction + motion swoosh!
+        // Golpe na direção do olhar, com rastro de movimento até progress 0,72
         let swoosh = rgba(240, 248, 255, 175);
         match dir {
             0 => {
@@ -1711,6 +2114,23 @@ pub fn draw_tool_swing(cv: &mut Canvas, sx: i32, sy: i32, dir: u8, item: u16, ti
     }
 }
 
+/// Desenha a pesca no mundo: vara, linha curva, boia com ondinhas e o "!" da mordida.
+///
+/// `psx`, `psy`: referência do jogador na tela (como em `draw_humanoid`); `pdir`: direção;
+/// `bx`, `by`: boia na tela (`FishingState::bobber_x/y` menos a câmera); `mode`: etapa da
+/// pesca. O minijogo da barra de captura não é desenhado aqui (é um widget do `web/app.js`).
+///
+/// A linha é amostrada em 19 pontos (`steps = 18`): interpolação linear da ponta da vara até
+/// a boia, mais uma "barriga" parabólica:
+///
+/// ```text
+/// t   = s / 18                 (0 → 1 ao longo da linha)
+/// sag = t·(1 − t) · k          (zero nas pontas, máximo k/4 no meio)
+/// k   = 3 recolhendo (linha esticada), 14 nos outros modos (linha frouxa)
+/// ```
+///
+/// A boia balança 1 px a cada 16 quadros; na mordida (`BiteAlert`) treme 2 px a cada 2 quadros
+/// e um "!" amarelo aparece sobre a boia e sobre o jogador.
 pub fn draw_fishing_world(
     cv: &mut Canvas,
     psx: i32,
@@ -1721,7 +2141,7 @@ pub fn draw_fishing_world(
     mode: FishingMode,
     tick: u32,
 ) {
-    // Bamboo rod extending from player's hands in facing direction
+    // Vara de bambu saindo das mãos na direção do olhar; cada braço devolve a ponta da vara
     let bamboo = hex(0xC99E44);
     let bamboo_hi = hex(0xE8C76B);
     let out = hex(0x23191E);
@@ -1747,7 +2167,7 @@ pub fn draw_fishing_world(
         }
     };
 
-    // Animated water ripples around bobber
+    // Ondinhas em volta da boia (o anel alterna entre 6 e 4 px a cada 12 quadros)
     let bob_y = if mode == FishingMode::BiteAlert {
         by + (((tick / 2) & 1) as i32) * 2
     } else {
@@ -1756,7 +2176,7 @@ pub fn draw_fishing_world(
     let ring = if ((tick / 12) & 1) == 0 { 6 } else { 4 };
     cv.rect_outline(bx - ring, bob_y - 2, ring * 2, 5, rgba(190, 240, 255, 165));
 
-    // Curved pixel fishing line from rod tip to bobber!
+    // Linha curva da ponta da vara até a boia (fórmula na doc da função)
     let steps = 18;
     for s in 0..=steps {
         let t = (s as f32) / (steps as f32);
@@ -1766,12 +2186,12 @@ pub fn draw_fishing_world(
         cv.pset(lx as i32, ly as i32, rgba(245, 250, 255, 215));
     }
 
-    // Classic Red & White Pixel Bobber!
+    // Boia clássica vermelha e branca
     cv.rect(bx - 2, bob_y - 3, 5, 6, out);
     cv.rect(bx - 1, bob_y - 2, 3, 2, hex(0xEB3443));
     cv.rect(bx - 1, bob_y, 3, 2, hex(0xFFFFFF));
 
-    // Golden "!" Bite Alert above bobber & player!
+    // "!" amarelo da mordida sobre a boia e sobre o jogador
     if mode == FishingMode::BiteAlert {
         for (ax, ay) in [(bx - 2, bob_y - 16), (psx + 6, psy - 19)] {
             cv.rect(ax - 1, ay - 1, 5, 11, out);
@@ -1781,7 +2201,19 @@ pub fn draw_fishing_world(
     }
 }
 
-// Renders a crisp 16x16 RGBA item icon directly in WASM!
+/// Pinta o ícone 16×16 de um item num buffer transparente (formato `rgba`).
+///
+/// `buf` é zerado (alfa 0 = transparente) e redesenhado; `tool_tier` só afeta ferramentas (cor
+/// do metal). Ordem das verificações:
+///
+/// 1. peixes (`ITEM_FISH_BASE..+FISH_COUNT`): um corpo genérico com as cores de `FISHES` (o
+///    peixe 7, Rei Dourado, ganha coroa);
+/// 2. sementes (`ITEM_SEED_BASE..+CROP_COUNT`): pacotinho com uma faixa da cor da cultura;
+/// 3. colheitas (`ITEM_CROP_BASE..+CROP_COUNT`): reaproveita `draw_crop_sprite` madura;
+/// 4. demais itens: um braço do `match` por id; ids desconhecidos ficam transparentes.
+///
+/// Chamadores: `render_item_icon` em `wasm_api.rs` (o JS transforma o resultado num PNG para o
+/// HUD em DOM) e `hd2d_sprites::render_item_icon_rgba` (interface e animações do HD-2D).
 pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
     buf.fill(0);
     let mut cv = Canvas { buf, w: 16, h: 16 };
@@ -1794,22 +2226,22 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
         let body_hi = blend(body, hex(0xFFFFFF), 85);
         let fin = hex(f.fin_col);
         let out = hex(0x23191E);
-        // Tail fin
+        // Cauda
         cv.rect(1, 5, 4, 6, out);
         cv.rect(2, 6, 3, 4, fin);
-        // Dorsal & ventral fins
+        // Nadadeiras dorsal e ventral
         cv.rect(6, 2, 4, 3, fin);
         cv.rect(7, 11, 3, 2, fin);
-        // Outlined plump fish body
+        // Corpo com contorno
         cv.rect(4, 4, 10, 8, out);
         cv.rect(5, 3, 8, 10, out);
         cv.rect(5, 5, 8, 6, body);
         cv.rect(6, 4, 6, 8, body);
         cv.rect(6, 4, 5, 2, body_hi);
-        cv.rect(6, 10, 6, 2, hex(0xF5EFE6)); // Cream belly
-        cv.pset(11, 6, out); // Eye
+        cv.rect(6, 10, 6, 2, hex(0xF5EFE6)); // Barriga creme
+        cv.pset(11, 6, out); // Olho
         if item == ITEM_FISH_BASE + 7 {
-            // Tiny golden crown on Rei Dourado!
+            // Coroinha dourada no Rei Dourado
             cv.rect(8, 1, 4, 2, hex(0xFFE866));
         }
         return;
@@ -1819,6 +2251,7 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
         let idx = (item - ITEM_SEED_BASE) as u8;
         cv.rect(3, 2, 10, 12, hex(0xE8D4AE));
         cv.rect_outline(3, 2, 10, 12, hex(0x7A5835));
+        // Cor da faixa ≈ cor do fruto maduro de cada `CropKind` (0 nabo … 11 couve-flor).
         let stripe = match idx {
             0 => hex(0xA84EC9),
             1 => hex(0xC9934B),
@@ -1841,13 +2274,16 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
 
     if item >= ITEM_CROP_BASE && item < ITEM_CROP_BASE + CROP_COUNT as u16 {
         if let Some(kind) = CropKind::from_u8((item - ITEM_CROP_BASE) as u8) {
+            // Estágio 3 (madura); `tick = 1` deixa o brilho de "pronta" aceso no ícone.
             draw_crop_sprite(&mut cv, 0, 1, kind, 3, 1);
         }
         return;
     }
 
+    // Ferramentas usam `metal` (cor do nível) e `wood`; os outros itens têm cores fixas.
     match item {
         ITEM_HOE => {
+            // Cabo diagonal: 9 quadradinhos 2×2 subindo da esquerda para a direita.
             for i in 0..9 {
                 cv.rect(3 + i, 12 - i, 2, 2, wood);
             }
@@ -1893,7 +2329,7 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.rect(8, 3, 2, 7, hex(0xDCE6F7));
         }
         ITEM_FISHING_ROD => {
-            // Bamboo rod + line + red/white bobber!
+            // Vara de bambu, linha e boia vermelha e branca
             for i in 0..11 {
                 cv.rect(2 + i, 13 - i, 2, 2, hex(0xC99E44));
             }
@@ -1917,7 +2353,7 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             let c = if item == ITEM_FINE_WOOL { hex(0xFFEBA8) } else { hex(0xFFFDF5) };
             cv.rect(3, 4, 10, 8, c);
             cv.rect(5, 3, 6, 10, c);
-            cv.rect(6, 4, 4, 8, hex(0xD94E5A)); // Ribbon around wool bundle
+            cv.rect(6, 4, 4, 8, hex(0xD94E5A)); // Fita em volta do novelo
         }
         ITEM_WOOD => {
             cv.rect(2, 5, 12, 6, hex(0x8C552B));
@@ -2059,14 +2495,23 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
     }
 }
 
-// Renders a 48x48 pixel-art character portrait in WASM!
+/// Pinta o retrato 48×48 de um morador, usado nos diálogos.
+///
+/// `npc_id` é limitado a `NPC_COUNT − 1` (id inválido não entra em pânico); `mood` é a
+/// expressão: 0 boca reta, 1 sorriso com bochechas rosadas, 2 ou mais sorriso e coraçãozinho.
+/// Quem aceita romance tem fundo roxo e sempre bochechas rosadas. O buffer inteiro é
+/// sobrescrito (fundo opaco). Cabelo comprido, o boné do Gray e o rabo de cavalo da Ann são
+/// casos especiais por id.
+///
+/// Chamadores: `render_portrait` em `wasm_api.rs` (o JS faz o PNG do diálogo) e a interface
+/// do HD-2D (`crates/cozy_hd2d/src/ui`).
 pub fn render_portrait_buf(buf: &mut [u32; 48 * 48], npc_id: usize, mood: u8) {
     let def = &NPCS[npc_id.min(NPC_COUNT - 1)];
     let bg = if def.romanceable { hex(0x3A2D4D) } else { hex(0x2D3D4A) };
     buf.fill(bg);
     let mut cv = Canvas { buf, w: 48, h: 48 };
 
-    // Soft background gradient & border
+    // Faixa mais clara em cima (fundo em dois tons) e moldura dupla
     cv.rect(2, 2, 44, 20, blend(bg, hex(0xFFFFFF), 28));
     cv.rect_outline(0, 0, 48, 48, hex(0xCFA063));
     cv.rect_outline(1, 1, 46, 46, hex(0x6E4726));
@@ -2076,54 +2521,55 @@ pub fn render_portrait_buf(buf: &mut [u32; 48 * 48], npc_id: usize, mood: u8) {
     let outfit = hex(def.outfit_color & 0xFFFFFF);
     let accent = hex(def.accent_color & 0xFFFFFF);
 
-    // Shoulders & outfit
+    // Ombros e roupa
     cv.rect(10, 33, 28, 13, outfit);
     cv.rect(16, 34, 16, 12, accent);
-    cv.rect(20, 29, 8, 6, skin); // Neck
+    cv.rect(20, 29, 8, 6, skin); // Pescoço
 
-    // Back hair for long-haired characters
+    // Cabelo atrás da cabeça para quem tem cabelo comprido
     if matches!(npc_id, NPC_KAREN | NPC_POPURI | NPC_ANN | NPC_CLIFF) {
         cv.rect(11, 12, 26, 23, darken(hair, 80, 100));
     }
 
-    // Face
+    // Rosto
     cv.rect(14, 12, 20, 19, skin);
     cv.rect(16, 10, 16, 21, skin);
 
-    // Hair bangs & styles
+    // Franja e laterais do cabelo
     cv.rect(12, 7, 24, 8, hair);
     cv.rect(12, 12, 4, 12, hair);
     cv.rect(32, 12, 4, 12, hair);
 
     if npc_id == NPC_GRAY {
-        // Gray's iconic blue/red cap!
+        // Boné azul e vermelho do Gray
         cv.rect(11, 6, 26, 7, hex(0x3D5278));
         cv.rect(10, 12, 28, 3, hex(0xCC3E3E));
     } else if npc_id == NPC_ANN {
-        // High ponytail
+        // Rabo de cavalo alto
         cv.rect(33, 6, 7, 12, hair);
     }
 
-    // Eyes
+    // Olhos, com um pixel de brilho
     let eye = hex(0x262335);
     cv.rect(18, 19, 3, 4, eye);
     cv.rect(27, 19, 3, 4, eye);
     cv.pset(18, 19, hex(0xFFFFFF));
     cv.pset(27, 19, hex(0xFFFFFF));
 
-    // Rosy cheeks + expression
+    // Bochechas rosadas (humor ≥ 1 ou personagem de romance)
     if mood >= 1 || def.romanceable {
         cv.rect(15, 24, 4, 2, rgba(255, 115, 145, 150));
         cv.rect(29, 24, 4, 2, rgba(255, 115, 145, 150));
     }
 
-    // Smile
+    // Boca reta; com humor ≥ 1 os cantos sobem (sorriso)
     cv.rect(22, 26, 4, 1, hex(0xB85C5C));
     if mood >= 1 {
         cv.pset(21, 25, hex(0xB85C5C));
         cv.pset(26, 25, hex(0xB85C5C));
     }
 
+    // Humor 2 ou mais: coraçãozinho no canto.
     if mood >= 2 {
         draw_mini_heart(&mut cv, 37, 6, hex(0xFF4769));
     }

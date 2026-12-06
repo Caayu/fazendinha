@@ -410,6 +410,13 @@ pub struct Game {
 #[cfg(test)]
 mod traffic_tests;
 
+/// `Game::default()` é o mesmo que `Game::new()`: uma partida nova, determinística.
+impl Default for Game {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Game {
     /// Cria uma partida nova: Dia 1 da Primavera do Ano 1, 06:00, o jogador na fazenda.
     ///

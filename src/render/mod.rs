@@ -375,14 +375,14 @@ pub fn draw_tile(
             // (1 tile em 5), touceira às vezes com botão amarelo (1 em 9) e flor (1 em 17,
             // fora do inverno).
             if tile == tiles::GRASS {
-                if (h % 5) == 0 {
+                if h.is_multiple_of(5) {
                     let x = 2 + ((h >> 5) & 5) as i32;
                     let y = 5 + ((h >> 12) & 5) as i32;
                     cv.rect(sx + x, sy + y + 2, 7, 2, grass_lo);
                     cv.rect(sx + x + 1, sy + y + 1, 5, 2, grass_base);
                     cv.pset(sx + x + 3, sy + y, grass_hi);
                 }
-                if (h % 9) == 0 {
+                if h.is_multiple_of(9) {
                     let x = 5 + ((h >> 8) & 3) as i32;
                     let y = 5 + ((h >> 13) & 3) as i32;
                     cv.rect(sx + x, sy + y, 2, 2, grass_hi);
@@ -392,7 +392,7 @@ pub fn draw_tile(
                         cv.pset(sx + x + 1, sy + y, hex(0xFFE7A2));
                     }
                 }
-                if (h % 17) == 0 && season != Season::Inverno {
+                if h.is_multiple_of(17) && season != Season::Inverno {
                     let x = 3 + ((h >> 7) & 7) as i32;
                     let flower = if season == Season::Outono { hex(0xEBA45E) } else { hex(0xF4C7DB) };
                     cv.pset(sx + x, sy + 9, flower);
@@ -477,11 +477,11 @@ pub fn draw_tile(
             cv.pset(sx + 8, sy + 6, dark);
             cv.pset(sx + 9, sy + 14, dark);
             // Rachaduras e brilhos ocasionais (1 tile em 7 e 1 em 11).
-            if (h % 7) == 0 {
+            if h.is_multiple_of(7) {
                 cv.rect(sx + 4, sy + 4, 3, 1, dark);
                 cv.pset(sx + 12, sy + 10, hi);
             }
-            if (h % 11) == 0 {
+            if h.is_multiple_of(11) {
                 cv.rect(sx + 10, sy + 3, 2, 1, dark);
                 cv.pset(sx + 5, sy + 11, hi);
             }
@@ -507,7 +507,7 @@ pub fn draw_tile(
             cv.rect(sx + shift + 2, sy + 5, 5, 1, w1);
             cv.rect(sx + ((shift + 4) & 7) + 3, sy + 11, 5, 1, w1);
             // Vitória-régia em 1 tile de 13, só longe da margem (máscara 15 = água nos 4 lados).
-            if (h % 13) == 0 && neighbors == 15 {
+            if h.is_multiple_of(13) && neighbors == 15 {
                 cv.rect(sx + 6, sy + 7, 5, 2, hex(0x3E995F));
                 cv.pset(sx + 10, sy + 7, w0);
                 cv.pset(sx + 7, sy + 6, hex(0x77C973));
@@ -1082,16 +1082,16 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
     cv.rect(sx + fx, sy + fy, 3, 1, hex(ground_hi));
     cv.pset(sx + 3 + ((h >> 10) & 9) as i32, sy + 5 + ((h >> 14) & 7) as i32, hex(wall));
     if (h & 15) == 0 { cv.rect(sx + 7, sy + 11, 5, 1, hex(ground_hi)); }
-    if h % 7 == 0 {
+    if h.is_multiple_of(7) {
         cv.rect(sx + 2, sy + 9, 5, 2, hex(ground_hi));
         cv.rect(sx + 4, sy + 8, 2, 1, hex(wall));
     }
-    if h % 19 == 0 {
+    if h.is_multiple_of(19) {
         cv.rect(sx + 10, sy + 4, 2, 5, hex(wall));
         cv.pset(sx + 11, sy + 3, hex(glow));
         cv.pset(sx + 12, sy + 7, hex(glow));
     }
-    if h % 29 == 0 {
+    if h.is_multiple_of(29) {
         cv.rect(sx + 3, sy + 12, 6, 1, hex(wall));
         cv.rect(sx + 5, sy + 11, 4, 1, hex(ground_hi));
         cv.pset(sx + 4, sy + 10, hex(glow));

@@ -72,7 +72,7 @@ impl Game {
 
         // Os 5 pretendentes.
         for id in 0..ROMANCE_COUNT {
-            if self.married_to == Some(id) && (hour < 9 || hour >= 20) {
+            if self.married_to == Some(id) && !(9..20).contains(&hour) {
                 self.place_npc(id, MapId::Farmhouse, 5.5, 5.5, 0);
                 continue;
             }

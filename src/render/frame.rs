@@ -329,7 +329,7 @@ impl Game {
         // 3. Entidades, em ordem fixa por categoria (não há y-sort): animais, moradores, jogador e,
         // por último, as árvores e os bichinhos.
         // Vento nas copas: 0 ou 1 px, alternando a cada 45 quadros (o `- 0` não tem efeito).
-        let sway = (((tick / 45) & 1) as i32) - 0;
+        let sway = ((tick / 45) & 1) as i32;
 
         // Animais do mapa atual (pasto, celeiro ou galinheiro)
         {
@@ -483,7 +483,7 @@ impl Game {
             // 20:36). Às 19:00 a tinta troca de uma vez (laranja 68 → azul 45). De dia: nada.
             let (tint_col, alpha) = if self.weather == Weather::Rainy && mins < 1080.0 {
                 (hex(0x283C5E), 52u32)
-            } else if mins >= 1020.0 && mins < 1140.0 {
+            } else if (1020.0..1140.0).contains(&mins) {
                 // Pôr do sol 17:00–19:00: laranja-coral quente
                 let t = ((mins - 1020.0) / 120.0 * 68.0) as u32;
                 (hex(0xC9582E), t)

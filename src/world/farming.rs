@@ -137,7 +137,7 @@ impl Game {
                         }
                         self.spawn_particles(wx, wy, 5, hex(0x8F5D38), 0);
                         // Pequena chance (1 em 35) de desenterrar 15 de ouro.
-                        if (self.rand_u32() % 35) == 0 {
+                        if self.rand_u32().is_multiple_of(35) {
                             self.gold += 15;
                             self.show_toast("Achou +15g enterrados na terra!");
                         }

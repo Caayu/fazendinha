@@ -175,8 +175,7 @@ pub fn render_obstacle_sprite(obstacle: u8) -> (Vec<u8>, u32, u32) {
             h: h as i32,
         };
         // Canteiro "vazio" (sem arado nem cultura): só o obstáculo será desenhado.
-        let mut plot = crate::types::FarmPlot::default();
-        plot.obstacle = obstacle;
+        let plot = crate::types::FarmPlot { obstacle, ..Default::default() };
         crate::render::draw_farm_plot(&mut cv, 4, 9, &plot, 0, 0);
     }
     (pack_rgba_bytes(&buf, true), w as u32, h as u32)
@@ -290,7 +289,7 @@ mod tests {
         // O canto superior esquerdo precisa ser totalmente transparente
         assert_eq!(&farmer[0..4], &[0, 0, 0, 0]);
         // O corpo precisa ter pixels opacos (mais de 80)
-        let opaque_count = farmer.chunks_exact(4).filter(|px| px[3] == 255).count();
+        let opaque_count = farmer.as_chunks::<4>().0.iter().filter(|px| px[3] == 255).count();
         assert!(opaque_count > 80, "farmer sprite should contain crisp opaque pixels");
 
         let (crop_atlas, aw, ah) = render_crop_atlas();

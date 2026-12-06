@@ -191,7 +191,7 @@ impl Game {
                         c.vx = 0.0;
                         c.vy = 0.0;
                     }
-                } else if ((self.tick_count + i as u32 * 13) % 90) == 0 {
+                } else if (self.tick_count + i as u32 * 13).is_multiple_of(90) {
                     // Parado: a cada 90 passos (defasado por `i * 13` para não pularem todos
                     // juntos) dá um pulinho de 2,25 px — sempre para o mesmo lado (`i` par vai
                     // para leste, ímpar para oeste).
@@ -205,7 +205,7 @@ impl Game {
         // Fumaça de chaminé a cada 28 passos, ao ar livre: na fazenda sai da casa; na vila
         // alterna entre a forja da ferraria e a cozinha da taverna. Uma partícula por vez
         // (tipo 5, sobe devagar, vive 1,8 s); com o pool cheio, nada sai. A montanha não tem.
-        if !self.map.is_indoor() && (self.tick_count % 28 == 0) {
+        if !self.map.is_indoor() && self.tick_count.is_multiple_of(28) {
             let chimney = if self.map == MapId::Farm {
                 Some((10.2 * 16.0, 2.3 * 16.0))
             } else if self.map == MapId::Town {
@@ -243,7 +243,7 @@ impl Game {
         // * de dia, Primavera: pétalas rosadas; Outono: folhas — caindo a 16 px/s.
         // Verão e Inverno, de dia e sem chuva, não têm partícula ambiente. Os sorteios avançam
         // o RNG global, por isso a sequência de `rand_u32` depende do número de quadros.
-        if !self.map.is_indoor() && (self.tick_count % 4 == 0) {
+        if !self.map.is_indoor() && self.tick_count.is_multiple_of(4) {
             let cam_x = self.camera_pos().0 as f32;
             let cam_y = self.camera_pos().1 as f32;
             let rx = cam_x + (self.rand_u32() % (SCREEN_W as u32)) as f32;

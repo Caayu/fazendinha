@@ -168,7 +168,7 @@ impl Game {
                     // `y >= 8` é sempre verdade aqui (o laço começa em 8); como o sorteio
                     // vem antes do `&&`, ele consome um número do gerador em todo tile de
                     // grama do pasto.
-                    if (self.rand_u32() % 9) == 0 && y >= 8 {
+                    if self.rand_u32().is_multiple_of(9) && y >= 8 {
                         self.farm_plots[idx].obstacle = obstacle::TALL_GRASS; // Capim alto (a foice o vira ração)
                     }
                     continue;

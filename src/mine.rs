@@ -173,9 +173,9 @@ impl Game {
                 let cluster_x = (x + self.mine_floor as usize % 5) % 10;
                 let cluster_y = (y + self.mine_floor as usize % 3) % 8;
                 let wall_cluster = cluster_x < 3 && cluster_y < 2
-                    && mix(self.mine_seed ^ ((x / 10) as u32) ^ ((y / 8) as u32).wrapping_mul(7919)) % 4 != 0;
+                    && !mix(self.mine_seed ^ ((x / 10) as u32) ^ ((y / 8) as u32).wrapping_mul(7919)).is_multiple_of(4);
                 // Prioridade: área protegida > parede de cluster > tabela da rolagem.
-                self.mine_tiles[idx] = if near_entry || near_stairs || route || (self.mine_floor % 10 == 0 && near_chest) {
+                self.mine_tiles[idx] = if near_entry || near_stairs || route || (self.mine_floor.is_multiple_of(10) && near_chest) {
                     tiles::CAVE_FLOOR
                 } else if wall_cluster {
                     tiles::CAVE_WALL
@@ -199,7 +199,7 @@ impl Game {
             self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] =
                 if self.mine_broken >= self.mine_stairs_needed() { tiles::STAIRS_OPEN } else { tiles::STAIRS_SEALED };
         }
-        if self.mine_floor % 10 == 0 {
+        if self.mine_floor.is_multiple_of(10) {
             // Bit do baú deste andar em `mine_chests`: andar 10 → bit 0, …, andar 100 → bit 9.
             let bit = 1 << (self.mine_floor / 10 - 1);
             if self.mine_chests & bit == 0 {
@@ -227,7 +227,7 @@ impl Game {
         self.py = 4.4 * 16.0;
         self.pdir = 0;
         self.push_sfx(SFX_DOOR);
-        if self.mine_floor % 5 == 0 {
+        if self.mine_floor.is_multiple_of(5) {
             self.show_toast(&format!("Andar {} descoberto! Elevador liberado.", self.mine_floor));
         } else {
             self.show_toast(&format!("Andar {} · {}. Quebre rochas para abrir a escada!", self.mine_floor, mine_biome(self.mine_floor)));
@@ -257,7 +257,7 @@ impl Game {
             if self.map == MapId::Mine { self.leave_mine(); return true; }
             return false;
         }
-        if floor > self.mine_deepest || floor > MINE_FLOORS || (floor != 1 && floor % 5 != 0) {
+        if floor > self.mine_deepest || floor > MINE_FLOORS || (floor != 1 && !floor.is_multiple_of(5)) {
             self.push_sfx(SFX_ERROR);
             return false;
         }
@@ -331,8 +331,8 @@ impl Game {
         self.mine_damage[idx] = 0;
         self.mine_broken = self.mine_broken.saturating_add(1);
         // Peça extra dos nós de Mineração (`tile >= GEM_VEIN` cobre gema e cristal).
-        let extra = if (tile == tiles::ORE_VEIN && self.has_node(NODE_PROSPECTOR_EYE) && self.rand_u32() % 4 == 0)
-            || (tile >= tiles::GEM_VEIN && self.has_node(NODE_LAPIDARY) && self.rand_u32() % 3 == 0) { 1 } else { 0 };
+        let extra = if (tile == tiles::ORE_VEIN && self.has_node(NODE_PROSPECTOR_EYE) && self.rand_u32().is_multiple_of(4))
+            || (tile >= tiles::GEM_VEIN && self.has_node(NODE_LAPIDARY) && self.rand_u32().is_multiple_of(3)) { 1 } else { 0 };
         let amount = 1 + extra + u16::from(tile == tiles::ORE_VEIN && self.buff_active(BUFF_MINING));
         self.add_item(item, amount);
         self.gain_skill_xp(SKILL_MINING, if tile == tiles::ROCK { 6 } else { 12 });

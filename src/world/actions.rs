@@ -262,8 +262,8 @@ impl Game {
         // (o jogador pode estar parado em cima de uma flor ou de um ovo).
         let ptx = (self.px as i32) >> 4;
         let pty = (self.py as i32) >> 4;
-        if self.try_harvest_or_pickup(ftx, fty) || self.try_harvest_or_pickup(ptx, pty) {
-            return;
+        if !self.try_harvest_or_pickup(ftx, fty) {
+            self.try_harvest_or_pickup(ptx, pty);
         }
     }
 

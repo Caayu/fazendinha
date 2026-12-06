@@ -181,7 +181,7 @@ impl Game {
         // no resumo mesmo que o item não caiba).
         let mut spouse_note = String::new();
         if let Some(sid) = self.married_to {
-            if (self.rand_u32() % 2) == 0 {
+            if self.rand_u32().is_multiple_of(2) {
                 self.add_item(ITEM_OMELET, 1);
                 spouse_note = format!(" • {} preparou um Omelete Dourado para você! ❤️", NPCS[sid].name);
             }

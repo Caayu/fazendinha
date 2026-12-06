@@ -1,11 +1,26 @@
-//! Character looks of Vale Verde's villagers, built on the shared layered humanoid. Colours come
-//! from each villager's definition in the simulation; silhouettes (hair style, hat, build,
-//! height, apron, beard) are what tells them apart at a glance.
+//! Aparência (`Look`) dos aldeões de Vale Verde, montada sobre o mesmo humanoide em camadas do
+//! fazendeiro.
+//!
+//! As cores de pele, cabelo, roupa e detalhe vêm da definição de cada aldeão na simulação
+//! (`fazendinha_wasm::npcs::NPCS`, no núcleo `src/npcs.rs`, a fonte da verdade compartilhada com
+//! o frontend 2D); este arquivo só acrescenta o que é exclusivo do app HD-2D: a *silhueta*
+//! (corte de cabelo, chapéu, porte, altura, avental, barba), que é o que distingue cada um à
+//! primeira vista num sprite pequeno.
+//!
+//! Chamado por `actors.rs` (uma vez por aldeão, guardado em `SpriteAssets::npc_looks`) e por
+//! `export_sheets` em `mod.rs`.
 
 use fazendinha_wasm::npcs::{NPCS, NPC_COUNT};
 
 use super::humanoid::{Bottom, HairStyle, Hat, Look};
 
+/// `Look` padrão de um aldeão a partir da sua definição na simulação.
+///
+/// As cores do núcleo vêm como `0xAARRGGBB`; `& 0xFF_FFFF` descarta o byte de alfa e deixa o
+/// `0xRRGGBB` que `Ramp::new` espera. A cor de destaque (`accent_color`) vira a fita do chapéu
+/// (também usada no elástico do rabo de cavalo). O resto é um padrão neutro: cabelo arrumado,
+/// sem chapéu, calça cinza-escura, botas marrons. `id` fora da faixa usa o último aldeão em vez
+/// de entrar em pânico.
 fn base(id: usize) -> Look {
     let d = &NPCS[id.min(NPC_COUNT - 1)];
     Look {
@@ -32,12 +47,17 @@ fn base(id: usize) -> Look {
     }
 }
 
-/// Look of villager `id` (index into `NPCS`).
+/// Aparência do aldeão `id` (índice em `NPCS`).
+///
+/// Parte de `base` e ajusta a silhueta pelo **nome** do aldeão (não pelo índice), então
+/// reordenar `NPCS` no núcleo não troca as roupas de ninguém; um nome desconhecido fica com o
+/// visual padrão. `build` (largura dos ombros) e `height` (px a mais ou a menos) variam o porte:
+/// de Popuri, a mais baixa (-2,5 px, 0,86), a Doug, o mais largo (1,16).
 pub fn npc_look(id: usize) -> Look {
     let mut l = base(id);
     match NPCS[id.min(NPC_COUNT - 1)].name {
         "Karen" => {
-            // Shopkeeper's daughter: long golden hair, plum top, dark skirt and ankle boots.
+            // Filha do dono da venda: cabelo longo dourado, blusa ameixa, saia escura e botinas.
             l.hair_style = HairStyle::Long;
             l.bottom = Bottom::Skirt;
             l.bottom_color = 0x393457;
@@ -47,7 +67,8 @@ pub fn npc_look(id: usize) -> Look {
             l.height = 1.0;
         }
         "Ann" => {
-            // Inn cook: high ponytail, blue shirt with rolled sleeves, mustard apron.
+            // Cozinheira da estalagem: rabo de cavalo alto, camisa azul arregaçada, avental
+            // mostarda; a `hat_band` creme pinta o elástico do rabo de cavalo.
             l.hair_style = HairStyle::Ponytail;
             l.shirt = 0x3E6CB5;
             l.rolled_sleeves = true;
@@ -59,7 +80,7 @@ pub fn npc_look(id: usize) -> Look {
             l.height = -1.0;
         }
         "Popuri" => {
-            // Flower girl: pink bob, pink dress with a white pinafore, the shortest of all.
+            // Menina das flores: chanel rosa, vestido rosa com jardineira branca; a mais baixa.
             l.hair_style = HairStyle::Bob;
             l.bottom = Bottom::Dress;
             l.bottom_color = 0xE84A7F;
@@ -70,7 +91,7 @@ pub fn npc_look(id: usize) -> Look {
             l.height = -2.5;
         }
         "Cliff" => {
-            // Traveller: low tail, green tunic, satchel strap across the chest, tall.
+            // Viajante: rabo baixo, túnica verde, alça de bolsa cruzando o peito; o mais alto.
             l.hair_style = HairStyle::LowTail;
             l.bag_strap = Some(0xC79D63);
             l.bottom_color = 0x5A4632;
@@ -78,7 +99,7 @@ pub fn npc_look(id: usize) -> Look {
             l.height = 2.0;
         }
         "Gray" => {
-            // Smith's apprentice: work cap, blue jacket, sooty trousers.
+            // Aprendiz do ferreiro: boné de trabalho, jaqueta azul, calça encardida.
             l.hat = Hat::Cap;
             l.hat_color = 0x3D5278;
             l.hat_band = 0xCC3E3E;
@@ -87,14 +108,14 @@ pub fn npc_look(id: usize) -> Look {
             l.height = 1.0;
         }
         "Jeff" => {
-            // Seed-shop keeper: neat hair, green shirt, cream shop apron, small glasses.
+            // Dono da loja de sementes: cabelo arrumado, camisa verde, avental creme, oculinhos.
             l.apron = Some(0xF4E8D1);
             l.bottom_color = 0x5A4A3A;
             l.glasses = true;
             l.build = 1.04;
         }
         "Barley" => {
-            // Old rancher: white hair and beard, brown vest, mustard neckerchief.
+            // Rancheiro idoso: cabelo e barba brancos, colete marrom, lenço mostarda.
             l.hair_style = HairStyle::Balding;
             l.beard = Some(0xD9DCE0);
             l.scarf = Some(0xE6C15A);
@@ -103,7 +124,8 @@ pub fn npc_look(id: usize) -> Look {
             l.height = -1.5;
         }
         "Saibara" => {
-            // Master smith: grey beard, dark shirt, rust leather apron, broad and short.
+            // Mestre ferreiro: barba grisalha, camisa escura, avental de couro ferrugem; largo e
+            // baixo.
             l.hair_style = HairStyle::Balding;
             l.beard = Some(0xC8CCD4);
             l.apron = Some(0xB85233);
@@ -113,7 +135,8 @@ pub fn npc_look(id: usize) -> Look {
             l.height = -2.0;
         }
         "Doug" => {
-            // Innkeeper: red shirt, white apron, chestnut beard, the broadest build.
+            // Dono da estalagem: camisa vermelha, avental branco, barba castanha; o porte mais
+            // largo.
             l.beard = Some(0x8F4B2B);
             l.apron = Some(0xF5EFE6);
             l.rolled_sleeves = true;

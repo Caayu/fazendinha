@@ -1,5 +1,15 @@
-//! Hand tools drawn in the character's 3D frame and projected with the same view as the body,
-//! so the handle always ends in the hands and the head turns with the swing.
+//! Ferramentas de mão desenhadas no referencial 3D do personagem e projetadas com a mesma vista
+//! do corpo, para que o cabo sempre termine nas mãos e a cabeça da ferramenta gire com o golpe.
+//!
+//! Cada ferramenta é descrita por uma `ToolPose` (punho, eixo do cabo, direção da lâmina) vinda
+//! de `anim.rs`. Aqui a geometria é montada em 3D (pontos como `punho + eixo * d + lâmina * e`)
+//! e cada ponto passa pela projeção `p` recebida do humanoide antes de virar primitiva 2D do
+//! canvas (`capsule`, `poly`, `line`...). Por isso, ao girar o eixo, a lâmina da enxada aparece
+//! de lado, de frente ou de topo sem nenhum desenho extra.
+//!
+//! Chamado por `humanoid::draw_part` (camada da ferramenta) e, para a ponta da vara, por
+//! `animator.rs` via `rod_tip`. Ordem de leitura: `tier_ramp` → `head_distance` → `draw_tool`
+//! (comece pela enxada) → `draw_can`.
 
 use bevy::math::{Vec2, Vec3};
 
@@ -8,7 +18,10 @@ use super::{
     humanoid::{ToolKind, ToolPose},
 };
 
-/// Metal colour of each tool tier (iron, copper, silver, gold, mithril).
+/// Rampa de cor do metal para cada nível de ferramenta: 0–1 ferro, 2 cobre, 3 prata, 4 ouro,
+/// 5 ou mais mithril (ciano).
+///
+/// O nível vem do inventário (`Extra::tier`). A tesoura de tosquia usa sempre o nível 3 (prata).
 pub fn tier_ramp(tier: u8) -> Ramp {
     Ramp::new(match tier {
         0 | 1 => 0x9AA3B4,
@@ -19,7 +32,12 @@ pub fn tier_ramp(tier: u8) -> Ramp {
     })
 }
 
-/// Distance from the grip to the working end, in pixels.
+/// Distância do punho até a ponta de trabalho (cabeça da ferramenta), em pixels de sprite, ao
+/// longo do eixo.
+///
+/// Define o comprimento do cabo desenhado, onde fica o borrão de movimento
+/// (`humanoid::draw_smear`) e a ponta da vara (`rod_tip`). Ferramentas sem cabo longo (regador,
+/// saquinho, tesoura, balde) usam 5 px.
 pub fn head_distance(kind: ToolKind) -> f32 {
     match kind {
         ToolKind::Hoe => 15.0,
@@ -31,7 +49,11 @@ pub fn head_distance(kind: ToolKind) -> f32 {
     }
 }
 
-/// Unit vector across a blade (perpendicular to both the handle and the edge).
+/// Vetor unitário atravessando a lâmina (perpendicular ao cabo e à lâmina): `axis × edge`.
+///
+/// Junto com `axis` e `edge` forma uma base 3D local da cabeça da ferramenta, usada para dar
+/// largura e espessura às lâminas. Se os dois vetores forem paralelos (produto vetorial quase
+/// nulo), usa `X` como reserva.
 fn lateral(axis: Vec3, edge: Vec3) -> Vec3 {
     let w = axis.cross(edge);
     if w.length_squared() < 1e-4 {
@@ -41,9 +63,20 @@ fn lateral(axis: Vec3, edge: Vec3) -> Vec3 {
     }
 }
 
+/// Projeção de um ponto local 3D (px) para pixels do sprite: a `View::p` do humanoide, passada
+/// como *trait object* para este módulo não depender do tipo privado `View`.
 type Proj<'a> = &'a dyn Fn(Vec3) -> Vec2;
+/// Profundidade de um ponto local em direção à câmera (px; + = à frente): `View::depth`.
 type Depth<'a> = &'a dyn Fn(Vec3) -> f32;
 
+/// Desenha a ferramenta `t` na camada `l`, projetando cada ponto 3D com `p`.
+///
+/// Padrão geral: cabo de madeira = cápsula de `punho - eixo * 3` (um pouco atrás da mão) até a
+/// cabeça; cabeça = polígonos ou cápsulas em metal do nível (`tier_ramp`), montados na base local
+/// `eixo` / `edge` / `lateral`. Lâminas planas são desenhadas duas vezes, deslocadas, para ganhar
+/// espessura: a face de trás em tom de sombra, a da frente em tom base, mais um fio claro no
+/// gume. `depth` só é usada pelo regador (bico atrás ou na frente do corpo); `side` não é usada
+/// (só aparece num `let _ = side;` no ramo da enxada).
 pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool) {
     let wood = Ramp::new(0xA8713F);
     let metal = tier_ramp(t.tier);
@@ -54,10 +87,13 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
         ToolKind::Hoe => {
             let end = g + axis * head_distance(t.kind);
             l.capsule(p(g - axis * 3.0), p(end), 1.15, &wood);
-            // Socket, then a broad flat blade hanging back towards the user (a plate spanned by
-            // the edge and the lateral width, with a little thickness along the handle).
+            // Encaixe, depois uma lâmina larga e plana pendendo para trás, em direção ao usuário
+            // (uma placa definida pela direção da lâmina e pela largura lateral, com um pouco de
+            // espessura ao longo do cabo).
             l.capsule(p(end - axis * 1.0), p(end + edge * 1.6), 1.4, &metal);
             let w = lateral(axis, edge);
+            // Quadrilátero da lâmina: começa 1,2 px depois do encaixe, termina a 6,4 px e alarga
+            // de 2,4 para 2,9 px de meia largura (lâmina levemente trapezoidal).
             let plate = |off: Vec3| -> Vec<Vec2> {
                 [end + edge * 1.2 - w * 2.4, end + edge * 1.2 + w * 2.4, end + edge * 6.4 + w * 2.9, end + edge * 6.4 - w * 2.9].iter().map(|&v| p(v + off)).collect()
             };
@@ -65,7 +101,7 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             let front = plate(Vec3::ZERO);
             l.poly(&back, metal.shadow());
             l.poly(&front, metal.base());
-            // Lit upper face and a bright cutting edge.
+            // Face de cima iluminada e um gume brilhante.
             l.line(front[0], front[1], metal.light());
             l.line(front[2], front[3], metal.hi());
             let _ = side;
@@ -75,7 +111,9 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             l.capsule(p(g - axis * 3.0), p(end + axis * 1.5), 1.2, &wood);
             let c = end;
             let w = lateral(axis, edge);
-            // Wedge head: poll behind, flared bit in front; two faces give it thickness.
+            // Cabeça em cunha: a traseira (oposta ao gume) curta atrás do cabo, o gume alargado
+            // na frente (ao longo de `edge`); duas faces deslocadas ±1,1 px na lateral dão
+            // espessura.
             let head = |off: Vec3| -> Vec<Vec2> {
                 [c - edge * 2.2 - axis * 1.6, c - edge * 2.2 + axis * 1.6, c + edge * 3.4 + axis * 1.8, c + edge * 5.8 + axis * 3.6, c + edge * 6.4 - axis * 3.4, c + edge * 3.4 - axis * 1.8]
                     .iter()
@@ -85,6 +123,7 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             l.poly(&head(-w * 1.1), metal.shadow());
             let pts = head(w * 1.1);
             l.poly(&pts, metal.base());
+            // Gume brilhante (vértices 3–4), traseira em sombra e um reflexo claro na face.
             l.line(pts[3], pts[4], metal.hi());
             l.line(pts[0], pts[1], metal.shadow());
             l.line(p(c - axis * 1.2 + w * 1.1), p(c + edge * 3.0 - axis * 1.4 + w * 1.1), metal.light());
@@ -92,7 +131,8 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
         ToolKind::Pickaxe => {
             let end = g + axis * head_distance(t.kind);
             l.capsule(p(g - axis * 3.0), p(end + axis * 1.0), 1.15, &wood);
-            // Curved double pick.
+            // Picareta de duas pontas curvas: para cada lado (`s` = ±1), duas cápsulas afinando
+            // (centro → meio → ponta) que recuam ao longo do cabo, formando o arco.
             let c = end;
             for s in [1.0f32, -1.0] {
                 let mid = c + edge * (3.6 * s) - axis * 0.4;
@@ -100,15 +140,20 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
                 l.capsule2(p(c), p(mid), 1.9, 1.5, &metal);
                 l.capsule2(p(mid), p(tip), 1.5, 0.55, &metal);
             }
+            // Olho da picareta (onde o cabo atravessa) e a ponta do cabo aparecendo no meio.
             l.ellipsoid(p(c), Vec2::splat(1.9), &metal);
             l.ellipsoid(p(c + axis * 0.4), Vec2::splat(0.9), &wood);
         }
         ToolKind::Scythe => {
             let end = g + axis * head_distance(t.kind);
             l.capsule(p(g - axis * 4.0), p(end), 1.05, &wood);
-            // Side grip peg.
+            // Manopla lateral, a 6 px do punho.
             l.capsule(p(g + axis * 6.0), p(g + axis * 6.0 + edge * 2.6), 0.9, &wood);
-            // Crescent blade sweeping from the head along the edge direction, curving back.
+            // Lâmina em crescente: sai da cabeça na direção de `edge` e curva de volta para o
+            // cabo. Curva paramétrica em k = 0..1 (9 segmentos):
+            //   ponto(k) = fim + edge * 10.5k - eixo * 3.6k² + eixo * 0.6
+            // o termo quadrático (parábola) faz a ponta recuar cada vez mais; o raio afina de
+            // 1,5 a 0,45 px até a ponta.
             let mut prev = end;
             for i in 1..=9 {
                 let k = i as f32 / 9.0;
@@ -117,6 +162,7 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
                 l.capsule2(p(prev), p(pt), r + 0.15, r, &metal);
                 prev = pt;
             }
+            // Fio brilhante ao longo do gume, numa curva paralela um pouco deslocada.
             let mut prev = end + axis * 0.6;
             for i in 1..=9 {
                 let k = i as f32 / 9.0;
@@ -130,8 +176,11 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             let bamboo = Ramp::new(0xD1A64E);
             let cork = Ramp::new(0x8A5A34);
             let len = head_distance(t.kind);
+            // Empunhadura de cortiça em volta da mão (3,5 px atrás a 2,5 px à frente do punho).
             l.capsule(p(g - axis * 3.5), p(g + axis * 2.5), 1.3, &cork);
-            // The rod bends towards the line when a fish pulls.
+            // A vara verga em direção à linha quando um peixe puxa: cada ponto desce
+            // `bend * 6 * k²` px (k = 0 na cortiça, 1 na ponta), uma curva parabólica que se
+            // acentua na ponta, como uma vara flexível. 8 segmentos de bambu afinando.
             let down = Vec3::new(0.0, -1.0, 0.0);
             let mut prev = g + axis * 2.5;
             for i in 1..=8 {
@@ -141,18 +190,21 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
                 l.capsule2(p(prev), p(pt), r + 0.1, r, &bamboo);
                 prev = pt;
             }
-            // Reel.
+            // Carretilha, com um pixel de brilho no centro.
             let reel = g + axis * 1.0 + edge * 1.8;
             l.ellipsoid(p(reel), Vec2::new(1.6, 1.6), &Ramp::new(0x6E7686));
             l.set(p(reel).x as i32, p(reel).y as i32, rgb(0xE8ECF2));
         }
         ToolKind::Pouch => {
+            // Saquinho de sementes pendurado logo abaixo da mão, com a amarração em cima.
             let sack = Ramp::new(0xB98C55);
             let c = p(g + Vec3::new(0.0, -1.5, 0.6));
             l.ellipsoid(c, Vec2::new(2.8, 2.4), &sack);
             l.hline(c.x as i32 - 1, c.x as i32 + 1, (c.y - 2.0) as i32, Ramp::new(0x6E4A2C).base());
         }
         ToolKind::Shears => {
+            // Duas lâminas de prata abertas em V (±0,9 px na direção `edge`) e o cabo vermelho
+            // na mão.
             let m = tier_ramp(3);
             let c = g + axis * 2.0;
             for s in [-1.0f32, 1.0] {
@@ -161,6 +213,8 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             l.ellipsoid(p(g), Vec2::splat(1.4), &Ramp::new(0xC8423A));
         }
         ToolKind::Bucket => {
+            // Balde no chão: cilindro 6 × 5 px abaixo da alça, com as duas hastes da alça
+            // subindo até o ponto `grip`.
             let pail = Ramp::new(0xB8C2CE);
             let c = p(g + Vec3::new(0.0, -3.0, 0.5));
             l.cylinder(c.x - 3.0, c.y - 2.0, c.x + 3.0, c.y + 3.0, 1.0, &pail);
@@ -170,28 +224,35 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
     }
 }
 
-/// Watering can: body hangs from the handle; the spout points along `edge` (tilted to pour).
+/// Regador: o corpo pende da alça e o bico aponta ao longo de `edge` (inclinado para despejar).
+///
+/// O corpo é um `cylinder` 8,8 × 7,2 px centrado 3,8 px abaixo da mão; o bico vai de 3,4 a
+/// 9,5 px do centro na direção `edge`, subindo 1,8 px. A ordem de pintura dentro da própria
+/// camada depende da profundidade: se a ponta do bico está mais longe da câmera que o corpo, o
+/// bico é desenhado antes (fica atrás); senão, depois. Com `pouring`, desenha três filetes de
+/// água (7, 9 e 6 px) caindo do bico, com um pixel claro a cada 3.
 fn draw_can(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, metal: &Ramp) {
     let g = t.grip;
     let spout_dir = t.edge.normalize_or_zero();
-    // Body centre below and slightly in front of the hand.
+    // Centro do corpo abaixo da mão e um pouco à frente, na direção do bico.
     let body = g + Vec3::new(0.0, -3.8, 0.0) + spout_dir * 1.0;
     let c = p(body);
     let spout_base = body + spout_dir * 3.4;
     let spout_tip = body + spout_dir * 9.5 + Vec3::Y * 1.8;
+    // Algoritmo do pintor dentro da ferramenta: o bico está atrás do corpo?
     let behind = depth(spout_tip) < depth(body);
     if behind {
         l.capsule2(p(spout_base), p(spout_tip), 1.1, 0.8, metal);
         l.ellipsoid(p(spout_tip), Vec2::splat(1.4), metal);
     }
     l.cylinder(c.x - 4.4, c.y - 3.6, c.x + 4.4, c.y + 3.6, 1.8, metal);
-    // Rim and a painted band.
+    // Borda de cima e uma faixa pintada.
     l.hline(c.x as i32 - 3, c.x as i32 + 3, (c.y - 3.1) as i32, metal.hi());
     let band = Ramp::new(0x4F8FC0);
     for x in (c.x - 4.2) as i32..=(c.x + 4.0) as i32 {
         l.paint(x, (c.y + 0.8) as i32, band.base());
     }
-    // Handle arc from the top of the can to the hand.
+    // Alça: duas linhas do topo do regador até a mão (uma em sombra, outra no tom base).
     l.line(p(body + Vec3::new(0.0, 3.0, 0.0) - spout_dir * 2.2), p(g), metal.shadow());
     l.line(p(body + Vec3::new(0.0, 3.0, 0.0) + spout_dir * 1.2), p(g), metal.base());
     if !behind {
@@ -199,10 +260,11 @@ fn draw_can(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, metal: &Ramp) {
         l.ellipsoid(p(spout_tip), Vec2::splat(1.5), metal);
     }
     if t.pouring {
-        // Water falling from the rose in a few pixel streams.
+        // Água caindo do crivo em alguns filetes de pixels (azul semitransparente).
         let tip = p(spout_tip);
         let water = [150, 214, 255, 230];
         let light = [228, 248, 255, 240];
+        // (deslocamento horizontal em px, comprimento do filete em px)
         for (dx, len) in [(-1.0f32, 7.0f32), (0.0, 9.0), (1.0, 6.0)] {
             for k in 0..len as i32 {
                 let col = if (k + dx as i32) % 3 == 0 { light } else { water };
@@ -212,7 +274,11 @@ fn draw_can(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, metal: &Ramp) {
     }
 }
 
-/// Tip of the fishing rod in the character frame (where the line leaves the rod).
+/// Ponta da vara de pesca no referencial do personagem (px): onde a linha sai da vara.
+///
+/// Usa a mesma fórmula do último segmento desenhado em `draw_tool` (`punho + eixo * 24` e a
+/// queda `bend * 6`), então a linha 3D de `actors.rs` começa exatamente na ponta visível.
+/// `animator.rs` projeta o ponto com `humanoid::project` e o converte para o mundo.
 pub fn rod_tip(t: &ToolPose) -> Vec3 {
     let axis = t.axis.normalize_or_zero();
     let len = head_distance(ToolKind::Rod);

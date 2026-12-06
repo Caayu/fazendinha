@@ -2,7 +2,7 @@
 // Prova mecânica de que uma mudança é só de comentários (ou de nomes de constantes).
 //
 // Uso:
-//   node tools/verify-comment-only.mjs [--base <rev>] [--consts <arquivo.rs>]... [caminhos...]
+//   node tools/verify-comment-only.mjs [--base <rev>] [--consts <arquivo.rs>]... [--fmt] [caminhos...]
 //
 // Para cada arquivo alterado em relação a `--base` (padrão `HEAD`), compara a sequência de tokens
 // de código da versão base com a da cópia de trabalho, ignorando comentários e espaços (ver
@@ -15,6 +15,21 @@
 // igual ao original, cada constante nova foi colocada exatamente onde estava o número que ela
 // representa — e nenhum outro token mudou.
 //
+// `--fmt` serve para o commit de `cargo fmt`: além de espaços e comentários, o rustfmt (com a
+// configuração padrão) só faz três mudanças de token, e todas são neutras para o compilador:
+//   1. acrescenta a vírgula final em listas de várias linhas (`f(a, b,)` = `f(a, b)`);
+//   2. ordena os itens de cada `use` e os `use` consecutivos (a ordem dos imports não importa);
+//   3. ordena declarações `mod nome;` consecutivas (a ordem não importa sem `#[macro_use]`);
+//   4. envolve em `{ }` o corpo de closures e braços de `match` que passam a ocupar várias linhas
+//      (`|x| a + b` = `|x| { a + b }`; o braço perde a vírgula final) e escreve `return;` no
+//      lugar de `return` antes de `}`.
+// Nesse modo, os `use` e os `mod nome;` saem da sequência e são comparados como conjuntos
+// ordenados de caminhos completos (`use a::{b, c::d};` vira `a::b` e `a::c::d`), e o resto é
+// alinhado token a token aceitando só pontuação neutra: `{`/`}` e `;` acrescentados no atual, e
+// `,` acrescentada ou removida. As chaves acrescentadas precisam fechar (mesmo número de `{` e
+// `}`). O alinhamento aceitaria também trocar `(x,)` (tupla de 1) por `(x)` — o rustfmt nunca faz
+// isso — por isso o modo serve só para um commit gerado pelo próprio `cargo fmt`.
+//
 // Saída: uma linha por arquivo (OK, DIFF, NEW, DELETED, SKIP). Código de saída 1 se houver DIFF.
 
 import { execFileSync } from 'node:child_process';
@@ -23,11 +38,14 @@ import { languageOf, tokenize } from './code-lexer.mjs';
 
 const args = process.argv.slice(2);
 let base = 'HEAD';
+// Modo `--fmt`: tolera as mudanças de token que o `cargo fmt` faz (ver o topo do arquivo).
+let fmtMode = false;
 const constFiles = [];
 const paths = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--base') base = args[++i];
   else if (args[i] === '--consts') constFiles.push(args[++i]);
+  else if (args[i] === '--fmt') fmtMode = true;
   else paths.push(args[i]);
 }
 
@@ -110,6 +128,115 @@ function inlineConsts(tokens) {
   return out;
 }
 
+// Expande a árvore de um `use` (tokens entre `use` e `;`) em caminhos completos, um por item
+// importado: `a : : { b , c : : { d , e } }` → `a::b`, `a::c::d`, `a::c::e`. `self` dentro de
+// um grupo vira o próprio prefixo; `as x` fica junto do caminho.
+function expandUseTree(tokens) {
+  const paths = [];
+  let i = 0;
+  // Lê uma árvore a partir de `i`, com o prefixo já acumulado.
+  const tree = (prefix) => {
+    let path = [...prefix];
+    while (i < tokens.length) {
+      const t = tokens[i];
+      if (t === '{') {
+        i++;
+        while (i < tokens.length && tokens[i] !== '}') {
+          tree(path);
+          if (tokens[i] === ',') i++;
+        }
+        i++; // `}`
+        return;
+      }
+      if (t === ',' || t === '}') break;
+      if (t === ':' && tokens[i + 1] === ':') {
+        i += 2;
+        continue;
+      }
+      if (t === 'as') {
+        path = [...path, `as ${tokens[i + 1]}`];
+        i += 2;
+        continue;
+      }
+      path = t === 'self' && path.length > prefix.length - 0 && prefix.length ? path : [...path, t];
+      i++;
+    }
+    paths.push(path.join('::'));
+  };
+  tree([]);
+  return paths;
+}
+
+// Separa a sequência em (código sem `use`/`mod nome;`, lista ordenada desses itens), para o
+// modo `--fmt`. Atributos `#[...]` logo antes de um `mod nome;` vão junto dele.
+function splitFmt(tokens) {
+  const code = [];
+  const items = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const startsItem = i === 0 || [';', '}', '{', ']'].includes(tokens[i - 1]) || tokens[i - 1] === 'pub';
+    if (tokens[i] === 'use' && startsItem) {
+      let vis = '';
+      if (code.length && code[code.length - 1] === 'pub') vis = code.pop() + ' ';
+      let j = i + 1;
+      while (j < tokens.length && tokens[j] !== ';') j++;
+      for (const p of expandUseTree(tokens.slice(i + 1, j))) items.push(`${vis}use ${p}`);
+      i = j;
+      continue;
+    }
+    if (tokens[i] === 'mod' && startsItem && tokens[i + 2] === ';') {
+      let vis = '';
+      if (code.length && code[code.length - 1] === 'pub') vis = code.pop() + ' ';
+      // Atributos imediatamente anteriores (`# [ ... ]`), que pertencem a este `mod`.
+      let attrs = '';
+      while (code.length && code[code.length - 1] === ']') {
+        let k = code.length - 1;
+        let depth = 0;
+        for (; k >= 0; k--) {
+          if (code[k] === ']') depth++;
+          else if (code[k] === '[') depth--;
+          if (depth === 0) break;
+        }
+        if (k > 0 && code[k - 1] === '#') {
+          attrs = code.slice(k - 1).join(' ') + ' ' + attrs;
+          code.length = k - 1;
+        } else break;
+      }
+      items.push(`${attrs}${vis}mod ${tokens[i + 1]}`);
+      i += 2;
+      continue;
+    }
+    code.push(tokens[i]);
+  }
+  return { code, items: items.sort() };
+}
+
+// Alinha `a` (base) e `b` (atual) aceitando só a pontuação que o rustfmt mexe (ver o topo).
+// Devolve o índice da primeira diferença real, ou -1 se as sequências são equivalentes.
+// Custo O(n): dois ponteiros, sem retrocesso (a pontuação acrescentada nunca é ambígua com um
+// token de código, porque código diferente não é pontuação neutra).
+function alignFmt(a, b) {
+  let i = 0;
+  let j = 0;
+  let opened = 0;
+  let closed = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      i++;
+      j++;
+    } else if (i < a.length && a[i] === ',') {
+      // Primeiro a vírgula que sumiu (braço de `match` que virou bloco), depois a pontuação nova.
+      i++;
+    } else if (j < b.length && (b[j] === '{' || b[j] === '}' || b[j] === ';' || b[j] === ',')) {
+      if (b[j] === '{') opened++;
+      if (b[j] === '}') closed++;
+      j++;
+    } else {
+      return Math.min(i, a.length);
+    }
+  }
+  return opened === closed ? -1 : a.length;
+}
+
 let failed = 0;
 for (const file of files) {
   const lang = languageOf(file);
@@ -137,6 +264,28 @@ for (const file of files) {
   if (consts.size && lang === 'rust') {
     a = dropUses(a);
     b = inlineConsts(dropConstDecls(dropUses(b)));
+  }
+  if (fmtMode && lang === 'rust') {
+    const fa = splitFmt(a);
+    const fb = splitFmt(b);
+    if (JSON.stringify(fa.items) !== JSON.stringify(fb.items)) {
+      failed++;
+      const extraA = fa.items.filter((x) => !fb.items.includes(x));
+      const extraB = fb.items.filter((x) => !fa.items.includes(x));
+      console.log(`DIFF     ${file} (use/mod diferentes)`);
+      console.log(`  só na base:  ${extraA.slice(0, 6).join(' | ')}`);
+      console.log(`  só no atual: ${extraB.slice(0, 6).join(' | ')}`);
+      continue;
+    }
+    const at = alignFmt(fa.code, fb.code);
+    if (at < 0) {
+      console.log(`OK       ${file}`);
+    } else {
+      failed++;
+      console.log(`DIFF     ${file} (token ${at} da base, fora do que o rustfmt muda)`);
+      console.log(`  base:  …${fa.code.slice(Math.max(0, at - 8), at + 8).join(' ')}…`);
+    }
+    continue;
   }
   let k = 0;
   while (k < a.length && k < b.length && a[k] === b[k]) k++;

@@ -1260,6 +1260,11 @@ fn status_name(s: RelationStatus) -> &'static str {
     }
 }
 
+/// Corações (pontos / 100) a partir dos quais o retrato de um morador usa o humor 2
+/// (apaixonado, com coraçãozinho). Fonte única para o diálogo e a lista de relacionamentos:
+/// antes um usava 6 e o outro 5, e o mesmo morador aparecia com caras diferentes (AUD-23).
+const PORTRAIT_LOVE_HEARTS: u16 = 6;
+
 /// Modal de diálogo: retrato, corações e estado (pretendentes), fala atual e presentes.
 ///
 /// Lê `active_dialogue_npc` (índice em `NPCS` e `game.npcs`) e os textos do diálogo do `Game`.
@@ -1271,8 +1276,9 @@ fn dialogue_modal(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     let Some(npc) = g.npcs.get(id) else { return };
     let def = &NPCS[id.min(NPCS.len() - 1)];
     let hearts_n = npc.points / 100;
-    // Humor do retrato: sorri com 2+ corações e ganha um coraçãozinho com 6+.
-    let mood = if hearts_n >= 6 {
+    // Humor do retrato: sorri com 2+ corações e ganha um coraçãozinho com
+    // `PORTRAIT_LOVE_HEARTS`+.
+    let mood = if hearts_n >= PORTRAIT_LOVE_HEARTS {
         2
     } else if hearts_n >= 2 {
         1
@@ -2551,8 +2557,9 @@ fn residents_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
                     {
                         let n = &g.npcs[i];
                         let hearts_n = n.points / 100;
-                        // Retrato apaixonado (humor 2) a partir de 5 corações aqui; o diálogo usa 6.
-                        let portrait = cx.portrait(i, if romance && hearts_n >= 5 { 2 } else { 1 });
+                        // Retrato apaixonado (humor 2) com o mesmo limiar do diálogo.
+                        let love = romance && hearts_n >= PORTRAIT_LOVE_HEARTS;
+                        let portrait = cx.portrait(i, if love { 2 } else { 1 });
                         list.spawn((card(Val::Percent(100.0)), Pickable::IGNORE))
                             .with_children(|c| {
                                 c.spawn((

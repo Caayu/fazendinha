@@ -166,6 +166,9 @@
   // null | 'bag' | 'skills' | 'decor' | 'kitchen' | 'romance' | 'map' | 'mine' | 'profiles'.
   // (Manhã, diálogo, lojas e cozinha aberta pelo fogão vêm do Rust, via `state`.)
   let customModal = null;
+  // Aviso do próprio JS no toast do HUD (`{ text, until }`, `until` em ms de
+  // `performance.now()`), com prioridade sobre o toast do Rust até vencer; `null` = nenhum.
+  let jsToast = null;
   let bagTab = "inv";     // aba da mochila: 'inv' | 'crops' | 'animals' | 'fish'
   let skillTab = 0;        // trilha exibida na árvore: 0 Cultivo | 1 Pesca | 2 Culinária | 3 Mineração
   // Rolagem horizontal (px) de cada trilha da árvore, preservada quando o modal é redesenhado.
@@ -895,12 +898,19 @@
     document.getElementById("txt-energy").textContent = state.energy;
     document.getElementById("txt-water").textContent = state.water;
 
-    // Aviso temporário (toast): o texto e seu tempo de vida são controlados pelo Rust.
+    // Aviso temporário (toast): o texto e seu tempo de vida são controlados pelo Rust, exceto
+    // quando o próprio JS pôs um aviso (`jsToast`, ex.: "salvo") que ainda não venceu — sem
+    // essa exceção, o próximo `syncHud` apagava o aviso do JS no quadro seguinte (AUD-24).
     const toastEl = document.getElementById("hud-toast");
-    if (state.toast) {
+    if (jsToast && performance.now() < jsToast.until) {
+      toastEl.hidden = false;
+      toastEl.textContent = jsToast.text;
+    } else if (state.toast) {
+      jsToast = null;
       toastEl.hidden = false;
       toastEl.textContent = state.toast;
     } else {
+      jsToast = null;
       toastEl.hidden = true;
     }
 
@@ -2138,9 +2148,22 @@
           box.querySelector("#profile-error").textContent = saveError;
           return;
         }
+        // Troca de fazenda: se a escolhida tem save e ele não carrega, volta para a anterior.
+        // Ignorar a falha (como antes, AUD-24) deixava um jogo novo em andamento nesse espaço,
+        // e o próximo salvamento automático gravaria por cima do save que não abriu.
+        const previousId = saveStore.active().id;
+        const target = saveStore.list().find((p) => p.id === button.dataset.id);
         saveStore.select(button.dataset.id);
         wasm.init_game();
-        loadFromBrowser();
+        if (target?.hasSave && !loadFromBrowser()) {
+          const problem = saveError || "Não foi possível carregar este save.";
+          saveStore.select(previousId);
+          wasm.init_game();
+          loadFromBrowser();
+          box.querySelector("#profile-error").hidden = false;
+          box.querySelector("#profile-error").textContent = problem;
+          return;
+        }
         customModal = null;
         lastModalSignature = "";
         readStateFromWasm();
@@ -2295,7 +2318,7 @@
   //   5. Esc fecha a janela aberta ou, se não houver, abre o menu de pausa;
   //   6. atalhos de janela: I mochila, H habilidades, B decoração, C cozinha, R romances,
   //      M mapa, G mina (abre ou fecha a mesma janela; `e.repeat` evita alternar sem parar
-  //      com a tecla segurada — R e M não fazem essa checagem);
+  //      com a tecla segurada);
   //   7. 1–9 e 0 escolhem o slot da barra rápida (0 → slot 10, índice 9);
   //   8. E interage (ou fecha a janela do JS); Espaço usa o item da mão ou, pescando
   //      (modo 3), segura a carretilha;
@@ -2356,6 +2379,7 @@
       return;
     }
     if (e.code === "KeyR") {
+      if (e.repeat) return;
       customModal = customModal === "romance" ? null : "romance";
       wasm.close_modals();
       readStateFromWasm();
@@ -2363,6 +2387,7 @@
       return;
     }
     if (e.code === "KeyM") {
+      if (e.repeat) return;
       customModal = customModal === "map" ? null : "map";
       wasm.close_modals();
       readStateFromWasm();
@@ -2607,10 +2632,12 @@
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // Roda do mouse percorre a barra rápida (para baixo = próximo slot), com volta circular
-  // entre 0 e 9. Ignorada com menu, janela do JS ou loja abertos (onde a roda deve rolar a
-  // janela).
+  // entre 0 e 9. Ignorada com qualquer janela aberta — menu, janela do JS, loja, cozinha,
+  // diálogo ou resumo da manhã —, onde a roda deve rolar a janela e não trocar o item da mão
+  // por trás dela (AUD-24 acrescentou as três últimas).
   window.addEventListener("wheel", (e) => {
-    if (!wasm || menuMode || customModal || (state && state.activeShop > 0)) return;
+    if (!wasm || menuMode || customModal) return;
+    if (state && (state.activeShop > 0 || state.kitchenOpen || state.morning || state.dialogueNpc >= 0)) return;
     const dir = e.deltaY > 0 ? 1 : -1;
     // `+ 10` antes do `% 10` evita resto negativo quando `selected + dir` = −1.
     const next = ((state ? state.selected : 0) + dir + 10) % 10;
@@ -2681,17 +2708,16 @@
     const on = audio.toggle();
     e.currentTarget.textContent = on ? "🎵 Som: ON" : "🔇 Som: OFF";
   };
-  // Salvar manual: som de moeda no sucesso e um aviso no toast do HUD por 2,2 s. Observação:
-  // enquanto o jogo roda, `syncHud` (a cada ~0,12 s) esconde o toast quando `state.toast`
-  // está vazio, então este aviso pode sumir bem antes dos 2,2 s.
+  // Salvar manual: som de moeda no sucesso e um aviso no toast do HUD por 2,2 s. O aviso vai
+  // para `jsToast`, que `syncHud` respeita até vencer (antes era escrito direto no elemento e
+  // o `syncHud` seguinte o apagava — AUD-24).
   document.getElementById("btn-save").onclick = () => {
     audio.ensure();
     const saved = saveToBrowser();
     if (saved) audio.playSfx(8);
-    const toastEl = document.getElementById("hud-toast");
-    toastEl.hidden = false;
-    toastEl.textContent = saved ? `💾 ${saveStore.active().name} salva neste navegador!` : saveError;
-    setTimeout(() => { toastEl.hidden = true; }, 2200);
+    const text = saved ? `💾 ${saveStore.active().name} salva neste navegador!` : saveError;
+    jsToast = { text, until: performance.now() + 2200 };
+    syncHud();
   };
 
   // ---- Inicialização do WebAssembly e laço principal ----

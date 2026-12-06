@@ -1,13 +1,63 @@
-//! Scene management driven by the simulation's current map.
+//! Gerência da cena 3D estática do HD-2D, derivada do mapa atual da simulação.
 //!
-//! The simulation (`Game::map`, `mine_floor`, `mine_seed`, `season`) decides which scene is
-//! shown. Every entity that belongs to the active map carries [`SceneEntity`] and is despawned
-//! when the scene changes. Built geometry is cached per [`SceneKey`] so walking back and forth
-//! between maps re-spawns cached meshes instead of regenerating them.
+//! # Onde fica na arquitetura
 //!
-//! Static geometry is derived from `Game::get_tile`, so collisions, doors and interactions keep
-//! a single definition in the core.
+//! O núcleo de simulação (`src/`, crate `fazendinha_wasm`) é a fonte da verdade: o `Game` guarda
+//! os grids de tiles de cada mapa, o mapa atual (`Game::map`), a estação, o andar e a semente da
+//! mina e o nível/estilo da casa. Neste app Bevy o `Game` vive dentro do `Resource`
+//! `SimResource` (arquitetura híbrida: simulação em Rust puro, ECS só para apresentação; ver
+//! `docs/adr/0002-ecs-hibrido-simulacao-em-resource.md`). Este módulo apenas *lê* o `Game` e
+//! monta a geometria 3D equivalente; nunca escreve na simulação.
+//!
+//! Toda a geometria estática sai de `Game::get_tile`, então colisões, portas e interações têm
+//! uma única definição, no núcleo: uma parede 3D está onde está porque o tile `tiles::WALL` está
+//! lá, e não o contrário. O frontend 2D (`web/` + `src/render`) lê os mesmos tiles.
+//!
+//! # Fluxo
+//!
+//! ```text
+//! manage_scene (schedule Update, logo depois de step_simulation)
+//!   key = SceneKey::of(game)            mapa + estação + andar/semente + variante da casa
+//!   key == cena ativa e mesmo epoch?    não faz nada (caso de quase todos os quadros)
+//!   senão:
+//!     despawn de toda entidade com SceneEntity
+//!     key fora do cache? -> build_scene -> farm | town | mountain | mine | interior ::build
+//!     spawn_scene(cena do cache)        1 entidade por malha, luz, baforada e partícula
+//! animate_scene_fx (Update, a cada quadro): fumaça, partículas no ar e jato da fonte
+//! ```
+//!
+//! # Estático x dinâmico
+//!
+//! A cena montada aqui só usa dados que não mudam durante a visita ao mapa ou que fazem parte da
+//! `SceneKey`. O que muda jogando (plantações, decorações do jogador, ovos, rochas da mina, a
+//! grama dentro dos limites do mapa) é sincronizado por sistemas de `actors.rs` (`sync_plots`,
+//! `sync_placed`, `sync_coop_eggs`, `sync_mine_props`, `sync_meadow`...), que também marcam suas
+//! entidades com `SceneEntity` para que sumam junto na troca de cena.
+//!
+//! # Desenho em lote (batching)
+//!
+//! Os construtores acumulam triângulos em `MeshBuilder`s (`meshes.rs`) agrupados por material
+//! compartilhado (`Batches` aqui, `kit::Kit` em `kit.rs`). No fim, cada grupo vira **uma** malha
+//! e **uma** entidade com `Transform::IDENTITY` (os vértices já estão em coordenadas de mundo).
+//! O número de entidades de malha de um mapa é o número de grupos (algumas dezenas), e não o
+//! número de objetos. As cores vêm por vértice sobre materiais brancos, então um único material
+//! serve a objetos de muitas cores.
+//!
+//! # Oclusão (raio-X e silhueta)
+//!
+//! Cada construtor também registra caixas alinhadas aos eixos (`Occluder`) em volta do que é alto
+//! (casas, árvores, falésias). `actors::sync_player` lança raios do corpo do jogador em direção à
+//! câmera; se algum raio atravessa uma caixa, a silhueta do jogador é desenhada por cima de tudo
+//! e, se a caixa tem grupo (`OccluderGroup`), o prédio inteiro fica translúcido.
+//!
+//! # Ordem sugerida de leitura
+//!
+//! 1. este arquivo: `SceneKey`, `SceneBuild`, `Batches`, `manage_scene`, `spawn_scene`;
+//! 2. `ground.rs`: relevo e água a partir dos tiles (e a invariante "andável = `Y = 0`");
+//! 3. `kit.rs`: o kit modular de props (árvores, cercas, casas, móveis);
+//! 4. um mapa externo (`farm.rs`, `town.rs`, `mountain.rs`) e depois `interior.rs` e `mine.rs`.
 
+// Um construtor por mapa (ou família de mapas), mais o relevo/água e o kit de props comuns.
 pub mod farm;
 pub mod ground;
 pub mod interior;
@@ -28,46 +78,96 @@ use crate::{
     sim::SimResource,
 };
 
-/// Marks every entity owned by the active scene.
+/// Marca toda entidade que pertence à cena ativa: é o rótulo usado para apagá-la na troca.
+///
+/// Um `Component` no Bevy é um dado anexado a uma entidade (como um componente de GameObject no
+/// Unity, mas sem comportamento: a lógica fica nos sistemas). Este não tem campos; é um
+/// *marcador*, usado só como filtro (`Query<Entity, With<SceneEntity>>`). Quem insere:
+/// `spawn_scene` e os sistemas dinâmicos de `actors.rs`. Quem apaga: `manage_scene`.
 #[derive(Component)]
 pub struct SceneEntity;
 
-/// A building (or other tall group) that turns translucent while it hides the player.
+/// Grupo de oclusão de uma malha: um prédio inteiro (ou outro conjunto alto) que fica
+/// translúcido enquanto esconde o jogador.
+///
+/// O `u16` é o id do grupo (por exemplo `town::GROUP_GENERAL`) e é o mesmo de
+/// `Occluder::group`. Inserido por `spawn_scene` nas malhas com `SceneMesh::group`; lido por
+/// `actors::sync_player`, que troca o material dessas malhas por `painted_ghost` (ou as esconde,
+/// quando o material não é um `StandardMaterial`) enquanto o jogador está atrás do prédio.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub struct OccluderGroup(pub u16);
 
-/// Smoke puff rising from a chimney or forge vent.
+/// Uma baforada de fumaça subindo de uma chaminé ou da forja.
+///
+/// `spawn_scene` cria 6 por respiro (`SceneBuild::smoke_vents`); `animate_scene_fx` as move.
 #[derive(Component)]
 pub struct SmokePuff {
+    /// Ponto de saída da fumaça, em unidades de mundo (topo da chaminé).
     pub vent: Vec3,
+    /// Fração do ciclo de vida da baforada, em `0..1`: 0 = acabou de sair, perto de 1 = quase
+    /// dissipada. Avança `0,24` por segundo real (um ciclo leva cerca de 4,2 s).
     pub phase: f32,
 }
 
-/// Floating pollen during the day, fireflies at night, dust motes indoors.
+/// Partícula flutuante de ambiente: pólen de dia, vaga-lume à noite, poeira nos interiores.
+///
+/// A aparência muda trocando o material compartilhado `firefly_glow` (ver `animate_scene_fx`),
+/// não cada entidade.
 #[derive(Component)]
 pub struct AmbientDrifter {
+    /// Centro da órbita, em unidades de mundo (vem de `SceneBuild::drifters`).
     pub home: Vec3,
+    /// Defasagem do movimento (soma-se ao tempo em segundos), para as partículas não andarem em
+    /// sincronia; vale `índice * 2,37`.
     pub seed: f32,
 }
 
-/// The town fountain's animated water jet.
+/// Uma gota do jato animado da fonte da praça (10 gotas por fonte).
 #[derive(Component)]
 pub struct FountainJet {
+    /// Centro da fonte no chão, em unidades de mundo (devolvido por `kit::push_fountain`).
     pub base: Vec3,
+    /// Fração do voo da gota, em `0..1`; avança `0,9` por segundo real.
     pub phase: f32,
 }
 
+/// Identidade de uma cena construída: tudo o que, se mudar, exige outra geometria estática.
+///
+/// É a chave do cache (`SceneCache::scenes`) e o que `manage_scene` compara a cada quadro para
+/// saber se precisa trocar de cena. Por que cada campo está aqui:
+///
+/// * `map`: cada mapa tem seu grid de tiles e seu construtor;
+/// * `season`: árvores, grama, canteiros e neve mudam com a estação (só nos mapas externos);
+/// * `mine_floor` e `mine_seed`: as paredes de cada andar saem da semente, e cada entrada num
+///   andar sorteia uma semente nova (`Game::enter_mine_floor`); revisitar o mesmo número de
+///   andar é, portanto, outra cena;
+/// * `variant`: na fazenda, a reforma (`house_level`) e a cor do telhado (`house_style`) mudam a
+///   geometria e o material da casa.
+///
+/// Campos que não se aplicam ao mapa ficam em 0 (ver `SceneKey::of`): assim um interior visto
+/// no verão e no inverno reaproveita a mesma cena. Deriva `Hash` e `Eq` para servir de chave de
+/// `HashMap`, e `Copy` porque são só 12 bytes de inteiros.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SceneKey {
+    /// `MapId` como número (`MapId::Farm = 0` ... `MapId::Mountain = 10`).
     pub map: u8,
+    /// `Season` como número; sempre 0 em interiores e na mina.
     pub season: u8,
+    /// Andar da mina (`1..=100`); 0 fora da mina.
     pub mine_floor: u16,
+    /// Semente do layout do andar (`Game::mine_seed`); 0 fora da mina.
     pub mine_seed: u32,
-    /// Farm: renovation level and roof style (they change the farmhouse geometry).
+    /// Fazenda: `house_level * 4 + house_style` (reforma 0..=2 e telhado 0..=2 mudam a
+    /// geometria da casa). Como o estilo cabe em 2 bits, cada par gera um valor único. 0 nos
+    /// outros mapas.
     pub variant: u16,
 }
 
 impl SceneKey {
+    /// Calcula a chave da cena que o `Game` pede agora.
+    ///
+    /// Barato (só lê campos), por isso `manage_scene` pode chamá-la todo quadro. Note que
+    /// `MapId::is_indoor` também vale para a mina, então a mina ignora a estação.
     pub fn of(game: &Game) -> Self {
         let mine = game.map == MapId::Mine;
         Self {
@@ -79,20 +179,35 @@ impl SceneKey {
         }
     }
 
+    /// Converte o campo numérico `map` de volta para `MapId`.
     pub fn map(self) -> MapId {
         MapId::from_u8(self.map)
     }
 }
 
+/// O material de uma malha da cena, de qualquer um dos quatro tipos usados pelo HD-2D.
+///
+/// Um `Handle<T>` é uma referência contada para um asset guardado em `Assets<T>` (parecido com
+/// uma referência a um asset no Unity): clonar o handle não copia o material. Como o componente
+/// `MeshMaterial3d<M>` é genérico no tipo do material, uma lista heterogênea de malhas precisa
+/// deste enum para guardar handles de tipos diferentes; `spawn_scene` desembrulha cada variante.
 #[derive(Clone)]
 pub enum SceneMat {
+    /// Material PBR padrão do Bevy (madeira, pedra, vidro, brilhos...).
     Std(Handle<StandardMaterial>),
+    /// `ExtendedMaterial` com shader de vértice de vento (copas, grama, flores).
     Wind(Handle<WindMaterial>),
+    /// `ExtendedMaterial` do chão, que pinta grama/terra/pedra a partir do mapa de splat.
     Terrain(Handle<TerrainMaterial>),
+    /// `ExtendedMaterial` da superfície da água (cor rasa/funda, espuma, brilho).
     Water(Handle<WaterMaterial>),
 }
 
 impl SceneMat {
+    /// Diz se dois materiais são exatamente o mesmo asset (mesma variante e mesmo id).
+    ///
+    /// Compara `AssetId`s, não o conteúdo: dois materiais iguais criados separadamente contam
+    /// como diferentes. É o critério de agrupamento de `Batches`.
     fn same(&self, other: &SceneMat) -> bool {
         match (self, other) {
             (SceneMat::Std(a), SceneMat::Std(b)) => a.id() == b.id(),
@@ -104,57 +219,104 @@ impl SceneMat {
     }
 }
 
+/// Uma malha pronta da cena: vira exatamente uma entidade em `spawn_scene`.
 #[derive(Clone)]
 pub struct SceneMesh {
+    /// Nome da entidade (componente `Name`), útil no inspetor e nos testes, por exemplo
+    /// `"Tavern_solid"` ou `"FarmTerrain"`.
     pub name: String,
+    /// A malha já com vértices em coordenadas de mundo (a entidade usa `Transform::IDENTITY`).
     pub mesh: Handle<Mesh>,
+    /// O material compartilhado do lote.
     pub mat: SceneMat,
+    /// Grupo de oclusão (vira o componente `OccluderGroup`); `None` = nunca fica translúcida.
     pub group: Option<u16>,
+    /// Se a malha projeta sombra; `false` insere `NotShadowCaster` (vidros, brilhos, grama,
+    /// chão e água, que só recebem sombra).
     pub cast_shadows: bool,
 }
 
+/// Uma luz pontual da cena (lampião, janela, lareira, forja, tocha da mina).
 #[derive(Clone, Copy)]
 pub struct SceneLight {
+    /// Posição em unidades de mundo.
     pub pos: Vec3,
+    /// Cor da luz.
     pub color: Color,
+    /// Intensidade máxima, na unidade do `PointLight` do Bevy (lúmens).
     pub intensity: f32,
+    /// Alcance em unidades de mundo (tiles): além dele a luz não ilumina.
     pub range: f32,
-    /// Lamps and windows only glow after dusk; hearths, forges and mine lights are always on.
+    /// Lampiões e janelas só acendem depois do entardecer; lareiras, forjas e luzes da mina
+    /// ficam sempre acesas. Quando `true`, a luz nasce com intensidade 0 e
+    /// `lighting::update_lighting` a acende pelo componente `CozyNightPointLight`.
     pub night_only: bool,
+    /// Se a luz gera mapa de sombra (`shadow_maps_enabled`); todas as luzes criadas pelos
+    /// construtores atuais usam `false`, e a sombra da cena vem só do sol.
     pub shadows: bool,
 }
 
+/// Qual regime de iluminação a cena usa; lido por `lighting.rs`, `audio.rs`, `ambience.rs` e
+/// `actors.rs`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LightingKind {
+    /// Mapas externos: sol, céu e névoa seguem a hora do dia, a estação e o clima.
     Outdoor,
+    /// Interiores: luz ambiente quente; as janelas mostram a hora do dia lá fora.
     Interior,
+    /// Mina: escuridão com as luzes do bioma e o lampião do jogador.
     Mine,
 }
 
-/// Axis-aligned box that can hide the player from the camera.
+/// Caixa alinhada aos eixos (AABB) que pode esconder o jogador da câmera.
+///
+/// Não é desenhada: serve só ao teste de oclusão de `actors::sync_player`, que lança raios de
+/// três alturas do corpo do jogador na direção da câmera e verifica se atravessam a caixa
+/// (método das "fatias", ou *slab test*).
 #[derive(Clone, Copy, Debug)]
 pub struct Occluder {
+    /// Canto mínimo, em unidades de mundo.
     pub min: Vec3,
+    /// Canto máximo, em unidades de mundo.
     pub max: Vec3,
+    /// Grupo de malhas que fica translúcido quando esta caixa esconde o jogador; `None` (árvores,
+    /// casas da fazenda, falésias) só ativa a silhueta do jogador.
     pub group: Option<u16>,
 }
 
+/// Tudo o que um construtor de mapa produz: a "receita" completa de uma cena.
+///
+/// É o valor guardado no cache. Contém handles (malhas, materiais, imagem de splat) e dados
+/// simples (luzes, oclusores, pontos de efeito); `spawn_scene` transforma isso em entidades.
+/// Clonar é barato no que pesa: clonar um `Handle` só incrementa um contador de referência.
 #[derive(Clone)]
 pub struct SceneBuild {
+    /// A chave para a qual a cena foi construída.
     pub key: SceneKey,
+    /// As malhas em lote (uma entidade cada).
     pub meshes: Vec<SceneMesh>,
+    /// As luzes pontuais (uma entidade cada).
     pub lights: Vec<SceneLight>,
+    /// Caixas que podem esconder o jogador (copiadas para `ActiveScene::occluders`).
     pub occluders: Vec<Occluder>,
+    /// Pontos de saída de fumaça, em unidades de mundo (6 baforadas por ponto).
     pub smoke_vents: Vec<Vec3>,
+    /// Centros das partículas flutuantes, em unidades de mundo (1 partícula por ponto).
     pub drifters: Vec<Vec3>,
+    /// Centro da fonte da praça, se o mapa tiver uma (10 gotas animadas).
     pub fountain: Option<Vec3>,
+    /// Textura de splat do terreno (um texel por tile), criada em
+    /// `materials::create_terrain_material`; `actors::sync_splat` a reescreve quando o solo muda
+    /// (arado, caminhos). `None` em interiores e na mina.
     pub splat: Option<Handle<Image>>,
+    /// Regime de iluminação.
     pub lighting: LightingKind,
-    /// Playable size in tiles (camera bounds).
+    /// Tamanho jogável em tiles (largura, altura do grid do núcleo): limites da câmera.
     pub size: Vec2,
 }
 
 impl SceneBuild {
+    /// Cria uma cena vazia para `key`, com o tamanho jogável em tiles e o regime de luz.
     pub fn new(key: SceneKey, size: Vec2, lighting: LightingKind) -> Self {
         Self {
             key,
@@ -170,31 +332,60 @@ impl SceneBuild {
         }
     }
 
+    /// Acrescenta uma malha já pronta (terreno, água, um lote montado à mão), sem grupo de
+    /// oclusão. `name` vira o `Name` da entidade.
     pub fn push(&mut self, name: impl Into<String>, mesh: Handle<Mesh>, mat: SceneMat, cast_shadows: bool) {
         self.meshes.push(SceneMesh { name: name.into(), mesh, mat, group: None, cast_shadows });
     }
 
+    /// Acrescenta uma luz pontual sem sombra. `pos` em unidades de mundo, `intensity` em
+    /// lúmens, `range` em tiles; `night_only` = só acende à noite (ver `SceneLight`).
     pub fn light(&mut self, pos: Vec3, color: Color, intensity: f32, range: f32, night_only: bool) {
         self.lights.push(SceneLight { pos, color, intensity, range, night_only, shadows: false });
     }
 }
 
-/// Mesh builders keyed by (name, material, occluder group); flushed into one mesh each.
+/// Lotes de geometria indexados por (nome, material, grupo de oclusão); cada lote vira uma
+/// malha no fim.
+///
+/// Por que agrupar: juntar os objetos que usam o mesmo material numa só malha faz o mapa ser
+/// desenhado por uma entidade por lote, e não uma por objeto (menos entidades para o ECS e para
+/// a extração do renderizador, menos chamadas de desenho). O preço é que um lote é indivisível:
+/// não dá para mover, esconder ou trocar o material de só uma parte. Por isso o grupo de
+/// oclusão entra na chave (cada prédio da vila é um lote separado e pode ficar translúcido
+/// sozinho) e o que muda jogando fica fora (em `actors.rs`).
+///
+/// ```text
+/// list[i] = (nome, material, grupo, projeta_sombra, MeshBuilder)
+/// get("Tavern_solid", painted, Some(4)) -> procura (nome, material, grupo) iguais
+///                                         ou cria um lote novo; devolve o builder
+/// finish() -> um Mesh asset + um SceneMesh por lote não vazio
+/// ```
+///
+/// A busca é linear em `list`, o que basta para as poucas dezenas de lotes de um mapa.
 #[derive(Default)]
 pub struct Batches {
+    /// Os lotes, na ordem de criação: (nome, material, grupo, projeta sombra, geometria).
     list: Vec<(String, SceneMat, Option<u16>, bool, MeshBuilder)>,
 }
 
 impl Batches {
+    /// Devolve o builder do lote (nome, material, grupo), criando-o se preciso; a geometria
+    /// desse lote projeta sombra.
     pub fn get(&mut self, name: &str, mat: &SceneMat, group: Option<u16>) -> &mut MeshBuilder {
         self.get_with(name, mat, group, true)
     }
 
-    /// Same as [`Batches::get`] for geometry that should not cast shadows (glows, decals).
+    /// Igual a `Batches::get`, para geometria que não deve projetar sombra (brilhos, vidros,
+    /// decalques, grama).
     pub fn get_unshadowed(&mut self, name: &str, mat: &SceneMat, group: Option<u16>) -> &mut MeshBuilder {
         self.get_with(name, mat, group, false)
     }
 
+    /// Implementação comum de `get` e `get_unshadowed`.
+    ///
+    /// Basta um pedido "sem sombra" para o lote inteiro deixar de projetar sombra: a flag só
+    /// passa de `true` para `false`, nunca volta.
     fn get_with(&mut self, name: &str, mat: &SceneMat, group: Option<u16>, shadows: bool) -> &mut MeshBuilder {
         let pos = self
             .list
@@ -215,6 +406,10 @@ impl Batches {
         &mut self.list[idx].4
     }
 
+    /// Converte cada lote não vazio num asset `Mesh` (em `meshes`) e o acrescenta a `out`.
+    ///
+    /// Consome `self`: os vetores de vértices são movidos para a malha, sem cópia. Lotes vazios
+    /// são ignorados (não criam entidade).
     pub fn finish(self, meshes: &mut Assets<Mesh>, out: &mut SceneBuild) {
         for (name, mat, group, shadows, builder) in self.list {
             if builder.is_empty() {
@@ -231,37 +426,74 @@ impl Batches {
     }
 }
 
-/// Built scenes kept alive between visits (keyed by map and season; one mine floor at a time).
+/// Cenas já construídas, mantidas entre visitas: ir e voltar entre a fazenda e a vila
+/// reaproveita as malhas em vez de gerá-las de novo.
+///
+/// Um `Resource` no Bevy é um valor global único no `World` (um "singleton" acessível a qualquer
+/// sistema por `Res<T>`/`ResMut<T>`). Registrado com `init_resource` em `main.rs`.
+///
+/// Política de descarte (aplicada por `manage_scene` só quando precisa construir uma chave nova):
+/// guarda um único andar da mina e só as cenas externas da estação atual; interiores (que
+/// ignoram a estação) ficam até um `epoch` novo. Assim o cache não cresce sem limite.
 #[derive(Resource, Default)]
 pub struct SceneCache {
+    /// As cenas por chave.
     pub scenes: HashMap<SceneKey, SceneBuild>,
+    /// Quantas construções aconteceram desde o início (cache misses).
     pub builds: u32,
-    /// How long each scene build took (milliseconds), for the benchmark report.
+    /// Quanto tempo cada construção levou (milissegundos), para o relatório de benchmark
+    /// (`showcase.rs`) e o aquecimento (`warmup.rs`, que o esvazia).
     pub build_log: Vec<(SceneKey, f32)>,
 }
 
+/// Estado da cena que está na tela agora; lido por câmera, luz, áudio e atores.
 #[derive(Resource, Default)]
 pub struct ActiveScene {
+    /// Chave da cena ativa; `None` antes da primeira construção.
     pub key: Option<SceneKey>,
+    /// Regime de iluminação da cena ativa.
     pub lighting: Option<LightingKind>,
+    /// Caixas de oclusão da cena ativa (cópia de `SceneBuild::occluders`), testadas a cada
+    /// quadro por `actors::sync_player`.
     pub occluders: Vec<Occluder>,
+    /// Textura de splat do terreno da cena ativa (ver `SceneBuild::splat`).
     pub splat: Option<Handle<Image>>,
+    /// Tamanho jogável em tiles (limites da câmera).
     pub size: Vec2,
-    /// Set for one frame after a scene switch (camera snaps, actors resync).
+    /// `true` só no quadro seguinte a uma troca de cena: a câmera pula para o jogador em vez de
+    /// deslizar e os sistemas dinâmicos de `actors.rs` reconstroem tudo. `manage_scene` zera a
+    /// flag no começo de cada execução.
     pub just_changed: bool,
+    /// Contador de trocas de cena; `lighting.rs` o usa na chave do seu próprio cache para
+    /// recalcular a iluminação depois de cada troca.
     pub transitions: u32,
-    /// `SimResource::epoch` the scene was built for (a loaded game rebuilds everything).
+    /// O `SimResource::epoch` para o qual a cena foi construída. O epoch sobe quando o `Game`
+    /// inteiro é substituído (novo jogo, carregar save, fim do aquecimento); aí o cache todo é
+    /// descartado, porque as cenas guardadas vieram de outro `Game`.
     pub epoch: u32,
 }
 
+/// Contexto emprestado aos construtores de cena: onde guardar os assets criados.
+///
+/// O tempo de vida `'a` diz que o contexto só existe enquanto os empréstimos dos
+/// `ResMut<Assets<...>>` de `manage_scene` (ou do `testing::Rig`) existirem.
 pub struct BuildCtx<'a> {
+    /// Coleção de malhas: cada lote finalizado é adicionado aqui.
     pub meshes: &'a mut Assets<Mesh>,
+    /// Coleção de imagens (a textura de splat do terreno).
     pub images: &'a mut Assets<Image>,
+    /// Coleção de materiais de terreno (um por mapa externo construído).
     pub terrain_mats: &'a mut Assets<TerrainMaterial>,
+    /// Materiais compartilhados por todas as cenas, criados uma vez na inicialização.
     pub shared: &'a SharedMaterials,
+    /// Perfil gráfico (desktop ou web).
     pub profile: GraphicsProfile,
 }
 
+/// Constrói a cena de `key` chamando o construtor do mapa certo.
+///
+/// Os sete interiores compartilham `interior::build` (o mapa vem em `key.map`). Função pura em
+/// relação ao `Game` (só lê); os efeitos colaterais são os assets adicionados a `ctx`.
 pub fn build_scene(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     match key.map() {
         MapId::Farm => farm::build(ctx, game, key),
@@ -272,7 +504,36 @@ pub fn build_scene(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild
     }
 }
 
-/// Rebuilds the visible world when the simulation enters another map, floor or season.
+/// Sistema que troca o mundo visível quando a simulação entra em outro mapa, andar ou estação
+/// (ou quando o `Game` inteiro é substituído).
+///
+/// Roda no `Update`, encadeado logo depois de `step_simulation` (ver `main.rs`), então enxerga o
+/// estado do `Game` já avançado neste quadro, e antes dos sistemas `sync_*` de `actors.rs`, que
+/// dependem de `ActiveScene`.
+///
+/// Parâmetros de sistema do Bevy usados aqui: `Res<T>`/`ResMut<T>` (leitura/escrita de um
+/// `Resource`), `Query<Entity, With<SceneEntity>>` (todas as entidades com o marcador; `With`
+/// filtra sem ler o componente) e `Commands` (fila de alterações estruturais, como spawn e
+/// despawn, aplicadas pelo Bevy num ponto de sincronização depois do sistema; por isso a cena
+/// antiga e a nova nunca coexistem na tela).
+///
+/// Algoritmo:
+///
+/// ```text
+/// 1. just_changed = false
+/// 2. key = SceneKey::of(game); new_game = epoch mudou
+/// 3. se key == ativa e !new_game: retorna            (caminho de quase todos os quadros)
+/// 4. se new_game: esvazia o cache inteiro
+/// 5. despawn de toda entidade SceneEntity            (malhas, luzes, efeitos, dinâmicos)
+/// 6. se key não está no cache:
+///      descarta: outros andares da mina, cenas externas de outra estação,
+///                o mesmo mapa com outra variante
+///      constrói (medindo o tempo em ms), guarda no cache
+/// 7. spawn_scene(cena do cache); atualiza ActiveScene; just_changed = true
+/// ```
+///
+/// Custo: O(1) nos quadros sem troca. Numa troca, O(entidades da cena) para despawn/spawn e, se
+/// houver cache miss, o custo da construção (que percorre o grid de tiles do mapa).
 #[allow(clippy::too_many_arguments)]
 pub fn manage_scene(
     mut commands: Commands,
@@ -288,6 +549,7 @@ pub fn manage_scene(
 ) {
     active.just_changed = false;
     let key = SceneKey::of(&sim.game);
+    // Um epoch diferente significa outro `Game` (novo jogo, save carregado): nada do cache vale.
     let new_game = active.epoch != sim.epoch;
     if active.key == Some(key) && !new_game {
         return;
@@ -296,11 +558,14 @@ pub fn manage_scene(
         cache.scenes.clear();
         active.epoch = sim.epoch;
     }
+    // Apaga também as entidades dinâmicas de `actors.rs`; elas se reconstroem ao ver
+    // `just_changed`.
     for e in &existing {
         commands.entity(e).despawn();
     }
     if !cache.scenes.contains_key(&key) {
-        // Keep a single mine floor and only the current season's outdoor scenes.
+        // Mantém um único andar da mina e só as cenas externas da estação atual; descarta também
+        // a versão antiga de um mapa cuja variante mudou (casa reformada ou repintada).
         cache.scenes.retain(|k, _| {
             let other_mine = k.map == MapId::Mine as u8 && key.map == MapId::Mine as u8;
             let stale_season = k.season != key.season && !k.map().is_indoor() && !key.map().is_indoor();
@@ -314,6 +579,8 @@ pub fn manage_scene(
             shared: &shared,
             profile: *profile,
         };
+        // `bevy::platform::time::Instant` funciona também no WASM, onde `std::time::Instant`
+        // não está disponível.
         let started = bevy::platform::time::Instant::now();
         let built = build_scene(&mut ctx, &sim.game, key);
         let ms = started.elapsed().as_secs_f32() * 1000.0;
@@ -322,6 +589,8 @@ pub fn manage_scene(
         cache.builds += 1;
         cache.scenes.insert(key, built);
     }
+    // Cópia da receita: clonar os handles só incrementa contadores de referência; a geometria
+    // em si continua única em `Assets<Mesh>`.
     let scene = cache.scenes.get(&key).expect("scene just cached").clone();
     spawn_scene(&mut commands, &scene, &shared);
     active.key = Some(key);
@@ -333,6 +602,21 @@ pub fn manage_scene(
     active.transitions += 1;
 }
 
+/// Cria as entidades de uma cena a partir da receita (`SceneBuild`); todas recebem
+/// `SceneEntity`.
+///
+/// Entidades criadas:
+///
+/// * uma por `SceneMesh`: `Mesh3d` + `MeshMaterial3d` do tipo certo + `Transform::IDENTITY`
+///   (os vértices já estão no mundo), mais `NotShadowCaster` e `OccluderGroup` quando cabem;
+/// * uma `PointLight` por `SceneLight`; as noturnas nascem apagadas e ganham
+///   `CozyNightPointLight`, que `lighting.rs` usa para acendê-las ao anoitecer;
+/// * 6 `SmokePuff` por respiro de fumaça, com fases espalhadas (`i / 6`) para formar uma coluna
+///   contínua, defasadas entre chaminés (`+ índice * 0,37`);
+/// * um `AmbientDrifter` por ponto de partícula e 10 `FountainJet` se houver fonte.
+///
+/// As baforadas, partículas e gotas usam malhas e materiais compartilhados (`actors::shared_*`,
+/// `SharedMaterials`), então não criam assets novos.
 fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMaterials) {
     for m in &scene.meshes {
         let mut e = commands.spawn((
@@ -361,6 +645,7 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
                 color: l.color,
                 intensity: if l.night_only { 0.0 } else { l.intensity },
                 range: l.range,
+                // Raio físico da fonte de luz (unidades de mundo): suaviza o brilho especular.
                 radius: 0.3,
                 shadow_maps_enabled: l.shadows,
                 ..Default::default()
@@ -408,7 +693,38 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
     }
 }
 
-/// Animates chimney smoke, drifting motes and the fountain jet of the active scene.
+/// Sistema que anima a fumaça das chaminés, as partículas flutuantes e o jato da fonte da cena
+/// ativa; roda a cada quadro no `Update` (depois da câmera).
+///
+/// As três `Query` pedem `&mut Transform`. O Bevy recusa (pânico B0001) duas consultas
+/// mutáveis que possam acessar o mesmo componente da mesma entidade; os filtros `Without<...>`
+/// provam ao agendador que os três conjuntos de entidades são disjuntos. `Local<T>` é estado
+/// privado e persistente do sistema (como uma variável `static` só dele).
+///
+/// Matemática (tempos em segundos reais, distâncias em unidades de mundo):
+///
+/// ```text
+/// fumaça:  p += 0,24·dt (mod 1)                    ciclo de ~4,2 s por baforada
+///          pos = vent + (0,85p + 0,12·sin(1,4t + 6p),  2,4p,  −0,25p)
+///                sobe 2,4, deriva para leste e um pouco para o norte, oscila ±0,12
+///          escala = max((0,45 + 1,15p)·(1 − 0,65p), 0,05)
+///                cresce até ~0,70 (p ≈ 0,57) e encolhe para 0,56 no fim
+/// partícula: k = 0,9t + seed
+///          pos = home + (0,85·sin 0,8k,  0,28·cos 1,3k + 0,15,  0,75·cos 0,65k)
+///                curva de Lissajous 3D: as frequências 0,8 : 1,3 : 0,65 = 16 : 26 : 13
+///                (vigésimos), então o desenho só se repete a cada 40π em k (~140 s)
+///          escala = 0,75 + 0,30·sin 3,2k                   (cintilar)
+/// gota:    p += 0,9·dt (mod 1)                     ~1,1 s de voo
+///          ângulo = 37p rad (≈ 5,9 voltas), raio = 0,55p     espiral que abre
+///          y = 1,35 + 0,9p − 1,9p²                 parábola balística: pico em p ≈ 0,24,
+///                                                   termina em 0,35 (abaixo da água da bacia)
+///          escala = 1 − 0,5p
+/// ```
+///
+/// O material `firefly_glow` é compartilhado por todas as partículas: ele é reescrito só quando
+/// o modo (interior / noite / dia) muda, guardado em `last_mode`. Pegar um asset com `get_mut`
+/// o marca como modificado e faz o Bevy reenviá-lo à GPU; fazer isso todo quadro seria
+/// desperdício.
 pub fn animate_scene_fx(
     time: Res<Time>,
     sim: Res<SimResource>,
@@ -429,8 +745,11 @@ pub fn animate_scene_fx(
         tf.translation = puff.vent + drift;
         tf.scale = Vec3::splat(((0.45 + p * 1.15) * (1.0 - p * 0.65)).max(0.05));
     }
+    // Noite = fora de 06:15..18:15 (minutos de jogo; 375 = 06:15, 1095 = 18:15).
     let night = !(375.0..=1095.0).contains(&sim.game.minutes);
+    // "Interior" aqui inclui a mina (tudo que não é `Outdoor`).
     let indoor = active.lighting != Some(LightingKind::Outdoor);
+    // 0 = poeira de interior, 1 = vaga-lumes, 2 = pólen de dia.
     let mode = if indoor { 0 } else if night { 1 } else { 2 };
     if *last_mode != Some(mode) {
         *last_mode = Some(mode);
@@ -462,7 +781,10 @@ pub fn animate_scene_fx(
     }
 }
 
-/// Builds scenes without a running app, for tests.
+/// Constrói cenas sem um `App` rodando, para os testes deste módulo e de `scene::mine`.
+///
+/// `Assets<T>` é só uma coleção e pode ser criada à mão fora de um `World`; assim os testes
+/// exercitam os mesmos construtores do jogo sem janela nem GPU.
 #[cfg(test)]
 pub(crate) mod testing {
     use bevy::{mesh::VertexAttributeValues, prelude::*};
@@ -475,26 +797,35 @@ pub(crate) mod testing {
     use super::{build_scene, kit::Kit, Batches, BuildCtx, LightingKind, SceneBuild, SceneKey};
     use crate::materials::{create_shared_materials, GraphicsProfile, SharedMaterials, TerrainMaterial, WaterMaterial, WindMaterial};
 
+    /// Bancada de testes: as coleções de assets que um `App` teria, criadas à mão.
     pub struct Rig {
+        /// Malhas criadas pelos construtores.
         meshes: Assets<Mesh>,
+        /// Imagens (texturas de splat).
         images: Assets<Image>,
+        /// Materiais de terreno.
         terrain: Assets<TerrainMaterial>,
+        /// Materiais compartilhados, criados como no jogo (`create_shared_materials`).
         shared: SharedMaterials,
     }
 
     impl Rig {
+        /// Cria a bancada com coleções vazias e os materiais compartilhados do jogo.
         pub fn new() -> Self {
             let mut images = Assets::<Image>::default();
             let shared = create_shared_materials(&mut images, &mut Assets::<StandardMaterial>::default(), &mut Assets::<WaterMaterial>::default(), &mut Assets::<WindMaterial>::default());
             Self { meshes: Assets::default(), images, terrain: Assets::default(), shared }
         }
 
+        /// Constrói a cena que `game` pede agora (perfil desktop), como `manage_scene` faria.
         pub fn scene(&mut self, game: &Game) -> SceneBuild {
             let mut ctx = BuildCtx { meshes: &mut self.meshes, images: &mut self.images, terrain_mats: &mut self.terrain, shared: &self.shared, profile: GraphicsProfile::Desktop };
             build_scene(&mut ctx, game, SceneKey::of(game))
         }
 
-        /// Dynamic props exactly as `actors::sync_mine_props` builds them.
+        /// Constrói os props dinâmicos da mina exatamente como `actors::sync_mine_props` e
+        /// devolve o total de vértices (os ids 43..=51 menos o elevador 47 são
+        /// `tiles::ROCK..=tiles::MUSHROOM` sem `tiles::LIFT`).
         pub fn props(&mut self, game: &Game) -> usize {
             let pal = super::mine::mine_palette(game.mine_floor);
             let mut kit = Kit::default();
@@ -507,6 +838,8 @@ pub(crate) mod testing {
             self.flush(kit)
         }
 
+        /// Finaliza um `Kit` em malhas (como os construtores fazem) e devolve o total de
+        /// vértices; 0 = nada visível.
         pub fn flush(&mut self, kit: Kit) -> usize {
             let mut b = Batches::default();
             kit.flush("MineProps", &mut b, &self.shared, None);
@@ -515,6 +848,10 @@ pub(crate) mod testing {
             self.vertices(&out)
         }
 
+        /// Soma os vértices de todas as malhas de `out`.
+        ///
+        /// Entra em pânico se alguma malha não tiver posições ou tiver uma coordenada não finita
+        /// (NaN/infinito, sinal de divisão por zero num construtor).
         pub fn vertices(&self, out: &SceneBuild) -> usize {
             out.meshes
                 .iter()
@@ -531,14 +868,16 @@ pub(crate) mod testing {
 
 }
 
+/// Testes da construção de cenas de todos os mapas (a mina tem os seus em `scene::mine`).
 #[cfg(test)]
 mod tests {
     use fazendinha_wasm::types::{MapId, Season};
 
     use super::{testing::Rig, *};
 
-    /// Every map of the game builds in every season it can be seen in, with finite geometry,
-    /// its own lighting and the playable size of the core map.
+    /// Todo mapa (menos a mina) é construído nas quatro estações com a chave pedida, o tamanho
+    /// jogável do núcleo, mais de 2.000 vértices finitos e luzes válidas; e os interiores
+    /// ignoram a estação (19 chaves distintas = 3 mapas externos x 4 estações + 7 interiores).
     #[test]
     fn every_map_builds_in_every_season() {
         let mut rig = Rig::new();
@@ -547,7 +886,7 @@ mod tests {
         for map in 0..=10u8 {
             let map = MapId::from_u8(map);
             if map == MapId::Mine {
-                continue; // the 100 floors have their own test in scene::mine
+                continue; // os 100 andares têm teste próprio em scene::mine
             }
             for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
                 game.map = map;
@@ -563,7 +902,7 @@ mod tests {
                 keys.insert(key);
             }
         }
-        // 3 outdoor maps x 4 seasons + 7 interiors (season-independent).
+        // 3 mapas externos x 4 estações + 7 interiores (independentes da estação).
         assert_eq!(keys.len(), 3 * 4 + 7);
     }
 }

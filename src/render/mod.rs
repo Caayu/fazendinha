@@ -44,6 +44,11 @@ use crate::npcs::*;
 
 // `frame.rs`: a câmera (`Game::camera_pos`) e a montagem do quadro (`Game::render`).
 mod frame;
+
+/// Testes dourados: hash dos pixels de `draw_tile` e `Game::render` e dos tiles de
+/// `build_maps`, para provar que reorganizações não mudam o resultado.
+#[cfg(test)]
+mod golden_tests;
 use crate::tiles::{self, obstacle};
 use crate::types::*;
 

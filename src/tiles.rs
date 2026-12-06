@@ -1,9 +1,10 @@
 //! Catálogo dos tipos de tile: o que cada número guardado nos grids de mapa significa.
 //!
-//! Cada mapa é um vetor plano de `u8` (`Game::farm_tiles`, `town_tiles`, `mountain_tiles`,
-//! `indoor_tiles[i]`, `mine_tiles`), indexado por `y * largura + x`. O valor de cada célula é um
-//! dos ids abaixo. Um byte por tile mantém os mapas pequenos e baratos de copiar e salvar, e o
-//! mesmo número serve às três camadas que leem o grid:
+//! Cada mapa é um array plano de `u8` de tamanho fixo, guardado dentro do `Game` (por exemplo
+//! `farm_tiles: [u8; FARM_W * FARM_H]` e `indoor_tiles: [[u8; INDOOR_W * INDOOR_H]; 7]`, além de
+//! `town_tiles`, `mountain_tiles` e `mine_tiles`), indexado por `y * largura + x`. O valor de
+//! cada célula é um dos ids abaixo. Um byte por tile mantém os mapas pequenos e baratos de copiar
+//! e salvar, e o mesmo número serve às três camadas que leem o grid:
 //!
 //! * a **simulação** decide colisão (`Game::is_solid`), interações e regras;
 //! * o **renderizador 2D** (`render::draw_tile`) desenha o pixel art do tile;
@@ -39,7 +40,10 @@ pub const WALL: u8 = 6;
 pub const DOOR_MAT: u8 = 7;
 /// Balcão de loja.
 pub const COUNTER: u8 = 8;
-/// Canteiro de flores.
+/// Canteiro de flores ao ar livre, caminhável.
+///
+/// Nos interiores o mesmo id faz as vezes de vaso de planta: a casa da fazenda e as lojas o usam
+/// assim, e o HD-2D o monta como vaso (`push_potted_plant`) dentro de casa.
 pub const FLOWERBED: u8 = 9;
 /// Caixa de envio: onde o jogador vende a produção.
 pub const SHIPPING_BIN: u8 = 10;
@@ -140,7 +144,8 @@ pub const MUSHROOM: u8 = 51;
 
 /// Paredão de rocha em volta da boca da mina.
 pub const CLIFF: u8 = 52;
-/// Placa (marca a trilha antes do fim da ponte).
+/// Placa de trilha: na vila, logo depois da ponte, onde começa a trilha da montanha; e outra na
+/// própria montanha. Sólida.
 pub const SIGN: u8 = 53;
 /// Fogão da casa (ocupa dois tiles): abre a cozinha.
 pub const STOVE: u8 = 54;

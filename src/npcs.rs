@@ -1,61 +1,140 @@
+//! Moradores da Vila Mineral: tabela de personagens, presentes, cores de coração e falas.
+//!
+//! Este módulo guarda os **dados** e as funções puras; o comportamento no mundo (agenda por
+//! horário, rotas pela vila, conversar, presentear) fica em `world/villagers.rs`.
+//!
+//! * `NPCS`: definição fixa dos 9 personagens (nome, papel, loja, cores do sprite, textos);
+//! * `NpcState`: o estado de cada um durante o jogo (`Game::npcs`): posição, rota, amizade;
+//! * `evaluate_gift`: quanto cada presente agrada a cada pessoa;
+//! * `get_dialogue`: a fala escolhida por amizade, relacionamento, clima, estação e hora.
+//!
+//! Amizade: `NpcState::points` vai de 0 a 1000 e **100 pontos = 1 coração** (até 10). Os
+//! índices `0..ROMANCE_COUNT` são os pretendentes e o resto do código conta com isso: só eles
+//! seguem rotas pela vila, e o save só aceita casamento com um desses índices.
+//!
+//! Nomes e cores homenageiam *Harvest Moon: Back to Nature* (os comentários das cores citam
+//! "HM:BTN").
+
 use crate::types::*;
 
+/// Total de moradores: tamanho de `NPCS` e de `Game::npcs`.
 pub const NPC_COUNT: usize = 9;
+/// Quantos dos primeiros índices são pretendentes (Karen a Gray).
 pub const ROMANCE_COUNT: usize = 5;
 
+/// Karen (pretendente), filha do Jeff; ensina a sopa da horta.
 pub const NPC_KAREN: usize = 0;
+/// Ann (pretendente), cozinheira da Pousada e filha do Doug; ensina omelete e bolo.
 pub const NPC_ANN: usize = 1;
+/// Popuri (pretendente), florista do rancho; ensina o suco.
 pub const NPC_POPURI: usize = 2;
+/// Cliff (pretendente), viajante que vive na praça; ensina o pão.
 pub const NPC_CLIFF: usize = 3;
+/// Gray (pretendente), aprendiz de ferreiro e neto do Saibara; ensina o ensopado.
 pub const NPC_GRAY: usize = 4;
+/// Jeff, vendedor do Armazém Geral (`vendor_kind` 1).
 pub const NPC_JEFF: usize = 5;
+/// Barley, vendedor do Rancho Yodel (`vendor_kind` 2).
 pub const NPC_BARLEY: usize = 6;
+/// Saibara, mestre ferreiro (`vendor_kind` 3).
 pub const NPC_SAIBARA: usize = 7;
+/// Doug, dono da Pousada & Taverna (`vendor_kind` 4).
 pub const NPC_DOUG: usize = 8;
 
+/// Relacionamento do jogador com um pretendente; gravado no save como número (`as u8`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RelationStatus {
+    /// Sem compromisso (estado inicial).
     Single = 0,
+    /// Namorando: depois de aceitar o Buquê (6+ corações).
     Dating = 1,
+    /// Casados: depois da Pena Azul (8+ corações). Só um casamento por jogo
+    /// (`Game::married_to`).
     Married = 2,
 }
 
+/// Estado de um morador durante o jogo (`Game::npcs[id]`).
+///
+/// A posição `(x, y)` fica nos **pés** do personagem, em pixels da simulação: é o centro que a
+/// colisão usa e o ponto acima do qual fica a área clicável (`commands::NPC_CLICK_LIFT`). Só a
+/// amizade e as marcas do dia vão para o save (`points`, `status`, `heart_events_seen`,
+/// `talked_today`, `gifted_today`); o resto é refeito pela agenda
+/// (`Game::update_npc_schedules`).
 #[derive(Clone)]
 pub struct NpcState {
+    /// Índice deste morador em `NPCS` e em `Game::npcs` (sempre igual à posição no array).
     pub id: usize,
+    /// Mapa onde está agora (loja, vila, taverna, ou a casa da fazenda para o cônjuge).
     pub map: MapId,
+    /// Pés do personagem, em pixels da simulação (eixo x).
     pub x: f32,
+    /// Pés do personagem, em pixels da simulação (eixo y).
     pub y: f32,
+    /// Ponto onde a agenda o colocou ao entrar no mapa atual, em pixels. Hoje só é escrito
+    /// (`Game::place_npc`); nada o lê.
     pub home_x: f32,
+    /// Par de `home_x` no eixo y; também só escrito.
     pub home_y: f32,
+    /// Próximo ponto da rota pela vila, em pixels (eixo x).
     pub target_x: f32,
+    /// Próximo ponto da rota pela vila, em pixels (eixo y).
     pub target_y: f32,
+    /// Índice do ponto atual em `Game::npc_town_route(id)`; a rota é circular.
     pub route_step: u8,
+    /// Segundos de pausa restantes num ponto da rota (2,6 s + 0,6 s × índice; zero dentro de
+    /// uma zona de passagem livre).
     pub wait_timer: f32,
+    /// Fase do ciclo de caminhada: +6,5 por segundo andando, 0 parado. Os renderizadores
+    /// escolhem o quadro da animação a partir dela.
     pub walk_anim: f32,
+    /// Direção do sprite: 0 baixo, 1 cima, 2 esquerda, 3 direita.
     pub dir: u8,
+    /// Fase que avança 2 por segundo o tempo todo; nenhum renderizador a lê hoje.
     pub anim_phase: f32,
-    pub points: u16, // 0..=1000 (100 pts = 1 heart, max 10 hearts!)
+    /// Amizade de 0 a 1000; 100 pontos = 1 coração (máximo 10). Conversar dá +25 uma vez por
+    /// dia; presentes dão de +25 a +100.
+    pub points: u16,
+    /// Já conversou hoje (o bônus de +25 é diário). Zera na virada do dia.
     pub talked_today: bool,
+    /// Já recebeu presente hoje: um por dia (Buquê e Pena Azul não contam). Zera na virada.
     pub gifted_today: bool,
+    /// Relacionamento com o jogador.
     pub status: RelationStatus,
-    pub heart_events_seen: u8, // bitmask for 2, 4, 6, 8 heart events
+    /// Bitmask dos eventos de coração já vistos: bit 0 = 2 corações, bit 1 = 4, bit 2 = 6,
+    /// bit 3 = 8.
+    pub heart_events_seen: u8,
 }
 
+/// Definição fixa de um morador (tabela `NPCS`): identidade, loja, cores e textos.
 pub struct NpcDef {
+    /// O mesmo valor que o índice na tabela (`NPC_*`).
     pub id: usize,
+    /// Nome de exibição.
     pub name: &'static str,
+    /// Subtítulo exibido: profissão ou "(Romance)".
     pub role: &'static str,
+    /// Pode namorar e casar; só os `ROMANCE_COUNT` primeiros.
     pub romanceable: bool,
-    pub vendor_kind: u8, // 0=none, 1=seeds/general, 2=ranch, 3=blacksmith, 4=tavern
+    /// Loja que o morador abre quando o jogador interage: 0 nenhuma (conversa), 1 armazém,
+    /// 2 rancho, 3 ferraria, 4 taverna. O mesmo número vai para `Game::active_shop`.
+    pub vendor_kind: u8,
+    /// Cor do cabelo em `0xAARRGGBB`; os renderizadores usam só o RGB (`& 0xFFFFFF`).
     pub hair_color: u32,
+    /// Cor da roupa principal (`0xAARRGGBB`, só o RGB é usado).
     pub outfit_color: u32,
+    /// Cor de detalhe (no HD-2D, por exemplo, a faixa do chapéu); `0xAARRGGBB`, só o RGB é
+    /// usado.
     pub accent_color: u32,
+    /// Cor da pele (`0xAARRGGBB`, só o RGB é usado).
     pub skin_color: u32,
+    /// Biografia curta para a tela de relacionamentos.
     pub bio: &'static str,
+    /// Dica de presentes favoritos mostrada ao jogador. É só texto: a regra real está em
+    /// `evaluate_gift`.
     pub loves_hint: &'static str,
 }
 
+/// Os 9 moradores, na ordem dos índices `NPC_*`.
 pub const NPCS: [NpcDef; NPC_COUNT] = [
     NpcDef {
         id: NPC_KAREN,
@@ -63,8 +142,8 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         role: "Jovem do Armazém (Romance)",
         romanceable: true,
         vendor_kind: 0,
-        hair_color: 0xFFE6C34A,   // Blonde bangs like HM:BTN Karen!
-        outfit_color: 0xFF7B4B94, // Purple vest/top
+        hair_color: 0xFFE6C34A,   // Franja loira, como a Karen de HM:BTN!
+        outfit_color: 0xFF7B4B94, // Colete / blusa roxa
         accent_color: 0xFF393457,
         skin_color: 0xFFFFDBBE,
         bio: "Sincera, confiante e apaixonada pelas noites estreladas da Vila Mineral.",
@@ -76,8 +155,8 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         role: "Chef da Pousada (Romance)",
         romanceable: true,
         vendor_kind: 0,
-        hair_color: 0xFFE07438,   // Warm orange ponytail!
-        outfit_color: 0xFFD99B26, // Overalls / apron
+        hair_color: 0xFFE07438,   // Rabo de cavalo laranja quente
+        outfit_color: 0xFFD99B26, // Macacão / avental
         accent_color: 0xFF3E6CB5,
         skin_color: 0xFFFFDCC0,
         bio: "Alegre e espontânea! Cozinha os melhores pratos da Pousada com seu pai Doug.",
@@ -89,8 +168,8 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         role: "Florista do Rancho (Romance)",
         romanceable: true,
         vendor_kind: 0,
-        hair_color: 0xFFF27CA4,   // Iconic pink hair from HM:BTN!
-        outfit_color: 0xFFE84A7F, // Pink/white dress
+        hair_color: 0xFFF27CA4,   // O icônico cabelo rosa de HM:BTN!
+        outfit_color: 0xFFE84A7F, // Vestido rosa e branco
         accent_color: 0xFFFFF3F6,
         skin_color: 0xFFFFE0C8,
         bio: "Doce e sonhadora, cuida das flores e adora todas as galinhas da vila.",
@@ -102,8 +181,8 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         role: "Viajante da Praça (Romance)",
         romanceable: true,
         vendor_kind: 0,
-        hair_color: 0xFF7A4E32,   // Chestnut ponytail
-        outfit_color: 0xFF3F6E52, // Traveler tunic
+        hair_color: 0xFF7A4E32,   // Rabo de cavalo castanho
+        outfit_color: 0xFF3F6E52, // Túnica de viajante
         accent_color: 0xFFC79D63,
         skin_color: 0xFFFAD3B4,
         bio: "Viajante gentil que se encantou pela paz e pelas colheitas do vale.",
@@ -115,8 +194,8 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         role: "Aprendiz de Ferreiro (Romance)",
         romanceable: true,
         vendor_kind: 0,
-        hair_color: 0xFFD66A3A,   // Cap + auburn hair
-        outfit_color: 0xFF3D5278, // Blue work jacket + cap
+        hair_color: 0xFFD66A3A,   // Boné + cabelo castanho-avermelhado
+        outfit_color: 0xFF3D5278, // Jaqueta de trabalho azul + boné
         accent_color: 0xFFCC3E3E,
         skin_color: 0xFFF9D5B8,
         bio: "Dedicado aprendiz do avô Saibara. Reservado no início, mas muito carinhoso.",
@@ -126,7 +205,7 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
         id: NPC_JEFF,
         name: "Jeff",
         role: "Vendedor • Armazém de Sementes",
-        romanceable: true == false,
+        romanceable: true == false, // vale `false`: Jeff não é pretendente (escrita incomum)
         vendor_kind: 1,
         hair_color: 0xFF6B4C38,
         outfit_color: 0xFF2E7D5B,
@@ -176,9 +255,25 @@ pub const NPCS: [NpcDef; NPC_COUNT] = [
     },
 ];
 
-// Gift reaction: returns (points_delta, reaction_tier: 0=neutral, 1=liked, 2=loved)
+/// Reação de um morador a um presente: `(pontos de amizade, nível da reação)`.
+///
+/// Nível: 0 = neutro, 1 = gostou, 2 = amou (escolhe a fala em `Game::gift_to_npc`). Ordem de
+/// decisão:
+///
+/// 1. Rei Dourado (peixe 7): todos amam, +100;
+/// 2. Salmão Rubi (peixe 5): Karen, Ann e Cliff amam, +85;
+/// 3. qualquer outro peixe (inclusive o Salmão para os demais): gostam, +55;
+/// 4. por pretendente: favoritos +85 (amou), apreciados +50 (gostou), o resto +25 (neutro);
+/// 5. demais moradores (os vendedores): +35 e "gostou" para tudo. Os fluxos normais nem chegam
+///    aqui, porque interagir com um vendedor abre a loja e `use_active_item` só presenteia
+///    pretendentes.
+///
+/// Os braços usam guardas (`x if x == …`) porque `ITEM_CROP_BASE + CropKind::Tomato as u16` é
+/// uma expressão aritmética, e um padrão de `match` só aceita literais, constantes e afins.
+/// Função pura: quem soma os pontos e marca o presente do dia é `Game::gift_to_npc`.
 pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
-    // Legendary King Fish is loved by everyone! Other fine fish are loved/liked!
+    // Peixes primeiro: o lendário Rei Dourado agrada a todos; outros peixes finos são amados ou
+    // apreciados.
     if item == ITEM_FISH_BASE + 7 {
         return (100, 2);
     }
@@ -258,6 +353,10 @@ pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
     }
 }
 
+/// Nome da cor do coração para `hearts` corações (0..=10).
+///
+/// A amizade aparece como uma cor que "esquenta" a cada 2 corações: preto, roxo, azul, verde,
+/// laranja e, com 10, vermelho. Usada pela tela de relacionamentos dos dois frontends.
 pub fn heart_color_name(hearts: u16) -> &'static str {
     match hearts {
         0..=1 => "Preto",
@@ -269,10 +368,27 @@ pub fn heart_color_name(hearts: u16) -> &'static str {
     }
 }
 
+/// Escolhe o que o morador diz agora: `(fala, subtítulo opcional)`.
+///
+/// `hour` é a hora do relógio do jogo (`minutos / 60`, de 6 a 25). Prioridade:
+///
+/// 1. **evento de coração** (só pretendentes): o primeiro de 2, 4, 6 ou 8 corações já alcançado
+///    e ainda não visto (bit apagado em `heart_events_seen`). Vem com subtítulo (`Some`), que
+///    avisa o chamador de que houve evento;
+/// 2. fala de **casados**;
+/// 3. fala de **namorados**;
+/// 4. fala do dia a dia, que varia por personagem conforme clima, corações (4+), hora (18h+) e
+///    estação.
+///
+/// Função pura: **não** marca o evento como visto. Quem faz isso (e dá os pontos do evento) é
+/// `Game::talk_to_npc`, ao receber o subtítulo. Assim a mesma função serve ao jogo e às vitrines
+/// do HD-2D (`showcase.rs`) sem efeitos colaterais. O `_` final de cada `match` cobre o último
+/// pretendente (Gray) ou, na fala do dia a dia, o último vendedor (Doug).
 pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) -> (&'static str, Option<&'static str>) {
+    // Corações inteiros (0..=10).
     let hearts = npc.points / 100;
 
-    // Check Heart Events for romanceable NPCs (2, 4, 6, 8 hearts)
+    // Eventos de coração dos pretendentes (2, 4, 6 e 8 corações), um por conversa, em ordem.
     if NPCS[npc.id].romanceable {
         if hearts >= 2 && (npc.heart_events_seen & 1) == 0 {
             let ev = match npc.id {
@@ -316,6 +432,7 @@ pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) 
         }
     }
 
+    // Sem evento pendente: o relacionamento decide antes das falas comuns.
     if npc.status == RelationStatus::Married {
         let line = match npc.id {
             NPC_KAREN => "Amor, nossa fazenda está linda hoje! Separei todo o meu carinho para te dar sorte na colheita. ❤️",
@@ -338,6 +455,7 @@ pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) 
         return (line, None);
     }
 
+    // Falas do dia a dia: cada personagem testa suas condições em ordem e a primeira vence.
     match npc.id {
         NPC_KAREN => {
             if weather == Weather::Rainy {

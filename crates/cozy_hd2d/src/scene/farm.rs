@@ -48,7 +48,7 @@ use super::{
     Batches, BuildCtx, LightingKind, Occluder, SceneBuild, SceneKey, SceneMat,
 };
 use crate::{
-    materials::create_terrain_material,
+    materials::{create_terrain_material, SharedMaterials},
     meshes::{srgb_lin, MeshBuilder},
 };
 
@@ -64,9 +64,11 @@ use crate::{
 /// 1. terreno (margem de 14 tiles além do mapa) e água da lagoa, a partir dos tiles
 /// 2. pontos de efeito: 1 respiro de fumaça (chaminé) e 12 partículas flutuantes
 /// 3. oclusores: 3 caixas fixas (casa, celeiro, galinheiro) + 1 por tile TREE
-/// 4. casa, reformas, caixa de envio e poço, celeiro, galinheiro e cochos (coordenadas fixas)
-/// 5. varredura dos tiles: cercas ligadas, postes com luz, marcos
-/// 6. trapiche e vitórias-régias, árvores (borda raleada + 12 de fundo), margem da lagoa
+/// 4. casa e reformas (`build_house`), caixa de envio e poço (`build_bin_and_well`), celeiro,
+///    galinheiro e cochos (`build_barn_and_coop`), em coordenadas fixas
+/// 5. varredura dos tiles: cercas ligadas, postes com luz, marcos; trapiche e vitórias-régias
+///    (`build_fences_lamps_and_pond`)
+/// 6. árvores (borda raleada + 12 de fundo), margem da lagoa (`build_trees`)
 /// 7. grama fora dos limites (anel de 4 tiles)
 /// 8. cada construtor não vazio vira uma `SceneMesh`; os `Kit` saem por `Batches::finish`
 /// ```
@@ -155,37 +157,203 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         }
     }
 
-    // Um acumulador por material compartilhado, para o sítio inteiro: tudo o que é reboco, de
-    // qualquer prédio, cai em `plaster`, e assim por diante. No fim cada um vira uma única malha
-    // e uma única entidade (uma chamada de desenho por material). As cores dos vértices, em
-    // espaço linear, multiplicam a cor do material: `white` mantém o tom do material, outras
-    // cores o tingem.
-    let mut plaster = MeshBuilder::default();
-    let mut walnut = MeshBuilder::default();
-    let mut oak = MeshBuilder::default();
-    let mut roof = MeshBuilder::default();
-    let mut barn_red = MeshBuilder::default();
-    let mut coop_sage = MeshBuilder::default();
-    let mut stone = MeshBuilder::default();
-    let mut brick = MeshBuilder::default();
-    let mut iron = MeshBuilder::default();
-    let mut win_glow = MeshBuilder::default();
-    let mut lantern_glass = MeshBuilder::default();
-    let mut tree_trunks = MeshBuilder::default();
-    let mut tree_canopies = MeshBuilder::default();
-    // Pedras, juncos da margem, frutas e floreiras do galinheiro, despejados com os materiais
-    // compartilhados do kit (lotes `FarmDressing_*`).
-    let mut farm_kit = Kit::default();
-    // Vitórias-régias e grama de fora do mapa: material de vento sem sombra.
-    let mut meadow_foliage = MeshBuilder::default();
-    // Telhados da casa (principal, mansarda e varanda): separados de `roof` porque o material
-    // muda com `house_style`.
-    let mut house_roof = MeshBuilder::default();
+    // Um acumulador por material compartilhado, para o sítio inteiro (ver `FarmMeshes`).
+    let mut m = FarmMeshes::default();
     // Lotes nomeados que recebem os `Kit` (ver `Kit::flush`); viram malhas em `b.finish`.
     let mut b = Batches::default();
 
-    // Cor neutra de vértice (RGBA linear): o material decide o tom.
-    let white = [1.0, 1.0, 1.0, 1.0];
+    // Seções 2 a 6: cada uma acrescenta a sua geometria aos acumuladores de `m`.
+    build_house(&mut m, &mut out, &mut b, shared, game);
+    build_bin_and_well(&mut m);
+    build_barn_and_coop(&mut m, game);
+    build_fences_lamps_and_pond(&mut m, &mut out, &mut b, shared, game);
+    build_trees(&mut m, game, &field);
+
+    let FarmMeshes {
+        plaster,
+        walnut,
+        oak,
+        roof,
+        barn_red,
+        coop_sage,
+        stone,
+        brick,
+        iron,
+        win_glow,
+        lantern_glass,
+        tree_trunks,
+        tree_canopies,
+        farm_kit,
+        mut meadow_foliage,
+        house_roof,
+    } = m;
+
+    // =========================================================================
+    // 7. GRAMA FORA DOS LIMITES: um anel de 4 tiles em volta do mapa, 1 tufo por tile. A grama
+    //    de dentro do mapa é reconstruída por bloco em `actors::sync_meadow`, para que solo arado
+    //    e decorações nunca mostrem folhas atravessando.
+    // =========================================================================
+    for ty in -4..(FARM_H as i32 + 4) {
+        for tx in -4..(FARM_W as i32 + 4) {
+            let in_bounds = tx >= 0 && ty >= 0 && tx < FARM_W as i32 && ty < FARM_H as i32;
+            if !in_bounds {
+                push_meadow_tile(
+                    &mut meadow_foliage,
+                    game,
+                    MapId::Farm,
+                    &field,
+                    tx,
+                    ty,
+                    1,
+                    game.season,
+                );
+            }
+        }
+    }
+
+    // Cada lote vira uma `SceneMesh` (uma entidade com uma malha). O telhado da casa escolhe o
+    // material por `house_style`: 1 = azul, 2 = rosa, qualquer outro = terracota.
+    let house_roof_mat = match game.house_style {
+        1 => shared.roof_blue.clone(),
+        2 => shared.roof_rose.clone(),
+        _ => shared.roof_terracotta.clone(),
+    };
+    // (nome da entidade, construtor, material). Dois pares dividem material (`HomesteadWalnut` e
+    // `TreeTrunks`; `HomesteadRoof` e `FarmhouseRoof` quando o estilo é terracota), mas seguem
+    // como malhas separadas.
+    let batches = [
+        ("HomesteadPlaster", plaster, shared.plaster_cream.clone()),
+        ("HomesteadWalnut", walnut, shared.timber_walnut.clone()),
+        ("HomesteadOak", oak, shared.timber_oak.clone()),
+        ("HomesteadRoof", roof, shared.roof_terracotta.clone()),
+        ("FarmhouseRoof", house_roof, house_roof_mat),
+        ("BarnRedWalls", barn_red, shared.barn_red.clone()),
+        ("CoopSageWalls", coop_sage, shared.coop_sage.clone()),
+        ("HomesteadStone", stone, shared.stone_warm.clone()),
+        ("ChimneyBrick", brick, shared.brick_chimney.clone()),
+        ("HomesteadIron", iron, shared.iron_dark.clone()),
+        ("WindowGlowPanes", win_glow, shared.window_glow.clone()),
+        ("LanternGlass", lantern_glass, shared.lantern_glow.clone()),
+        ("TreeTrunks", tree_trunks, shared.timber_walnut.clone()),
+    ];
+    // `into_mesh` converte as listas de vértices e índices numa `Mesh` do Bevy; `ctx.meshes.add`
+    // a guarda em `Assets<Mesh>` e devolve o `Handle` que a entidade vai usar.
+    for (name, builder, mat) in batches {
+        if !builder.is_empty() {
+            // Vidros acesos não projetam sombra (o último argumento de `push` é `cast_shadows`).
+            let glow = name == "WindowGlowPanes" || name == "LanternGlass";
+            out.push(
+                name,
+                ctx.meshes.add(builder.into_mesh()),
+                SceneMat::Std(mat),
+                !glow,
+            );
+        }
+    }
+    // Copas e grama usam materiais de vento (`SceneMat::Wind`), que deslocam os vértices no
+    // shader; as copas projetam sombra, a grama não.
+    if !tree_canopies.is_empty() {
+        out.push(
+            "TreeCanopiesWind",
+            ctx.meshes.add(tree_canopies.into_mesh()),
+            SceneMat::Wind(shared.tree_canopy_wind.clone()),
+            true,
+        );
+    }
+    if !meadow_foliage.is_empty() {
+        out.push(
+            "MeadowFoliageWind",
+            ctx.meshes.add(meadow_foliage.into_mesh()),
+            SceneMat::Wind(shared.meadow_foliage_wind.clone()),
+            false,
+        );
+    }
+    farm_kit.flush("FarmDressing", &mut b, shared, None);
+    // Fecha os lotes dos `Kit` (`HouseUpgrades_*`, `FarmBushes_*`, `FarmDressing_*`): cada lote
+    // não vazio vira mais uma `SceneMesh`.
+    b.finish(ctx.meshes, &mut out);
+    out
+}
+
+/// Os acumuladores de geometria da cena da fazenda, um por material, compartilhados pelas
+/// seções de `build` (casa, caixa de envio e poço, celeiro e galinheiro, cercas e lagoa,
+/// árvores).
+///
+/// Um acumulador por material compartilhado, para o sítio inteiro: tudo o que é reboco, de
+/// qualquer prédio, cai em `plaster`, e assim por diante. No fim cada um vira uma única malha
+/// e uma única entidade (uma chamada de desenho por material). As cores dos vértices, em
+/// espaço linear, multiplicam a cor do material: `WHITE` mantém o tom do material, outras
+/// cores o tingem.
+///
+/// Existe para cada seção ser uma função própria sem receber 16 parâmetros: cada uma recebe
+/// `&mut FarmMeshes` e desestrutura só os campos que usa. Nada muda no resultado: os mesmos
+/// construtores recebem a mesma geometria, na mesma ordem (o teste dourado
+/// `farm_scene_output_is_unchanged` confere).
+#[derive(Default)]
+struct FarmMeshes {
+    /// Reboco creme (paredes da casa, mansarda e galinheiro).
+    plaster: MeshBuilder,
+    /// Nogueira escura (enxaimel, batentes, caixilhos).
+    walnut: MeshBuilder,
+    /// Carvalho (portas, varanda, cercas, trapiche).
+    oak: MeshBuilder,
+    /// Telhas terracota dos prédios que não são a casa.
+    roof: MeshBuilder,
+    /// Tábuas vermelhas do celeiro.
+    barn_red: MeshBuilder,
+    /// Tábuas verde-sálvia do galinheiro.
+    coop_sage: MeshBuilder,
+    /// Pedra (embasamentos, poço, marcos).
+    stone: MeshBuilder,
+    /// Tijolo da chaminé.
+    brick: MeshBuilder,
+    /// Ferro (ferragens, aros, postes).
+    iron: MeshBuilder,
+    /// Vidraças que acendem à noite.
+    win_glow: MeshBuilder,
+    /// Vidro dos lampiões.
+    lantern_glass: MeshBuilder,
+    /// Troncos das árvores.
+    tree_trunks: MeshBuilder,
+    /// Copas das árvores (material de vento).
+    tree_canopies: MeshBuilder,
+    /// Pedras, juncos da margem, frutas e floreiras do galinheiro, despejados com os materiais
+    /// compartilhados do kit (lotes `FarmDressing_*`).
+    farm_kit: Kit,
+    /// Vitórias-régias e grama de fora do mapa: material de vento sem sombra.
+    meadow_foliage: MeshBuilder,
+    /// Telhados da casa (principal, mansarda e varanda): separados de `roof` porque o material
+    /// muda com `house_style`.
+    house_roof: MeshBuilder,
+}
+
+/// Seção 2 de `build`: a casa do jogador (embasamento, paredes, enxaimel, telhado, mansarda,
+/// chaminé, varanda, porta, janelas, lenha), sua luz de janela e as reformas de
+/// `game.house_level`.
+///
+/// Corpo movido sem alteração de `build` (o teste dourado `farm_scene_output_is_unchanged`
+/// prova que nenhum vértice mudou).
+fn build_house(
+    m: &mut FarmMeshes,
+    out: &mut SceneBuild,
+    b: &mut Batches,
+    shared: &SharedMaterials,
+    game: &Game,
+) {
+    let FarmMeshes {
+        plaster,
+        walnut,
+        oak,
+        coop_sage,
+        stone,
+        brick,
+        iron,
+        win_glow,
+        tree_canopies,
+        house_roof,
+        ..
+    } = m;
+    let white = WHITE;
 
     // =========================================================================
     // 2. CASA DO JOGADOR (pegada x 5,0..11,0, z 3,0..7,0; porta em x = 8,5, z = 7,0)
@@ -515,8 +683,24 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     // Reformas da casa conforme `game.house_level` (0 = nenhuma); vão para os lotes
     // `HouseUpgrades_*`, e as luzes dos lampiões entram direto em `out`.
     let mut upgrades = Kit::default();
-    push_house_upgrades(&mut upgrades, &mut out, game.house_level, game.season);
-    upgrades.flush("HouseUpgrades", &mut b, shared, None);
+    push_house_upgrades(&mut upgrades, out, game.house_level, game.season);
+    upgrades.flush("HouseUpgrades", b, shared, None);
+}
+
+/// Seção 3 de `build`: a caixa de envio e o poço de pedra.
+///
+/// Corpo movido sem alteração de `build` (o teste dourado `farm_scene_output_is_unchanged`
+/// prova que nenhum vértice mudou).
+fn build_bin_and_well(m: &mut FarmMeshes) {
+    let FarmMeshes {
+        walnut,
+        oak,
+        roof,
+        stone,
+        iron,
+        ..
+    } = m;
+    let white = WHITE;
 
     // =========================================================================
     // 3. CAIXA DE ENVIO (tiles (12,6) e (13,6)) E POÇO DE PEDRA (tile (15,6), centro 15,5; 6,5)
@@ -584,6 +768,28 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         srgb_lin(0.68, 0.46, 0.26),
     );
     roof.push_shingled_gable_roof(14.86, 16.14, 5.95, 7.05, 1.82, 2.38, 3, white);
+}
+
+/// Seção 4 de `build`: o celeiro vermelho, o galinheiro e os cochos.
+///
+/// Corpo movido sem alteração de `build` (o teste dourado `farm_scene_output_is_unchanged`
+/// prova que nenhum vértice mudou).
+fn build_barn_and_coop(m: &mut FarmMeshes, game: &Game) {
+    let FarmMeshes {
+        plaster,
+        walnut,
+        oak,
+        roof,
+        barn_red,
+        coop_sage,
+        stone,
+        iron,
+        win_glow,
+        lantern_glass,
+        farm_kit,
+        ..
+    } = m;
+    let white = WHITE;
 
     // =========================================================================
     // 4. CELEIRO VERMELHO (x 27..33, z 2..6; porta em 30,5; 6,0) E GALINHEIRO (x 34..39, z 2..6)
@@ -907,8 +1113,8 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                 white,
             );
         }
-        push_window_box(&mut farm_kit, 35.1, 5.9, 0.98, 0.9, game.season);
-        push_window_box(&mut farm_kit, 37.9, 5.9, 0.98, 0.9, game.season);
+        push_window_box(farm_kit, 35.1, 5.9, 0.98, 0.9, game.season);
+        push_window_box(farm_kit, 37.9, 5.9, 0.98, 0.9, game.season);
         // Caixa de ninhos com tampa inclinada para +X, na parede leste.
         coop_sage.push_box(
             Vec3::new(38.96, 0.62, 3.2),
@@ -968,6 +1174,31 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
             srgb_lin(1.0, 0.86, 0.38),
         );
     }
+}
+
+/// Seção 5 de `build`: varredura dos tiles (cercas ligadas, postes com luz, marcos) e o
+/// trapiche da lagoa com as vitórias-régias.
+///
+/// Corpo movido sem alteração de `build` (o teste dourado `farm_scene_output_is_unchanged`
+/// prova que nenhum vértice mudou).
+fn build_fences_lamps_and_pond(
+    m: &mut FarmMeshes,
+    out: &mut SceneBuild,
+    b: &mut Batches,
+    shared: &SharedMaterials,
+    game: &Game,
+) {
+    let FarmMeshes {
+        walnut,
+        oak,
+        stone,
+        iron,
+        lantern_glass,
+        farm_kit,
+        meadow_foliage,
+        ..
+    } = m;
+    let white = WHITE;
 
     // =========================================================================
     // 5. CERCAS LIGADAS, POSTES DE LUZ, MARCOS, TRAPICHE DA LAGOA
@@ -1096,10 +1327,10 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
                 // arbustos.
                 let mut bush = Kit::default();
                 push_bush(&mut bush, cx, cz, game.season);
-                bush.flush("FarmBushes", &mut b, shared, None);
+                bush.flush("FarmBushes", b, shared, None);
             } else if t == tiles::LOG_PILE {
                 // `tiles::LOG_PILE` é desenhado como pedregulho com musgo, não como lenha.
-                push_boulder(&mut farm_kit, cx, cz, 1.0, game.season);
+                push_boulder(farm_kit, cx, cz, 1.0, game.season);
             }
         }
     }
@@ -1149,6 +1380,19 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
             );
         }
     }
+}
+
+/// Seção 6 de `build`: árvores da borda (raleadas), marcos internos e morros de fundo.
+///
+/// Corpo movido sem alteração de `build` (o teste dourado `farm_scene_output_is_unchanged`
+/// prova que nenhum vértice mudou).
+fn build_trees(m: &mut FarmMeshes, game: &Game, field: &HeightField) {
+    let FarmMeshes {
+        tree_trunks,
+        tree_canopies,
+        farm_kit,
+        ..
+    } = m;
 
     // =========================================================================
     // 6. ÁRVORES (borda do mapa, marcos internos e morros de fundo)
@@ -1205,19 +1449,12 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
     for (tx, tz, is_blossom, is_pine) in tree_coords {
         let base_y = field.height(tx, tz);
         if is_pine {
-            grow_pine(
-                &mut tree_trunks,
-                &mut tree_canopies,
-                tx,
-                tz,
-                base_y,
-                game.season,
-            );
+            grow_pine(tree_trunks, tree_canopies, tx, tz, base_y, game.season);
             continue;
         }
         grow_tree(
-            &mut tree_trunks,
-            &mut tree_canopies,
+            tree_trunks,
+            tree_canopies,
             &mut farm_kit.gloss,
             tx,
             tz,
@@ -1228,93 +1465,7 @@ pub fn build(ctx: &mut BuildCtx, game: &Game, key: SceneKey) -> SceneBuild {
         );
     }
     // Juncos, taboas e seixos em volta da lagoa (e de qualquer outra água do mapa).
-    push_shore(&mut farm_kit, &field, game, MapId::Farm, game.season);
-
-    // =========================================================================
-    // 7. GRAMA FORA DOS LIMITES: um anel de 4 tiles em volta do mapa, 1 tufo por tile. A grama
-    //    de dentro do mapa é reconstruída por bloco em `actors::sync_meadow`, para que solo arado
-    //    e decorações nunca mostrem folhas atravessando.
-    // =========================================================================
-    for ty in -4..(FARM_H as i32 + 4) {
-        for tx in -4..(FARM_W as i32 + 4) {
-            let in_bounds = tx >= 0 && ty >= 0 && tx < FARM_W as i32 && ty < FARM_H as i32;
-            if !in_bounds {
-                push_meadow_tile(
-                    &mut meadow_foliage,
-                    game,
-                    MapId::Farm,
-                    &field,
-                    tx,
-                    ty,
-                    1,
-                    game.season,
-                );
-            }
-        }
-    }
-
-    // Cada lote vira uma `SceneMesh` (uma entidade com uma malha). O telhado da casa escolhe o
-    // material por `house_style`: 1 = azul, 2 = rosa, qualquer outro = terracota.
-    let house_roof_mat = match game.house_style {
-        1 => shared.roof_blue.clone(),
-        2 => shared.roof_rose.clone(),
-        _ => shared.roof_terracotta.clone(),
-    };
-    // (nome da entidade, construtor, material). Dois pares dividem material (`HomesteadWalnut` e
-    // `TreeTrunks`; `HomesteadRoof` e `FarmhouseRoof` quando o estilo é terracota), mas seguem
-    // como malhas separadas.
-    let batches = [
-        ("HomesteadPlaster", plaster, shared.plaster_cream.clone()),
-        ("HomesteadWalnut", walnut, shared.timber_walnut.clone()),
-        ("HomesteadOak", oak, shared.timber_oak.clone()),
-        ("HomesteadRoof", roof, shared.roof_terracotta.clone()),
-        ("FarmhouseRoof", house_roof, house_roof_mat),
-        ("BarnRedWalls", barn_red, shared.barn_red.clone()),
-        ("CoopSageWalls", coop_sage, shared.coop_sage.clone()),
-        ("HomesteadStone", stone, shared.stone_warm.clone()),
-        ("ChimneyBrick", brick, shared.brick_chimney.clone()),
-        ("HomesteadIron", iron, shared.iron_dark.clone()),
-        ("WindowGlowPanes", win_glow, shared.window_glow.clone()),
-        ("LanternGlass", lantern_glass, shared.lantern_glow.clone()),
-        ("TreeTrunks", tree_trunks, shared.timber_walnut.clone()),
-    ];
-    // `into_mesh` converte as listas de vértices e índices numa `Mesh` do Bevy; `ctx.meshes.add`
-    // a guarda em `Assets<Mesh>` e devolve o `Handle` que a entidade vai usar.
-    for (name, builder, mat) in batches {
-        if !builder.is_empty() {
-            // Vidros acesos não projetam sombra (o último argumento de `push` é `cast_shadows`).
-            let glow = name == "WindowGlowPanes" || name == "LanternGlass";
-            out.push(
-                name,
-                ctx.meshes.add(builder.into_mesh()),
-                SceneMat::Std(mat),
-                !glow,
-            );
-        }
-    }
-    // Copas e grama usam materiais de vento (`SceneMat::Wind`), que deslocam os vértices no
-    // shader; as copas projetam sombra, a grama não.
-    if !tree_canopies.is_empty() {
-        out.push(
-            "TreeCanopiesWind",
-            ctx.meshes.add(tree_canopies.into_mesh()),
-            SceneMat::Wind(shared.tree_canopy_wind.clone()),
-            true,
-        );
-    }
-    if !meadow_foliage.is_empty() {
-        out.push(
-            "MeadowFoliageWind",
-            ctx.meshes.add(meadow_foliage.into_mesh()),
-            SceneMat::Wind(shared.meadow_foliage_wind.clone()),
-            false,
-        );
-    }
-    farm_kit.flush("FarmDressing", &mut b, shared, None);
-    // Fecha os lotes dos `Kit` (`HouseUpgrades_*`, `FarmBushes_*`, `FarmDressing_*`): cada lote
-    // não vazio vira mais uma `SceneMesh`.
-    b.finish(ctx.meshes, &mut out);
-    out
+    push_shore(farm_kit, field, game, MapId::Farm, game.season);
 }
 
 /// Acrescenta as reformas da casa conforme o nível `level` (`game.house_level`, 0 a 2).

@@ -144,6 +144,7 @@ for (const file of files) {
     console.log(`OK       ${file}`);
   } else {
     failed++;
+    // Os 8 tokens antes e depois da primeira diferença, para mostrar onde ela está.
     const ctx = (arr) => arr.slice(Math.max(0, k - 8), k + 8).join(' ');
     console.log(`DIFF     ${file} (token ${k} de ${a.length}/${b.length})`);
     console.log(`  base:  …${ctx(a)}…`);

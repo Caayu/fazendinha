@@ -104,9 +104,9 @@
   function draw(canvas, houseStyle = 0) {
     const c = canvas.getContext("2d");
     c.imageSmoothingEnabled = false;
-    // Atalhos de desenho: `r` = retângulo em px do atlas; `tile` = um tile (SCALE×SCALE) de
-    // uma região, em coordenadas de tile.
+    // Atalho de desenho: retângulo cheio, em pixels do atlas.
     const r = (x, y, w, h, color) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+    // Um tile (SCALE×SCALE pixels) da região `area`, em coordenadas de tile dentro dela.
     const tile = (area, x, y, color) => r(area.x + x * SCALE, area.y + y * SCALE, SCALE, SCALE, color);
     // Hash inteiro de (x, y, seed): combinação linear com primos (37, 71, 53) misturada por XOR
     // com o produto x·y·11, para quebrar o padrão diagonal que uma soma linear produziria.
@@ -268,6 +268,7 @@
     const c = canvas.getContext("2d");
     c.imageSmoothingEnabled = false;
     c.clearRect(0, 0, 12, 16);
+    // Atalho: retângulo cheio em pixels do sprite.
     const r = (x, y, w, h, color) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
     r(2, 1, 8, 2, "#70422b"); r(1, 3, 10, 2, "#c58a4e");
     r(3, 5, 6, 4, "#f1c79c"); r(4, 6, 1, 1, "#3a2c2e"); r(7, 6, 1, 1, "#3a2c2e");

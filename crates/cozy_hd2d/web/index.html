@@ -265,6 +265,7 @@
         const sorted = [...rafDeltas].sort((a, b) => a - b);
         const n = sorted.length;
         const mean = sorted.reduce((acc, v) => acc + v, 0) / n;
+        // Percentil `q` (0 a 1) pelo método nearest-rank, em ms com 3 casas.
         const pick = (q) => +sorted[Math.min(n - 1, Math.floor(n * q))].toFixed(3);
         return {
           samples: n,
@@ -304,6 +305,8 @@
       function waitForWarmUp(mod) {
         // Início da espera, em ms de `performance.now()`.
         const started = performance.now();
+        // Confere a cada 100 ms se o jogo terminou o pré-aquecimento (ou se passou o limite de
+        // 60 s) e atualiza o texto de progresso.
         const tick = () => {
           let ready = false;
           try {

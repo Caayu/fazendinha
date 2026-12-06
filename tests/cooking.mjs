@@ -22,10 +22,12 @@ const ui = () => {
   const ptr = game.build_ui_json();
   return JSON.parse(decoder.decode(new Uint8Array(game.memory.buffer, ptr, game.ui_json_len())));
 };
+// Texto do save atual (`export_save`).
 const save = () => {
   const ptr = game.export_save();
   return decoder.decode(new Uint8Array(game.memory.buffer, ptr, game.export_save_len()));
 };
+// Importa `text` como save e exige que o jogo o aceite.
 const load = (text) => {
   const data = encoder.encode(text);
   const ptr = game.alloc_import_buf(data.length);

@@ -1,3 +1,7 @@
+// Servidor HTTP local do jogo 2D (`npm start` → http://127.0.0.1:8080). Só serve os arquivos
+// estáticos de `web/` com o tipo MIME certo (o navegador exige `application/wasm` para o
+// `.wasm`) e sem cache, para que um `npm run build` apareça ao recarregar. Só desenvolvimento:
+// escuta em 127.0.0.1 e não é usado em produção.
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -5,6 +9,7 @@ const path = require("path");
 const PORT = process.env.PORT || 8080;
 const WEB_DIR = path.join(__dirname, "web");
 
+// Tipo MIME por extensão; o que não estiver aqui vai como `application/octet-stream`.
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -14,6 +19,8 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
 };
 
+// Resolve a URL (sem query) para um arquivo dentro de `web/`; `/` vira `index.html`. O
+// `path.normalize` + `startsWith(WEB_DIR)` recusa caminhos que tentam sair da pasta (`..`).
 const server = http.createServer((req, res) => {
   const cleanUrl = (req.url || "/").split("?")[0];
   const rel = cleanUrl === "/" ? "index.html" : cleanUrl.replace(/^\/+/, "");

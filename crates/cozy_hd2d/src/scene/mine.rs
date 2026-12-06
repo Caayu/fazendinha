@@ -346,15 +346,14 @@ pub fn push_mine_prop(kit: &mut Kit, tile: u8, tx: i32, ty: i32, damage: u8, pal
     }
 }
 
+/// Testes da mina: paletas, os 100 andares jogados de ponta a ponta, elevador e props.
+///
+/// Os 100 andares, na estrutura e jogando: cada andar é gerado pelo núcleo, construído como
+/// cena HD-2D, minerado até a escada abrir e deixado andando até ela. Os testes usam o
+/// `Game` de verdade e a bancada `scene::testing::Rig` (as mesmas malhas do jogo, em
+/// coleções de assets criadas à mão, sem `App`).
 #[cfg(test)]
 mod tests {
-    //! Testes da mina: paletas, os 100 andares jogados de ponta a ponta, elevador e props.
-    //!
-    //! Os 100 andares, na estrutura e jogando: cada andar é gerado pelo núcleo, construído como
-    //! cena HD-2D, minerado até a escada abrir e deixado andando até ela. Os testes usam o
-    //! `Game` de verdade e a bancada `scene::testing::Rig` (as mesmas malhas do jogo, em
-    //! coleções de assets criadas à mão, sem `App`).
-
     use std::collections::HashSet;
 
     use fazendinha_wasm::{

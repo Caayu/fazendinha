@@ -438,8 +438,11 @@ impl Game {
 
     /// Abastece o cocho com uma ração do inventário (a da mão ou, senão, a primeira achada).
     ///
-    /// Cada ração rende 3 porções em `trough_feed` e marca **todos** os animais como
-    /// alimentados hoje, em qualquer mapa. Sem ração, só informa quantas porções restam. Chamada
+    /// Cada ração rende 3 porções em `trough_feed`. Os animais que ainda não comeram hoje comem
+    /// na hora, uma porção cada, enquanto houver (a mesma regra da virada do dia em
+    /// `calendar.rs`: uma porção alimenta um animal por um dia; AUD-07). Antes, abastecer
+    /// marcava **todos** como alimentados sem descontar nada. Sem ração, só informa quantas
+    /// porções restam. Chamada
     /// ao interagir com um tile `TROUGH` (`interact` e `use_active_item`, em `actions.rs`).
     pub(super) fn fill_trough(&mut self) {
         // Procura Feno/Ração: primeiro o item da mão, depois o inventário inteiro.
@@ -457,7 +460,11 @@ impl Game {
         if let Some(sl) = f_slot {
             self.consume_slot(sl, 1);
             self.trough_feed += 3;
-            for a in self.animals.iter_mut() {
+            for a in self.animals.iter_mut().filter(|a| !a.fed_today) {
+                if self.trough_feed == 0 {
+                    break;
+                }
+                self.trough_feed -= 1;
                 a.fed_today = true;
             }
             self.push_sfx(SFX_PLANT);
@@ -566,7 +573,7 @@ impl Game {
     ///
     /// Afeição ≥ 350 dá Leite Especial em vez de Leite Fresco. Se o item couber: zera
     /// `product_ready`, +15 de afeição, gesto de ferramenta (0,22 s) e mugido. Com a mochila
-    /// cheia nada acontece (nem aviso).
+    /// cheia o leite continua pronto e o jogador é avisado (AUD-03).
     fn milk_cow(&mut self, idx: usize) {
         if !self.animals[idx].product_ready {
             self.show_toast("Esta vaca já foi ordenhada hoje!");
@@ -584,6 +591,8 @@ impl Game {
                 self.animals[idx].name,
                 item_name(item)
             ));
+        } else {
+            self.warn_inventory_full();
         }
     }
 
@@ -591,7 +600,8 @@ impl Game {
     ///
     /// Afeição ≥ 350 dá Lã Real em vez de Lã Macia. Se o item couber: a lã volta a precisar de
     /// 3 noites alimentadas (`wool_days = 3`), +20 de afeição, gesto de ferramenta e balido.
-    /// Lã ainda crescendo mostra quantos dias faltam; mochila cheia não faz nada.
+    /// Lã ainda crescendo mostra quantos dias faltam; com a mochila cheia a lã continua na
+    /// ovelha e o jogador é avisado.
     fn shear_sheep(&mut self, idx: usize) {
         if self.animals[idx].wool_days > 0 {
             self.show_toast(&format!(
@@ -613,6 +623,8 @@ impl Game {
                 self.animals[idx].name,
                 item_name(item)
             ));
+        } else {
+            self.warn_inventory_full();
         }
     }
 }

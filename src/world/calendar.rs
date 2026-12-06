@@ -123,17 +123,26 @@ impl Game {
             }
         }
 
-        // Animais durante a noite. `fed` = comeu hoje (na mão ou pelo cocho) ou ainda há ração
-        // no cocho. Quem não comeu hoje gasta uma porção do cocho. Depois `fed_today` do dia
-        // novo já começa `true` se sobrou ração (o cocho "serve" a manhã). Efeito: enquanto
-        // houver ração, `fed_today` amanhece `true` e a porção não é descontada de novo.
+        // Animais durante a noite. Regra do cocho (AUD-07): **uma porção alimenta um animal
+        // por um dia**, e toda vez que o cocho alimenta alguém a porção sai do estoque.
+        //
+        // * noite: quem não comeu hoje (nem na mão, nem pelo cocho de manhã ou ao abastecer)
+        //   come uma porção agora, se houver; só quem comeu produz e ganha afeição;
+        // * manhã (depois do laço): o cocho serve o dia novo, uma porção por animal enquanto
+        //   houver, e marca `fed_today`.
+        //
+        // O código herdado do 2D fazia `fed_today = trough_feed > 0` na manhã **sem descontar**,
+        // então ninguém mais comia do estoque à noite e o cocho nunca esvaziava enquanto tivesse
+        // ração (`fed_today` significava ao mesmo tempo "comeu" e "o cocho tem algo").
         let mut eggs_laid = 0u32;
+        // Ovos que não couberam em nenhum lugar (ninhos ocupados e mochila cheia).
+        let mut eggs_lost = 0u32;
         for i in 0..self.animals.len() {
-            let fed = self.animals[i].fed_today || self.trough_feed > 0;
-            if !self.animals[i].fed_today && self.trough_feed > 0 {
+            let mut fed = self.animals[i].fed_today;
+            if !fed && self.trough_feed > 0 {
                 self.trough_feed -= 1;
+                fed = true;
             }
-            self.animals[i].fed_today = self.trough_feed > 0;
             self.animals[i].petted_today = false;
 
             // Só animal alimentado ganha afeição (+10, teto 500 = 5 corações) e produz.
@@ -145,8 +154,9 @@ impl Game {
                         let high = self.animals[i].affection >= 350;
                         // O ovo vai para o primeiro lugar livre da fileira em frente aos ninhos
                         // do galinheiro (y = 3, x = 3..=7; as caixas de ninho estão em y = 2).
-                        // Com os 5 ocupados, vai direto para o inventário — e, se não couber,
-                        // se perde (o resultado de `add_item` é ignorado), mas conta no resumo.
+                        // Com os 5 ocupados, vai direto para o inventário; se também não
+                        // couber, não é posto, e o resumo da manhã diz quantos faltaram (antes
+                        // ele sumia e ainda contava como "ovo novo").
                         let mut placed = false;
                         for cx in 3..=7 {
                             let cidx = 3 * INDOOR_W + cx;
@@ -158,8 +168,12 @@ impl Game {
                             }
                         }
                         if !placed {
-                            self.add_item(if high { ITEM_GOLDEN_EGG } else { ITEM_EGG }, 1);
-                            eggs_laid += 1;
+                            let egg = if high { ITEM_GOLDEN_EGG } else { ITEM_EGG };
+                            if self.add_item(egg, 1) {
+                                eggs_laid += 1;
+                            } else {
+                                eggs_lost += 1;
+                            }
                         }
                     }
                     AnimalKind::Cow => {
@@ -178,23 +192,43 @@ impl Game {
             }
         }
 
+        // Manhã: o cocho serve o dia novo, uma porção por animal, na ordem da lista.
+        for a in self.animals.iter_mut() {
+            a.fed_today = self.trough_feed > 0;
+            if a.fed_today {
+                self.trough_feed -= 1;
+            }
+        }
+
         // Libera de novo a conversa e o presente diários de cada aldeão.
         for n in self.npcs.iter_mut() {
             n.talked_today = false;
             n.gifted_today = false;
         }
 
-        // Presente do cônjuge: 50% de chance de um Omelete Dourado no inventário (a nota sai
-        // no resumo mesmo que o item não caiba).
+        // Presente do cônjuge: 50% de chance de um Omelete Dourado no inventário. A nota do
+        // resumo diz a verdade: com a mochila cheia o omelete não é entregue (antes sumia e a
+        // nota dizia que estava na mochila).
         let mut spouse_note = String::new();
         if let Some(sid) = self.married_to {
             if self.rand_u32().is_multiple_of(2) {
-                self.add_item(ITEM_OMELET, 1);
-                spouse_note = format!(
-                    " • {} preparou um Omelete Dourado para você! ❤️",
-                    NPCS[sid].name
-                );
+                spouse_note = if self.add_item(ITEM_OMELET, 1) {
+                    format!(
+                        " • {} preparou um Omelete Dourado para você! ❤️",
+                        NPCS[sid].name
+                    )
+                } else {
+                    format!(
+                        " • {} preparou um Omelete Dourado, mas sua mochila estava cheia.",
+                        NPCS[sid].name
+                    )
+                };
             }
+        }
+        if eggs_lost > 0 {
+            spouse_note.push_str(&format!(
+                " • {eggs_lost} ovo(s) não couberam: ninhos e mochila cheios."
+            ));
         }
 
         // Acorda às 06:00 na casa da fazenda, perto da cama (tile 4, 4), olhando para baixo.

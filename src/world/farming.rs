@@ -168,7 +168,12 @@ impl Game {
                 if self.farm_plots[idx].tilled {
                     let was_dry = !self.farm_plots[idx].watered;
                     self.farm_plots[idx].watered = true;
-                    self.water_charges = (self.water_charges - 1).max(0);
+                    // Uma carga por canteiro que estava seco: regar o que já está regado não
+                    // muda nada, então não gasta água — a mesma regra da energia, que só é
+                    // cobrada quando algum tile mudou (AUD-10).
+                    if was_dry {
+                        self.water_charges = (self.water_charges - 1).max(0);
+                    }
                     self.push_sfx(SFX_WATER);
                     self.spawn_particles(wx, wy, 6, hex(0x5CC8FF), 2);
                     return was_dry;
@@ -178,8 +183,12 @@ impl Game {
             ITEM_AXE => {
                 self.push_sfx(SFX_CHOP);
                 if self.farm_plots[idx].obstacle == obstacle::BRANCH {
+                    // Itens primeiro: sem espaço, o galho fica e o golpe não conta (sem energia).
+                    if !self.add_item(ITEM_WOOD, 2) {
+                        self.warn_inventory_full();
+                        return false;
+                    }
                     self.farm_plots[idx].obstacle = obstacle::NONE;
-                    self.add_item(ITEM_WOOD, 2);
                     self.spawn_particles(wx, wy, 8, hex(0xB57845), 0);
                     return true;
                 } else if self.farm_plots[idx].obstacle == obstacle::WEED {
@@ -196,14 +205,20 @@ impl Game {
                 }
                 let obs = self.farm_plots[idx].obstacle;
                 if obs == obstacle::STONE {
+                    if !self.add_item(ITEM_STONE, 2) {
+                        self.warn_inventory_full();
+                        return false;
+                    }
                     self.farm_plots[idx].obstacle = obstacle::NONE;
-                    self.add_item(ITEM_STONE, 2);
                     self.spawn_particles(wx, wy, 8, hex(0x9BA4B5), 0);
                     return true;
                 } else if obs == obstacle::ORE_ROCK {
+                    // Pedra e minério juntos ou nenhum dos dois (`add_items` é tudo ou nada).
+                    if !self.add_items(&[(ITEM_STONE, 1), (ITEM_ORE, 2)]) {
+                        self.warn_inventory_full();
+                        return false;
+                    }
                     self.farm_plots[idx].obstacle = obstacle::NONE;
-                    self.add_item(ITEM_STONE, 1);
-                    self.add_item(ITEM_ORE, 2);
                     self.spawn_particles(wx, wy, 10, hex(0xFFA03B), 4);
                     self.show_toast("+2 Minérios Brilhantes coletados!");
                     return true;
@@ -219,18 +234,28 @@ impl Game {
                 self.push_sfx(SFX_SCYTHE);
                 let obs = self.farm_plots[idx].obstacle;
                 if obs == obstacle::TALL_GRASS {
+                    if !self.add_item(ITEM_FODDER, 2) {
+                        self.warn_inventory_full();
+                        return false;
+                    }
                     self.farm_plots[idx].obstacle = obstacle::NONE;
-                    self.add_item(ITEM_FODDER, 2);
                     self.spawn_particles(wx, wy, 7, hex(0x8BE05C), 0);
                     return true;
                 } else if obs == obstacle::WEED {
                     self.farm_plots[idx].obstacle = obstacle::NONE;
                     // `& 3 == 0`: 1 chance em 4. A semente sorteada é uma das quatro primeiras
                     // culturas (`ITEM_SEED_BASE + 0..=3`: nabo, batata, morango, cenoura).
+                    // O mato sai de qualquer jeito (cortar não rende item garantido); a
+                    // semente é um achado de sorte e só é achada se couber na mochila. O
+                    // sorteio acontece igual nos dois casos, para não mudar a sequência
+                    // do gerador aleatório.
                     if (self.rand_u32() & 3) == 0 {
                         let seed_off = (self.rand_u32() % 4) as u16;
-                        self.add_item(ITEM_SEED_BASE + seed_off, 1);
-                        self.show_toast("Achou uma Semente Silvestre cortando o mato!");
+                        if self.add_item(ITEM_SEED_BASE + seed_off, 1) {
+                            self.show_toast("Achou uma Semente Silvestre cortando o mato!");
+                        } else {
+                            self.show_toast("Havia uma semente no mato, mas a mochila está cheia.");
+                        }
                     }
                     self.spawn_particles(wx, wy, 6, hex(0x59B548), 0);
                     return true;
@@ -264,7 +289,8 @@ impl Game {
     ///     + bônus de colheita ativo                                  (BUFF_HARVEST)
     /// ```
     ///
-    /// Ovos e flores usam `add_item` sem conferir o retorno: com a mochila cheia, se perdem.
+    /// Com a mochila cheia nada é recolhido: o ovo, a flor ou a cultura madura ficam onde estão,
+    /// com aviso (AUD-03).
     pub(super) fn try_harvest_or_pickup(&mut self, tx: i32, ty: i32) -> bool {
         if self.map == MapId::Coop
             && tx >= 0
@@ -276,9 +302,12 @@ impl Game {
             // Conteúdo do ninho: 0 vazio, 1 ovo, 2 ovo dourado.
             let eg = self.coop_eggs[cidx];
             if eg > 0 {
-                self.coop_eggs[cidx] = 0;
                 let it = if eg == 2 { ITEM_GOLDEN_EGG } else { ITEM_EGG };
-                self.add_item(it, 1);
+                if !self.add_item(it, 1) {
+                    self.warn_inventory_full();
+                    return true;
+                }
+                self.coop_eggs[cidx] = 0;
                 self.push_sfx(SFX_HARVEST);
                 self.spawn_particles(
                     (tx * 16 + 8) as f32,
@@ -306,16 +335,22 @@ impl Game {
         let wy = (ty * 16 + 8) as f32;
 
         if self.farm_plots[idx].obstacle == obstacle::EGG {
+            if !self.add_item(ITEM_EGG, 1) {
+                self.warn_inventory_full();
+                return true;
+            }
             self.farm_plots[idx].obstacle = obstacle::NONE;
-            self.add_item(ITEM_EGG, 1);
             self.push_sfx(SFX_HARVEST);
             self.spawn_particles(wx, wy, 7, hex(0xFFF3B0), 4);
             self.show_toast("Ovo Fresco coletado! 🥚");
             return true;
         }
         if self.farm_plots[idx].obstacle == obstacle::WILDFLOWER {
+            if !self.add_item(ITEM_WILDFLOWER, 1) {
+                self.warn_inventory_full();
+                return true;
+            }
             self.farm_plots[idx].obstacle = obstacle::NONE;
-            self.add_item(ITEM_WILDFLOWER, 1);
             self.push_sfx(SFX_HARVEST);
             self.spawn_particles(wx, wy, 6, hex(0xFF85AD), 4);
             self.show_toast("Flor Silvestre colhida! 🌸");
@@ -334,8 +369,7 @@ impl Game {
                 // Os ids das colheitas seguem a ordem de `CropKind` a partir de `ITEM_CROP_BASE`.
                 let item_id = ITEM_CROP_BASE + kind as u16;
                 if !self.add_item(item_id, qty) {
-                    self.show_toast("Mochila cheia! Venda itens na Caixa de Envio!");
-                    self.push_sfx(SFX_ERROR);
+                    self.warn_inventory_full();
                     return true;
                 }
                 if def.regrow_days > 0 {

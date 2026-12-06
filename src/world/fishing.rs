@@ -116,6 +116,13 @@ impl Game {
     /// largura que sobra: de dia na vila a Truta tem `10..42` = 32%; à noite ou com chuva, 0%.
     pub(super) fn try_cast_fishing_rod(&mut self, target_tx: i32, target_ty: i32) {
         if let Some((wtx, wty, wtile)) = self.find_cast_water_tile(target_tx, target_ty) {
+            // Validar antes de efetivar: a espécie só é sorteada abaixo, então o arremesso exige
+            // espaço para qualquer peixe. Sem ele, nenhuma energia é gasta (AUD-03).
+            if !(0..FISH_COUNT as u16).all(|f| self.can_add(ITEM_FISH_BASE + f, 1)) {
+                self.show_toast("Mochila cheia! Libere um espaço antes de pescar.");
+                self.push_sfx(SFX_ERROR);
+                return;
+            }
             let cost = if self.buff_active(BUFF_VIGOR) { 3 } else { 4 };
             if self.energy < cost {
                 self.show_toast("Sem energia para pescar! Coma algo ou descanse!");
@@ -383,10 +390,14 @@ impl Game {
                     let bx = self.fishing.bobber_x;
                     let by = self.fishing.bobber_y;
                     self.fishing.mode = FishingMode::Idle;
-                    // A captura conta mesmo se a mochila estiver cheia (o retorno de `add_item`
-                    // é ignorado aqui).
+                    // O arremesso já garantiu espaço; se a mochila mudou no meio (não deveria),
+                    // o peixe é solto: não conta como capturado nem dá XP.
+                    if !self.add_item(item_id, 1) {
+                        self.show_toast("Mochila cheia! O peixe foi solto.");
+                        self.push_sfx(SFX_ERROR);
+                        return;
+                    }
                     self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
-                    self.add_item(item_id, 1);
                     // Peixe extra (nó "Pescador Generoso", 20%): só conta se coube na mochila.
                     let bonus_fish = self.has_node(NODE_GENEROUS_ANGLER)
                         && self.rand_u32() % 100 < 20
@@ -398,9 +409,15 @@ impl Game {
                     // Tamanho em centímetros: só decorativo, aparece apenas no aviso.
                     let cm = 18 + (self.rand_u32() % 42) + (fidx as u32) * 5;
                     let bonus = if bonus_fish { " + peixe extra!" } else { "" };
-                    if got_chest {
+                    // O baú é tudo ou nada: ouro e minérios só se os minérios couberem.
+                    let chest_fits = got_chest && self.add_item(ITEM_ORE, 2);
+                    if got_chest && !chest_fits {
+                        self.show_toast(&format!(
+                            "🐟 Pescou {} ({}cm){} · +{} XP · o baú não coube na mochila",
+                            FISHES[fidx].name, cm, bonus, xp
+                        ));
+                    } else if chest_fits {
                         self.gold += 95;
-                        self.add_item(ITEM_ORE, 2);
                         self.show_toast(&format!(
                             "🐟 Pescou {} ({}cm){} + 🎁 Baú (+95g e 2 Minérios) · +{} XP",
                             FISHES[fidx].name, cm, bonus, xp

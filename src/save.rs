@@ -43,6 +43,7 @@
 //! HOUSE|nível|estilo
 //! COOK|receitas|bônus|minutos_de_bônus
 //! DECOR|mapa,x,y,tipo|...
+//! EGGS|índice:tipo|...
 //! ```
 //!
 //! Significado e unidade de cada campo:
@@ -81,11 +82,14 @@
 //!   (`BUFF_*`) e minutos de jogo que faltam para ele acabar (arredondados para cima).
 //! * `DECOR`: decorações: mapa (0 fazenda, 2 casa), tile `x,y` e tipo (0 caminho e 1 cerca, na
 //!   fazenda; 2 tapete, 3 mesa, 4 vaso e 5 luminária, na casa).
+//! * `EGGS`: ovos esperando no chão do galinheiro (`coop_eggs`), lista esparsa: `índice` é
+//!   `y · INDOOR_W + x` no galinheiro e `tipo` 1 ovo, 2 ovo dourado. Acrescentada depois
+//!   (AUD-04): antes os ovos nos ninhos sumiam ao recarregar.
 //!
 //! **Não são gravados** (são reconstruídos ou recomeçam do padrão): os grids de tiles (refeitos
 //! pelo gerador de mapas, com estruturas e decorações reaplicadas), os nomes e as posições dos
-//! animais, as posições dos aldeões (recalculadas pela agenda), os ovos nos ninhos do
-//! galinheiro, o estado do gerador aleatório (`rng`), `max_energy`, `total_earned`,
+//! animais, as posições dos aldeões (recalculadas pela agenda), o estado do gerador aleatório
+//! (`rng`), `max_energy`, `total_earned`,
 //! `last_shipped_gold`, a pesca, partículas, avisos e modais.
 //!
 //! # Validação e compatibilidade
@@ -304,9 +308,9 @@ fn subfields<'a>(raw: &'a str, n: usize, section: &'static str) -> Result<Vec<&'
 /// canteiros, por isso vêm depois de `PLOTS`; o resto é independente. Aplicar numa ordem fixa
 /// (e não na ordem das linhas do arquivo) faz um save editado à mão, com as linhas trocadas,
 /// carregar igual.
-const SECTIONS: [&str; 13] = [
+const SECTIONS: [&str; 14] = [
     "FAZ1", "TOOLS", "FISH", "INV", "NPCS", "ANIMALS", "PLOTS", "SKILLS", "MINE", "STRUCTS",
-    "HOUSE", "COOK", "DECOR",
+    "HOUSE", "COOK", "DECOR", "EGGS",
 ];
 
 impl Game {
@@ -453,6 +457,11 @@ impl Game {
             );
         }
         body.push('\n');
+        body.push_str("EGGS");
+        for (idx, &egg) in g.coop_eggs.iter().enumerate().filter(|(_, &e)| e > 0) {
+            let _ = write!(body, "|{idx}:{egg}");
+        }
+        body.push('\n');
 
         // Cabeçalho, com o total de linhas (o corpo + o próprio cabeçalho) no fim.
         let lines = body.lines().count() + 1;
@@ -523,6 +532,7 @@ impl Game {
             Game::read_house,
             Game::read_cooking,
             Game::read_decorations,
+            Game::read_eggs,
         ];
         for (parts, read) in found.iter().zip(readers) {
             if let Some(parts) = parts {
@@ -1008,6 +1018,23 @@ impl Game {
         Ok(())
     }
 
+    /// `EGGS`: ovos no chão do galinheiro, `índice:tipo` (1 ovo, 2 ovo dourado).
+    fn read_eggs(&mut self, f: &[&str]) -> Result<(), SaveError> {
+        const S: &str = "EGGS";
+        // A lista é esparsa: o que não está nela é ninho vazio (inclusive os ovos iniciais que
+        // `Game::new` põe e que o jogador já recolheu).
+        self.coop_eggs.fill(0);
+        for raw in f {
+            let (idx, kind) = raw.split_once(':').ok_or(corrupt(S, "ovo sem índice"))?;
+            let idx: usize = num(idx, S, "índice ilegível")?;
+            let kind: u8 = num(kind, S, "tipo ilegível")?;
+            ensure(idx < self.coop_eggs.len(), S, "ovo fora do galinheiro")?;
+            ensure((1..=2).contains(&kind), S, "tipo de ovo inexistente")?;
+            self.coop_eggs[idx] = kind;
+        }
+        Ok(())
+    }
+
     /// Confere que o cônjuge do cabeçalho e os status `Married` de `NPCS` contam a mesma
     /// história: no máximo um aldeão casado, e ele é o `married_to`.
     ///
@@ -1109,6 +1136,8 @@ mod tests {
         g.py = 9.0 * 16.0;
         g.npcs[0].points = 512;
         g.add_item(ITEM_STONE_PATH, 2);
+        g.coop_eggs.fill(0);
+        g.coop_eggs[3 * INDOOR_W + 4] = 2;
         g.farm_plots[20 * FARM_W + 20] = FarmPlot {
             tilled: true,
             watered: true,
@@ -1128,6 +1157,7 @@ mod tests {
         assert_eq!(back.mine_deepest, 35);
         assert_eq!(back.npcs[0].points, 512);
         assert_eq!(back.farm_plots[20 * FARM_W + 20].crop, 3);
+        assert_eq!(back.coop_eggs, g.coop_eggs, "ovos do galinheiro (AUD-04)");
     }
 
     /// Os nomes dos animais, que não são gravados, saem iguais depois de salvar e carregar.

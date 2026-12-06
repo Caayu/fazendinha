@@ -345,11 +345,9 @@ impl Game {
             tiles::GEM_VEIN => ITEM_GEM,
             _ => ITEM_CRYSTAL,
         };
-        if !self
-            .inv
-            .iter()
-            .any(|slot| slot.item == item || slot.item == ITEM_NONE)
-        {
+        // Validar antes de efetivar: sem espaço para o maior rendimento possível (3 peças), o
+        // golpe nem acontece, e nenhuma energia é gasta.
+        if !self.can_add(item, 3) {
             self.show_toast("Mochila cheia! Guarde ou venda itens antes de minerar.");
             self.push_sfx(SFX_ERROR);
             return true;
@@ -464,17 +462,13 @@ impl Game {
                 } else {
                     ITEM_GEM
                 };
-                if !self
-                    .inv
-                    .iter()
-                    .any(|slot| slot.item == item || slot.item == ITEM_NONE)
-                {
+                // As gemas entram primeiro: sem espaço, o baú continua fechado.
+                if !self.add_item(item, 2) {
                     self.show_toast("Mochila cheia! Volte ao baú depois de liberar espaço.");
                     return true;
                 }
                 self.mine_chests |= bit;
                 self.mine_tiles[idx] = tiles::CAVE_FLOOR;
-                self.add_item(item, 2);
                 // Ouro do baú: 100 mais 20 por andar (300 no andar 10, 2100 no andar 100).
                 let bonus = 100 + self.mine_floor as u32 * 20;
                 self.gold = self.gold.saturating_add(bonus);

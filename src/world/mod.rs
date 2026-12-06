@@ -410,6 +410,10 @@ pub struct Game {
 #[cfg(test)]
 mod traffic_tests;
 
+/// Mochila cheia, cocho e regador: regressões do AUD-03, AUD-07 e AUD-10.
+#[cfg(test)]
+mod inventory_tests;
+
 /// `Game::default()` é o mesmo que `Game::new()`.
 impl Default for Game {
     /// Uma partida nova e determinística; ver `Game::new`.
@@ -673,38 +677,59 @@ impl Game {
         }
     }
 
-    /// Coloca `count` unidades de `item` no inventário; devolve se coube.
+    /// Coloca `count` unidades de `item` no inventário; devolve se coube. **Tudo ou nada**: sem
+    /// espaço para todas as unidades, o inventário fica exatamente como estava.
     ///
-    /// 1. `ITEM_NONE` ou `count == 0`: nada a fazer, devolve `true`;
-    /// 2. itens que não são ferramenta empilham no primeiro espaço que já tem o mesmo item (a
-    ///    soma satura em `u16::MAX`: o excesso some);
-    /// 3. senão, ocupam o primeiro espaço vazio;
-    /// 4. sem espaço: devolve `false` e o inventário fica como estava.
+    /// É a porta única de entrada de itens na mochila (colheita, mineração, pesca, compras,
+    /// cozinha, fabricação, recompensas, produtos animais, presentes e decorações passam por
+    /// aqui ou por `add_items`). Quem gasta algo para receber itens (energia, ouro, ingredientes,
+    /// o obstáculo do canteiro, o produto do animal) deve conferir antes com `can_add`/
+    /// `can_add_all`, ou chamar esta função **antes** de gastar e desistir se ela devolver
+    /// `false` — o padrão "validar, depois efetivar" que evita perda de itens (AUD-03).
     ///
-    /// Ferramentas nunca empilham: cada uma ocupa um espaço. O(`INV_SIZE`).
-    pub fn add_item(&mut self, item: u16, mut count: u16) -> bool {
-        if item == ITEM_NONE || count == 0 {
-            return true;
+    /// Regras de empilhamento: ver `insert_into`. O(`INV_SIZE`).
+    pub fn add_item(&mut self, item: u16, count: u16) -> bool {
+        self.add_items(&[(item, count)])
+    }
+
+    /// Coloca vários itens de uma vez (`(id, quantidade)`), tudo ou nada.
+    ///
+    /// Transação simples por cópia: o inventário é um array `Copy` de 24 espaços (96 bytes),
+    /// então copiar, aplicar na cópia e só no fim gravar de volta custa menos que qualquer
+    /// estrutura de desfazer. Usada quando uma ação rende mais de um item (pedra + minério, baú da
+    /// pesca) e nenhum deles pode chegar sem o outro. O(itens × `INV_SIZE`).
+    pub fn add_items(&mut self, items: &[(u16, u16)]) -> bool {
+        let mut inv = self.inv;
+        if items
+            .iter()
+            .all(|&(item, count)| insert_into(&mut inv, item, count))
+        {
+            self.inv = inv;
+            true
+        } else {
+            false
         }
-        // Empilha com um espaço que já tem o item.
-        if !item_is_tool(item) {
-            for s in self.inv.iter_mut() {
-                if s.item == item {
-                    s.count = s.count.saturating_add(count);
-                    return true;
-                }
-            }
-        }
-        // Senão, o primeiro espaço vazio; `count` zerado sinaliza que coube.
-        for s in self.inv.iter_mut() {
-            if s.item == ITEM_NONE {
-                s.item = item;
-                s.count = count;
-                count = 0;
-                break;
-            }
-        }
-        count == 0
+    }
+
+    /// Avisa que a mochila está cheia (toast + som de erro). Quem chama não mudou nada no
+    /// mundo: o obstáculo, o produto ou o recurso continuam onde estavam.
+    pub(crate) fn warn_inventory_full(&mut self) {
+        self.show_toast("Mochila cheia! Venda ou guarde itens para liberar espaço.");
+        self.push_sfx(SFX_ERROR);
+    }
+
+    /// Se `count` unidades de `item` caberiam na mochila agora (sem mudar nada).
+    pub fn can_add(&self, item: u16, count: u16) -> bool {
+        self.can_add_all(&[(item, count)])
+    }
+
+    /// Se todos os itens caberiam juntos na mochila agora (sem mudar nada). Mesma simulação de
+    /// `add_items`, numa cópia que é descartada.
+    pub fn can_add_all(&self, items: &[(u16, u16)]) -> bool {
+        let mut inv = self.inv;
+        items
+            .iter()
+            .all(|&(item, count)| insert_into(&mut inv, item, count))
     }
 
     /// Gasta `qty` unidades do espaço `slot`, se houver o bastante; devolve se gastou.
@@ -720,5 +745,38 @@ impl Game {
             self.inv[slot].item = ITEM_NONE;
         }
         true
+    }
+}
+
+/// Insere `count` unidades de `item` em `inv`; devolve se tudo coube. Pode deixar `inv` mudado
+/// pela metade quando devolve `false` — por isso só é chamada sobre cópias (`add_items`,
+/// `can_add_all`).
+///
+/// 1. `ITEM_NONE` ou `count == 0`: nada a fazer, devolve `true`;
+/// 2. itens que não são ferramenta completam primeiro os espaços que já têm o mesmo item, até
+///    `u16::MAX` por espaço (antes a soma saturava e o excedente sumia sem aviso);
+/// 3. o que sobrar ocupa espaços vazios, na ordem;
+/// 4. ferramentas nunca empilham: ocupam um espaço vazio com toda a quantidade pedida.
+fn insert_into(inv: &mut [InvSlot; INV_SIZE], item: u16, mut count: u16) -> bool {
+    if item == ITEM_NONE || count == 0 {
+        return true;
+    }
+    if !item_is_tool(item) {
+        for s in inv.iter_mut().filter(|s| s.item == item) {
+            let room = u16::MAX - s.count;
+            let moved = room.min(count);
+            s.count += moved;
+            count -= moved;
+            if count == 0 {
+                return true;
+            }
+        }
+    }
+    match inv.iter_mut().find(|s| s.item == ITEM_NONE) {
+        Some(s) => {
+            *s = InvSlot { item, count };
+            true
+        }
+        None => false,
     }
 }

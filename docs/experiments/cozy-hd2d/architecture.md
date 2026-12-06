@@ -9,10 +9,10 @@ O experimento **Fazendinha Vale Verde — Cozy HD-2D** foi projetado para valida
 1. **Núcleo compartilhado como biblioteca Rust (`rlib` + `cdylib`)**
    - O `Cargo.toml` raiz passou a expor `crate-type = ["cdylib", "rlib"]`.
    - O binário WebAssembly 2D original (`fazendinha_wasm.wasm` consumido por `web/app.js`) permanece intacto, passando integralmente nas suítes Rust e Node.js.
-   - O novo módulo [`src/hd2d_sprites.rs`](../../../../src/hd2d_sprites.rs) reutiliza diretamente as rotinas procedurais existentes em [`src/render.rs`](../../../../src/render.rs) (`draw_humanoid`, `draw_tool_swing`, `draw_crop_sprite`, `draw_animal`, `draw_farm_plot`, `render_item_icon_buf`) sobre buffers RGBA transparentes (`0x00000000`), removendo apenas a sombra elíptica 2D pré-assada (`alpha < 120`) para que os sprites recebam sombras 3D reais e sombra de contato no solo.
+   - O novo módulo [`src/hd2d_sprites.rs`](../../../src/hd2d_sprites.rs) reutiliza diretamente as rotinas procedurais existentes em [`src/render.rs`](../../../src/render/mod.rs) (`draw_humanoid`, `draw_tool_swing`, `draw_crop_sprite`, `draw_animal`, `draw_farm_plot`, `render_item_icon_buf`) sobre buffers RGBA transparentes (`0x00000000`), removendo apenas a sombra elíptica 2D pré-assada (`alpha < 120`) para que os sprites recebam sombras 3D reais e sombra de contato no solo.
 
 2. **Propriedade segura do estado sem `UnsafeCell` global**
-   - Enquanto o host WASM 2D legado mantém sua interface C/JS single-threaded, o crate experimental [`crates/cozy_hd2d`](../../../../crates/cozy_hd2d/Cargo.toml) instancia `fazendinha_wasm::world::Game` diretamente dentro do recurso controlado do ECS da Bevy (`SimResource { pub game: Game, pub time_paused: bool }` em [`simulation.rs`](../../../../crates/cozy_hd2d/src/simulation.rs)).
+   - Enquanto o host WASM 2D legado mantém sua interface C/JS single-threaded, o crate experimental [`crates/cozy_hd2d`](../../../crates/cozy_hd2d/Cargo.toml) instancia `fazendinha_wasm::world::Game` diretamente dentro do recurso controlado do ECS da Bevy (`SimResource { pub game: Game, pub time_paused: bool }` em [`simulation.rs`](../../../crates/cozy_hd2d/src/sim.rs)).
    - Nenhum `static` ou `UnsafeCell` é compartilhado entre sistemas concorrentes da Bevy.
 
 3. **Crate Experimental Isolado (`crates/cozy_hd2d`)**
@@ -25,13 +25,13 @@ O experimento **Fazendinha Vale Verde — Cozy HD-2D** foi projetado para valida
 
 | Módulo | Responsabilidade |
 | :--- | :--- |
-| [`main.rs`](../../../../crates/cozy_hd2d/src/main.rs) | Inicialização da `App` Bevy `0.20`, parsing de argumentos CLI/URL (`--profile`, `--width`, `--height`, `--capture-showcase`, `--benchmark`) e encadeamento determinístico dos sistemas de `Update`. |
-| [`materials.rs`](../../../../crates/cozy_hd2d/src/materials.rs) | Definição de `GraphicsProfile` (`Desktop` vs `Web`), embutimento estático dos shaders WESL (`Shader::from_wesl`), extensões PBR (`TerrainMaterial`, `WaterMaterial`, `WindMaterial`) e geração do `splat_image` (`44×32` `Rgba8Unorm`). |
-| [`meshes.rs`](../../../../crates/cozy_hd2d/src/meshes.rs) | Construtor procedural `MeshBuilder` com normais, UVs e cores por vértice em espaço linear; geração em lotes (*batched meshes*) do terreno esculpido, casa detalhada, celeiro, galinheiro, cercas conectadas, poço de pedra, caixa de remessa, postes, píer, árvores volumétricas e vegetação rasteira. |
-| [`lighting.rs`](../../../../crates/cozy_hd2d/src/lighting.rs) | Ciclo solar natural contínuo baseado em `game.minutes` (amanhecer rosado, meio-dia luminoso, entardecer pêssego e noite azulada legível), configuração das cascatas de sombra (`CascadeShadowConfig`) e ativação suave das janelas emissivas e `PointLight` noturnos. |
-| [`simulation.rs`](../../../../crates/cozy_hd2d/src/simulation.rs) | Ponte com `Game`: câmera ortográfica inclinada (`40°`), projeção por *raycast* do cursor no plano `Y = 0`, movimentação `WASD`, uso de ferramentas/sementes/colheita, sincronização incremental de canteiros e sprites `ImageSampler::nearest()`, partículas de chaminé/vaga-lumes e áudio pastoral procedural (`Pitch`). |
-| [`ui.rs`](../../../../crates/cozy_hd2d/src/ui.rs) | HUD aconchegante (calendário, relógio, ouro, energia, cargas do regador, *hotbar* de 10 espaços com ícones pixel art nítidos, *toasts* e painel `F3` com FPS e percentis P50/P95/P99). |
-| [`showcase.rs`](../../../../crates/cozy_hd2d/src/showcase.rs) | Automação de capturas reais via GPU (`Screenshot::primary_window()`) após aquecimento completo dos pipelines assíncronos e medição objetiva de *frame times* em JSON. |
+| [`main.rs`](../../../crates/cozy_hd2d/src/main.rs) | Inicialização da `App` Bevy `0.20`, parsing de argumentos CLI/URL (`--profile`, `--width`, `--height`, `--capture-showcase`, `--benchmark`) e encadeamento determinístico dos sistemas de `Update`. |
+| [`materials.rs`](../../../crates/cozy_hd2d/src/materials.rs) | Definição de `GraphicsProfile` (`Desktop` vs `Web`), embutimento estático dos shaders WESL (`Shader::from_wesl`), extensões PBR (`TerrainMaterial`, `WaterMaterial`, `WindMaterial`) e geração do `splat_image` (`44×32` `Rgba8Unorm`). |
+| [`meshes.rs`](../../../crates/cozy_hd2d/src/meshes.rs) | Construtor procedural `MeshBuilder` com normais, UVs e cores por vértice em espaço linear; geração em lotes (*batched meshes*) do terreno esculpido, casa detalhada, celeiro, galinheiro, cercas conectadas, poço de pedra, caixa de remessa, postes, píer, árvores volumétricas e vegetação rasteira. |
+| [`lighting.rs`](../../../crates/cozy_hd2d/src/lighting.rs) | Ciclo solar natural contínuo baseado em `game.minutes` (amanhecer rosado, meio-dia luminoso, entardecer pêssego e noite azulada legível), configuração das cascatas de sombra (`CascadeShadowConfig`) e ativação suave das janelas emissivas e `PointLight` noturnos. |
+| [`simulation.rs`](../../../crates/cozy_hd2d/src/sim.rs) | Ponte com `Game`: câmera ortográfica inclinada (`40°`), projeção por *raycast* do cursor no plano `Y = 0`, movimentação `WASD`, uso de ferramentas/sementes/colheita, sincronização incremental de canteiros e sprites `ImageSampler::nearest()`, partículas de chaminé/vaga-lumes e áudio pastoral procedural (`Pitch`). |
+| [`ui.rs`](../../../crates/cozy_hd2d/src/ui/mod.rs) | HUD aconchegante (calendário, relógio, ouro, energia, cargas do regador, *hotbar* de 10 espaços com ícones pixel art nítidos, *toasts* e painel `F3` com FPS e percentis P50/P95/P99). |
+| [`showcase.rs`](../../../crates/cozy_hd2d/src/showcase.rs) | Automação de capturas reais via GPU (`Screenshot::primary_window()`) após aquecimento completo dos pipelines assíncronos e medição objetiva de *frame times* em JSON. |
 
 ---
 
@@ -53,9 +53,9 @@ A simulação original opera em coordenadas 2D onde cada tile possui `TILE = 16`
 
 Foram escritos apenas três shaders enxutos sobre o pipeline PBR oficial da Bevy `0.20` (`ExtendedMaterial<StandardMaterial, ...>`), evitando criar uma engine paralela:
 
-1. **[`terrain.wesl`](../../../../crates/cozy_hd2d/assets/shaders/terrain.wesl):** combina *domain warping* procedural para transições orgânicas entre grama campestre, estradas de terra batida com seixos e margens do lago, enquanto preserva alinhamento exato por tile nos canteiros arados (`splat_tile.g`), perturbando a normal `pbr_input.N` em sulcos 3D e diferenciando claramente a rugosidade e o albedo entre **terra arada seca** (`roughness = 0.88`) e **terra regada úmida** (`roughness = 0.22`), além de nuvens suaves projetadas (*cloud dapple*).
-2. **[`water.wesl`](../../../../crates/cozy_hd2d/assets/shaders/water.wesl):** ondas duplas em rolagem contínua perturbando a normal para reflexos solares e celestes, gradiente turquesa-cerúleo por profundidade radial (`uv.x`), faixa animada de espuma na margem e brilhos solares discretos.
-3. **[`wind_foliage.wesl`](../../../../crates/cozy_hd2d/assets/shaders/wind_foliage.wesl):** deslocamento suave de vértices ponderado quadraticamente acima de `anchor_y`, mantendo troncos e raízes firmemente ancorados ao solo enquanto copas de árvores, grama alta, flores silvestres e plantações reagem à brisa do vale.
+1. **[`terrain.wesl`](../../../crates/cozy_hd2d/assets/shaders/terrain.wesl):** combina *domain warping* procedural para transições orgânicas entre grama campestre, estradas de terra batida com seixos e margens do lago, enquanto preserva alinhamento exato por tile nos canteiros arados (`splat_tile.g`), perturbando a normal `pbr_input.N` em sulcos 3D e diferenciando claramente a rugosidade e o albedo entre **terra arada seca** (`roughness = 0.88`) e **terra regada úmida** (`roughness = 0.22`), além de nuvens suaves projetadas (*cloud dapple*).
+2. **[`water.wesl`](../../../crates/cozy_hd2d/assets/shaders/water.wesl):** ondas duplas em rolagem contínua perturbando a normal para reflexos solares e celestes, gradiente turquesa-cerúleo por profundidade radial (`uv.x`), faixa animada de espuma na margem e brilhos solares discretos.
+3. **[`wind_foliage.wesl`](../../../crates/cozy_hd2d/assets/shaders/wind_foliage.wesl):** deslocamento suave de vértices ponderado quadraticamente acima de `anchor_y`, mantendo troncos e raízes firmemente ancorados ao solo enquanto copas de árvores, grama alta, flores silvestres e plantações reagem à brisa do vale.
 
 ---
 

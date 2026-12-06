@@ -5,7 +5,8 @@
 ## O que você vai aprender
 
 * Como um `Game` vira um texto curto, uma seção por linha, e volta; e o que fica de fora.
-* **Validar** (`validate_save`), **restaurar** (`from_save`) e **aplicar** (`import_save_unchecked`).
+* **Validar** (`validate_save`), **restaurar** (`from_save`) e **aplicar** (`apply_save`, um leitor
+  estrito por seção que nunca entra em pânico).
 * Como o 2D (`localStorage`) e o HD-2D (`SaveStore`) guardam o mesmo texto, e como acrescentar um
   campo sem quebrar saves antigos ([ADR 0006](../adr/0006-formato-de-save-faz1.md)).
 
@@ -13,7 +14,7 @@
 
 | Arquivo | O que procurar |
 |---|---|
-| [src/save.rs](../../src/save.rs) | `SaveError`, `validate_save`, `Game::from_save`, `export_save`, `import_save_unchecked`, testes no fim |
+| [src/save.rs](../../src/save.rs) | `SaveError`, `validate_save`, `Game::from_save`, `export_save`, `apply_save` e os leitores `read_*`, testes no fim |
 | [src/world/mod.rs](../../src/world/mod.rs) | `pub struct Game`: compare cada campo com o que `export_save` escreve |
 | [src/wasm_api.rs](../../src/wasm_api.rs) | `export_save`/`export_save_len`, `alloc_import_buf`/`import_save_buf` (ponte do 2D) |
 | [web/save-store.js](../../web/save-store.js) | `createStore(storage)`: perfis, chaves do `localStorage`, migração do save antigo |
@@ -110,7 +111,8 @@ As demais seções usam três formas:
 ## 2. Validar, restaurar, aplicar
 
 `validate_save` olha o texto **sem tocar em estado nenhum** e devolve um `SaveError` (que tem
-mensagem em português em `SaveError::message`):
+mensagem em português em `SaveError::message`). É barata de propósito: o `SaveStore` do HD-2D a
+chama antes de cada gravação.
 
 ```rust
 pub fn validate_save(data: &str) -> Result<(), SaveError> {
@@ -120,68 +122,87 @@ pub fn validate_save(data: &str) -> Result<(), SaveError> {
     }
     let header = data.lines().next().unwrap_or("");
     if !header.starts_with("FAZ1|") {
-        return Err(SaveError::NotFaz1);
+        // "FAZ2|..." é UnsupportedVersion; qualquer outra coisa, NotFaz1.
     }
-    let parts: Vec<&str> = header.split('|').collect();
-    if parts.len() < 15 || parts[1..15].iter().any(|p| p.trim().parse::<i64>().is_err()) {
-        return Err(SaveError::TruncatedHeader);
-    }
+    // 14 campos numéricos obrigatórios, senão TruncatedHeader; o 15º (opcional) é o número
+    // de linhas do arquivo: menos linhas que isso é Truncated (arquivo cortado ao gravar).
     Ok(())
 }
 ```
 
 O `\u{feff}` é o BOM que alguns editores põem no início de arquivos UTF-8: um save editado no Bloco
-de Notas continua válido. `Game::from_save` é a porta de entrada recomendada:
+de Notas continua válido. `Game::from_save` é a **única** porta de leitura (o 2D e o HD-2D a usam):
 
 ```rust
     pub fn from_save(data: &str) -> Result<Game, SaveError> {
         validate_save(data)?;
         let mut game = Game::new();
-        game.import_save_unchecked(data.trim_start_matches('\u{feff}'));
+        game.apply_save(data.trim_start_matches('\u{feff}'))?;
         Ok(game)
     }
 ```
 
-O `?` devolve o erro antes de criar qualquer `Game`. Quando o texto é válido, ele é aplicado
-**sobre um jogo novo** — a regra de ouro do formato: *o que o save não diz fica como em
-`Game::new()`*.
+É uma **transação simples**: o estado é montado num `Game::new()` descartável e só sai da função se
+tudo deu certo. Quem chama troca o próprio jogo só no `Ok` (`import_save_buf` no 2D,
+`SaveStore::load` no HD-2D), então um save corrompido nunca deixa a partida atual pela metade. A
+regra de ouro do formato continua: *o que o save não diz fica como em `Game::new()`*.
 
-### O import é permissivo de propósito
+### A leitura é estrita (e nunca entra em pânico)
 
-`import_save_unchecked` percorre `data.lines()`, separa cada linha por `|` e faz `match parts[0]`
-pelo nome da seção. Cada braço tem um guarda de tamanho mínimo; cada campo tem um padrão
-(`unwrap_or`) e um limite (`min`, `clamp` ou máscara de bits); seções desconhecidas caem em
-`_ => {}`. O exemplo canônico de campo opcional no fim é a XP de Mineração, que chegou depois das
-outras três habilidades:
+`apply_save` faz dois passos:
+
+1. **Agrupa** as linhas pela etiqueta (`FAZ1`, `TOOLS`, `INV`, ...; a lista é `SECTIONS`). Seção
+   repetida é erro; etiqueta desconhecida é ignorada (versões futuras podem acrescentar seções).
+2. **Aplica** um leitor por seção (`read_header`, `read_inventory`, `read_mine`...) numa **ordem
+   fixa**, que não depende da ordem das linhas: `STRUCTS` e `DECOR` consultam os canteiros, por
+   isso vêm depois de `PLOTS`.
+
+Cada leitor devolve `Result<(), SaveError>` e usa os mesmos ajudantes: `num::<T>` (número ou
+`Corrupt`), `flag` (`"0"`/`"1"`), `subfields` (quantidade exata de sub-valores) e `ensure`
+(regra do jogo). Um valor fora do domínio — dia 0, item que não existe, baú da mina fora de um
+andar marco, estrutura fora do mapa — vira `SaveError::Corrupt { section, detail }`, que diz em
+qual seção e o que está errado. O exemplo canônico de campo opcional no fim continua sendo a XP de
+Mineração, que chegou depois das outras três habilidades:
 
 ```rust
-                "SKILLS" if parts.len() >= 6 => {
-                    for i in 0..3 {
-                        g.skill_xp[i] = parts[i + 1].parse::<u32>().unwrap_or(0).min(xp_for_level(10));
-                    }
-                    g.skill_xp[3] = parts.get(6).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0).min(xp_for_level(10));
-                    g.skill_points = parts[4].parse::<u16>().unwrap_or(0).min(36);
-                    g.skill_unlocks = parts[5].parse::<u16>().unwrap_or(0) & ((1 << NODES.len()) - 1);
-                }
+    fn read_skills(&mut self, f: &[&str]) -> Result<(), SaveError> {
+        const S: &str = "SKILLS";
+        ensure(f.len() >= 5, S, "faltam campos de habilidade")?;
+        let cap = xp_for_level(10);
+        for (xp, raw) in self.skill_xp.iter_mut().zip(f).take(3) {
+            *xp = num::<u32>(raw, S, "XP ilegível")?.min(cap);
+        }
+        self.skill_xp[3] = match f.get(5) {
+            Some(v) => num::<u32>(v, S, "XP de Mineração ilegível")?.min(cap),
+            None => 0,
+        };
+        ...
 ```
 
-O guarda continua `>= 6` (a linha antiga `SKILLS|xp0|xp1|xp2|pontos|nós`) e o campo novo vem de
-`parts.get(6)`, que devolve `None` em vez de entrar em pânico. `min(xp_for_level(10))` limita a XP
-ao nível máximo, `.min(36)` aos pontos e a máscara `(1 << 11) - 1` descarta nós que não existem.
+Repare na diferença entre **recusar** e **limitar**. Um número ilegível é recusado (o arquivo está
+danificado); uma XP acima do teto é limitada com `min(cap)`, porque versões antigas do equilíbrio
+podiam produzi-la e limitar não tira nada do jogador. A mesma ideia vale para os **reparos**:
+cônjuge gravado como "namorando" (AUD-08) vira casado; uma estrutura ou decoração sobre um tile
+ocupado volta para a mochila em vez de sumir.
 
-Três detalhes de `import_save_unchecked` que só aparecem lendo com atenção:
+Por que tanto cuidado: a versão anterior (`import_save_unchecked`) lia com `unwrap_or(padrão)` e
+fatiava a grade da mina por bytes. Um caractere multibyte (`é`) no lugar de um dígito fazia
+`&piece[..2]` cortar um caractere UTF-8 ao meio — pânico. No HD-2D isso fechava o jogo ao **listar**
+os espaços de save (AUD-01). O teste `garbage_never_panics_and_always_returns_an_error` corta um
+save válido em todas as posições e aplica 400 mutações aleatórias: toda entrada tem de dar `Ok` ou
+`Err`, nunca pânico.
 
-1. **Ele começa desfazendo.** Antes do laço, estruturas e decorações voltam a ser grama/piso, e
-   casa, habilidades, culinária e mina voltam ao início: no 2D, `import_save_buf` aplica o save
-   sobre o `Game` global, e um save sem `STRUCTS` não pode herdar o irrigador do jogo aberto
-   (`tests/progression.mjs` confere isso).
-2. **A ordem das linhas importa em alguns casos.** `STRUCTS` e `DECOR` consultam `farm_plots`
-   (preenchido por `PLOTS`), e uma decoração sem lugar na casa vira item com `g.add_item(…)` — que
-   seria apagado se `INV` viesse depois. `export_save` escreve `INV` e `PLOTS` antes.
-3. **Ele conserta saves de versões anteriores do mapa.** No fim, um canteiro com estado que agora
-   está sob cenário novo (`tiles::TREE`, `BERRY_BUSH`, `HAY_BALE`, `BENCH`, `LOG_PILE`,
+Três detalhes que só aparecem lendo com atenção:
+
+1. **Tudo parte de `Game::new()`.** Como o save é aplicado num jogo novo, um save sem `STRUCTS`
+   nunca herda o irrigador de outra partida. A exceção são os ovos do galinheiro: `Game::new()`
+   põe um ovo inicial, e a seção `EGGS` (nova) começa zerando os ninhos.
+2. **Uma decoração sem lugar vira item** com `add_item`, e por isso `INV` é aplicado antes de
+   `DECOR` (a ordem de `SECTIONS`).
+3. **Saves de versões anteriores do mapa são consertados** em `finish_load`: um canteiro com estado
+   que agora está sob cenário novo (`tiles::TREE`, `BERRY_BUSH`, `HAY_BALE`, `BENCH`, `LOG_PILE`,
    `SCARECROW`) volta a ser `GRASS`; `update_npc_schedules` reposiciona aldeões e animais; e quem
-   não tem vara de pesca (saves de antes da pesca) ganha uma.
+   não tem vara de pesca (saves de antes da pesca) ganha uma, se couber na mochila.
 
 ## 3. O que é salvo e o que não é
 
@@ -195,7 +216,6 @@ fora o estado **transitório** (reconstruído a partir do resto) e alguns estado
 | posições de aldeões e animais | agenda por hora/clima (`update_npc_schedules`, `sync_animal_locations`) | personagens "reaparecem" no lugar da agenda |
 | nomes dos animais | `animal_name(kind, n)`, a mesma rotação da compra | "Cocó" continua "Cocó" |
 | `petted_today` dos animais | `false` | recarregar permite outro carinho no mesmo dia |
-| `coop_eggs` (ovos nos ninhos) | o ovo inicial de `setup_starter_state` | ovos não coletados no galinheiro somem |
 | `farm_tiles`, `town_tiles`, `indoor_tiles`… | `build_maps`, depois `STRUCTS`/`DECOR` | nenhum |
 | `rng`, `tick_count`, partículas, toast, diálogo, loja aberta | valores de `Game::new()` | a sequência aleatória recomeça do mesmo ponto |
 | `last_shipped_gold`, `total_earned`, `max_energy` | valores iniciais (`max_energy` nunca muda hoje) | estatísticas de ganho zeram |
@@ -258,8 +278,9 @@ O 2D guarda o texto no `localStorage`, com até três perfis (`SLOT_LIMIT = 3`):
 em `save(text)`, é `text.startsWith("FAZ1|")`. O texto cruza a fronteira JS ↔ WASM como par
 (ponteiro, tamanho): `export_save`/`export_save_len` para salvar, `alloc_import_buf` +
 `import_save_buf` para carregar ([14-WEBASSEMBLY](14-WEBASSEMBLY.md)). `import_save_buf` chama
-`import_save_unchecked`, **não** `from_save`; como `playProfile` chama `wasm.init_game()` antes, o
-efeito é o mesmo "save sobre jogo novo". O autosave são três gatilhos em `boot`: `pagehide`,
+`from_save` e só troca o jogo global se a leitura der certo; se falhar, devolve 0 e
+`loadFromBrowser` devolve `false` (quem chama mostra o erro e não segue com um jogo novo por cima
+do save). O autosave são três gatilhos em `boot`: `pagehide`,
 `visibilitychange` com a aba oculta e um `setInterval` de 20 000 ms. Não há `.bak` no 2D.
 
 ## 6. Persistência no HD-2D: `SaveStore`
@@ -349,12 +370,15 @@ A receita do [ADR 0006](../adr/0006-formato-de-save-faz1.md), no código deste c
 1. **Escolha o lugar:** **no fim** da linha (ou de cada entrada) de uma seção existente, ou numa
    **seção nova**. Nunca insira no meio nem reaproveite um campo: o formato é posicional.
 2. **Exporte** com `write!`/`writeln!` depois do último campo atual.
-3. **Importe sem exigir o campo:** mantenha o guarda e leia com `parts.get(i)` +
-   `unwrap_or(padrão)`, como `skill_xp[3]`, com o padrão de `Game::new()`.
-4. **Limite o valor** (`min`, `clamp`, máscara): o save é texto que o jogador pode editar.
-5. **Confira o parser da entrada.** `PLOTS` aceita entradas longas (`vals.len() >= 7`), mas
-   `STRUCTS` pula a entrada se `vals.len() != 3` e `DECOR` se `!= 4`: um quarto valor numa estrutura
-   faria versões antigas **descartarem a estrutura inteira**. Nesses casos, prefira uma seção nova.
+3. **Importe sem exigir o campo:** no leitor da seção, leia com `f.get(i)` e trate `None` como o
+   padrão de `Game::new()`, como `skill_xp[3]`; se o campo existir, leia com `num::<T>` (ilegível
+   é erro, não padrão).
+4. **Decida entre recusar e limitar:** valor impossível (id que não existe) é `Corrupt`; valor
+   apenas grande demais (XP acima do teto) é limitado com `min`/`clamp`. O save é texto que o
+   jogador pode editar.
+5. **Confira o parser da entrada.** `subfields(raw, n, ...)` exige **exatamente** `n` valores numa
+   entrada composta: um valor a mais numa entrada de `STRUCTS` faria esta versão (e as antigas)
+   recusarem o save. Para dados novos por entrada, prefira uma seção nova (como `EGGS`).
 6. **Teste:** inclua o campo em `round_trip_restores_every_persistent_field` e escreva um teste com
    a linha antiga, sem o campo, esperando o padrão.
 7. **Ids estáveis:** se o valor for um id (tile, item, `kind`), a numeração não pode mudar depois
@@ -363,14 +387,16 @@ A receita do [ADR 0006](../adr/0006-formato-de-save-faz1.md), no código deste c
 ## Armadilhas e decisões
 
 * **Por que texto e sem `serde`?** A crate raiz não tem dependências e compila para WASM sem cola
-  gerada; o texto é editável à mão. O preço é um parser manual longo
+  gerada; o texto é editável à mão. O preço é um parser manual longo, com uma função por seção
   ([ADR 0006](../adr/0006-formato-de-save-faz1.md)).
 * **Rebaixar versão perde dados.** Uma versão antiga ignora o que não conhece e, ao salvar, escreve
   só o que conhece: abrir um save novo num build velho e salvar apaga o campo novo.
 * **Não há escape de texto.** `|`, `,`, `:` e quebra de linha são estrutura. Nenhum campo do `FAZ1`
   é texto livre hoje (o nome da fazenda mora no índice de perfis, não no save).
-* **2D × HD-2D validam diferente.** O HD-2D sempre passa por `from_save`; o 2D só confere o prefixo
-  em JS. Um cabeçalho truncado abre no 2D (com os padrões no cabeçalho) e é recusado no HD-2D.
+* **2D e HD-2D validam igual.** Os dois passam por `from_save` (o 2D via `import_save_buf`); o JS
+  do 2D só confere o prefixo `FAZ1|` antes de copiar o texto para o WASM.
+* **Save inválido nunca é apagado.** O HD-2D tenta o `.bak`, guarda o texto danificado em
+  `<chave>.corrupt` e mostra o problema no espaço do menu; os outros espaços continuam abrindo.
 * **`.bak` não é histórico:** é só a versão anterior; o backup de longo prazo é a exportação.
 
 ## Exercícios (opcionais)
@@ -379,10 +405,11 @@ A receita do [ADR 0006](../adr/0006-formato-de-save-faz1.md), no código deste c
    ponha `g.fishing.mode = FishingMode::Reeling;` antes do `export_save` e
    `assert_eq!(back.fishing.mode, FishingMode::Reeling);` no fim. Rode `cargo test --lib save`:
    espere a falha (o modo volta `Idle`). Desfaça apagando as duas linhas.
-2. **O guarda que mantém saves antigos.** Em `import_save_unchecked`, troque
-   `"SKILLS" if parts.len() >= 6` por `>= 7`. Rode `npm run build` e `node tests/progression.mjs`:
-   a linha antiga `SKILLS|150|0|0|2|0` passa a ser ignorada e a asserção de nível 3 falha. Desfaça
-   voltando para `>= 6` e rode `npm run build` de novo.
+2. **O guarda que mantém saves antigos.** Em `read_skills` (`src/save.rs`), troque
+   `ensure(f.len() >= 5, ...)` por `>= 6`. Rode `npm run build` e `node tests/progression.mjs`:
+   a linha antiga `SKILLS|150|0|0|2|0` (sem a XP de Mineração) faz o save inteiro ser recusado e a
+   asserção de nível 3 falha. Desfaça voltando para `>= 5` e rode `npm run build` de novo (o
+   `web/fazendinha.wasm` é versionado: não deixe a versão do exercício para trás).
 3. **Editar um save à mão.** Em `crates/cozy_hd2d`, rode
    `cargo run --release -- --save-dir C:\temp\faz-saves`, crie uma fazenda e feche. Em
    `save_<id>.txt`, troque o 6º campo do cabeçalho (ouro) por `99999` e carregue: o ouro muda.

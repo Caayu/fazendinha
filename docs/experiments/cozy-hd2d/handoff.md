@@ -5,9 +5,9 @@
 - **Branch ativa:** `experiment/cozy-hd2d` (sincronizada com `origin/experiment/cozy-hd2d`, sem worktrees auxiliares pendentes).
 - **Branch `main`:** completamente intocada em `1e7dbc9` (nenhum `merge` realizado e nenhuma publicação disparada no GitHub Pages).
 - **Entregáveis prontos e validados:**
-  1. Núcleo [`fazendinha_wasm`](../../../../Cargo.toml) exposto como biblioteca `rlib` sem regressões na versão 2D (`web/` permanece 100% funcional).
-  2. Extrator de sprites RGBA transparentes em [`src/hd2d_sprites.rs`](../../../../src/hd2d_sprites.rs).
-  3. Aplicação completa **Cozy HD-2D** em [`crates/cozy_hd2d/`](../../../../crates/cozy_hd2d/Cargo.toml) compilando e executando nativamente no **Windows** e no navegador via **WebAssembly + WebGPU**.
+  1. Núcleo [`fazendinha_wasm`](../../../Cargo.toml) exposto como biblioteca `rlib` sem regressões na versão 2D (`web/` permanece 100% funcional).
+  2. Extrator de sprites RGBA transparentes em [`src/hd2d_sprites.rs`](../../../src/hd2d_sprites.rs).
+  3. Aplicação completa **Cozy HD-2D** em [`crates/cozy_hd2d/`](../../../crates/cozy_hd2d/Cargo.toml) compilando e executando nativamente no **Windows** e no navegador via **WebAssembly + WebGPU**.
   4. Capturas comparativas e métricas reais documentadas nesta pasta.
 
 ---
@@ -18,10 +18,10 @@ Nenhum modelo 3D, textura, fonte ou áudio externo com restrição comercial foi
 
 | Recurso | Origem | Licença |
 | :--- | :--- | :--- |
-| Modelos 3D (casa, celeiro, galinheiro, poço, cercas, árvores, terreno) | Geração procedural própria em [`crates/cozy_hd2d/src/meshes.rs`](../../../../crates/cozy_hd2d/src/meshes.rs) | Próprio do projeto |
-| Sprites de personagem, culturas, animais e ícones | Reaproveitamento procedural próprio de [`src/render.rs`](../../../../src/render.rs) via [`src/hd2d_sprites.rs`](../../../../src/hd2d_sprites.rs) | Próprio do projeto |
-| Shaders de terreno, água e vento | Autoria própria em [`crates/cozy_hd2d/assets/shaders/`](../../../../crates/cozy_hd2d/assets/shaders/) | Próprio do projeto |
-| Síntese sonora pastoral e SFX | Síntese procedural via `bevy::audio::Pitch` em [`simulation.rs`](../../../../crates/cozy_hd2d/src/simulation.rs) | Próprio do projeto |
+| Modelos 3D (casa, celeiro, galinheiro, poço, cercas, árvores, terreno) | Geração procedural própria em [`crates/cozy_hd2d/src/meshes.rs`](../../../crates/cozy_hd2d/src/meshes.rs) | Próprio do projeto |
+| Sprites de personagem, culturas, animais e ícones | Reaproveitamento procedural próprio de [`src/render.rs`](../../../src/render/mod.rs) via [`src/hd2d_sprites.rs`](../../../src/hd2d_sprites.rs) | Próprio do projeto |
+| Shaders de terreno, água e vento | Autoria própria em [`crates/cozy_hd2d/assets/shaders/`](../../../crates/cozy_hd2d/assets/shaders/) | Próprio do projeto |
+| Síntese sonora pastoral e SFX | Síntese procedural via `bevy::audio::Pitch` em [`simulation.rs`](../../../crates/cozy_hd2d/src/sim.rs) | Próprio do projeto |
 | Tipografia HUD | Descoberta nativa de fonte do SO no Desktop (`system_font_discovery`) e `FiraMono-subset` embutida pela Bevy no WASM | SIL OFL 1.1 (FiraMono via Bevy) / Nativo do SO |
 | Engine e crates auxiliares (`bevy 0.20.1`, `wgpu 30.0.2`, `wasm-bindgen 0.2.130`) | Crates oficiais via `crates.io` | MIT OR Apache-2.0 |
 

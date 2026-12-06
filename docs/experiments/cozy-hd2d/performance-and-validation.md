@@ -33,7 +33,7 @@ Medição realizada em navegador Chromium real sobre `http://127.0.0.1:8090/?per
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Navegador WebGPU (`Web`)** | `2560 × 1600` (acima de 1080p) | `>= 60 FPS @ 1080p` | **103,1 FPS** | `9,70` | `9,70` | `9,70` | **PASS** |
 
-> **Nota sobre aquecimento inicial no WebGPU:** nos primeiros ~2,5–3,0 segundos após carregar a página, o navegador compila de forma assíncrona os pipelines WGSL/WESL, gerando picos pontuais de inicialização antes de estabilizar no regime permanente acima (`9,70 ms`/quadro). A tela de carregamento em [`crates/cozy_hd2d/web/index.html`](../../../../crates/cozy_hd2d/web/index.html) cobre essa transição inicial.
+> **Nota sobre aquecimento inicial no WebGPU:** nos primeiros ~2,5–3,0 segundos após carregar a página, o navegador compila de forma assíncrona os pipelines WGSL/WESL, gerando picos pontuais de inicialização antes de estabilizar no regime permanente acima (`9,70 ms`/quadro). A tela de carregamento em [`crates/cozy_hd2d/web/index.html`](../../../crates/cozy_hd2d/web/index.html) cobre essa transição inicial.
 
 ---
 

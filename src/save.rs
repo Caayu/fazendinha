@@ -184,6 +184,7 @@ impl SaveError {
 
 /// `Display` permite escrever o erro com `{}` e `to_string()` (mesmo texto de `message`).
 impl std::fmt::Display for SaveError {
+    /// Escreve `message()` no formatador (uma alocação; erro de save é raro, o custo não importa).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message())
     }

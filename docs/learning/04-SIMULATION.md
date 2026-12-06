@@ -376,7 +376,8 @@ ticks em memória); `.wasm` do 2D sem bibliotecas; saves `FAZ1` idênticos nos d
   virada.
 * **Fila cheia perde som em silêncio** (mais de 15 entre duas leituras); hoje ela é lida a cada quadro.
 * **Campo novo no `Game`** precisa entrar em `Game::new`, e — se for persistente — em `export_save`
-  e `import_save_unchecked` ([13-SAVE-SYSTEM](13-SAVE-SYSTEM.md)), senão some ao recarregar.
+  e no leitor da seção dele em `apply_save` (`read_header`, `read_inventory`...,
+  [13-SAVE-SYSTEM](13-SAVE-SYSTEM.md)), senão some ao recarregar.
 * **Regra no frontend é proibida** (D-01): se o HD-2D precisa de uma regra, ela vira método de `Game`.
 
 ## Exercícios (opcionais)

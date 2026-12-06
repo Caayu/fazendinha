@@ -177,13 +177,20 @@ pub extern "C" fn import_save_buf(len: usize) -> u8 {
             Err(_) => return 0,
         }
     };
-    game().import_save_unchecked(data);
-    1
+    match Game::from_save(data) {
+        Ok(loaded) => {
+            *game() = loaded;
+            1
+        }
+        Err(_) => 0,
+    }
 }
 ```
 
 O tamanho é conferido e o UTF-8 é validado antes de virar `&str`; o resultado é um `u8` (1 = ok)
-porque `bool` e `Result` não atravessam a fronteira C.
+porque `bool` e `Result` não atravessam a fronteira C. O save é lido num `Game` à parte e só
+substitui o jogo global se a leitura inteira der certo: um save corrompido devolve 0 e deixa o
+jogo atual intacto (antes, a leitura escrevia direto no global e podia parar no meio).
 
 ## 5. O lado JavaScript em `web/app.js`
 

@@ -5,6 +5,9 @@
   "scripts": {
     "build": "cargo build --target wasm32-unknown-unknown --release && node -e \"require('node:fs').copyFileSync('target/wasm32-unknown-unknown/release/fazendinha_wasm.wasm', 'web/fazendinha.wasm')\"",
     "test": "node tests/smoke.mjs && node tests/progression.mjs && node tests/mine.mjs && node tests/save-store.mjs && node tests/map-art.mjs && node tests/decor.mjs && node tests/cooking.mjs",
-    "start": "node server.js"
+    "start": "node server.js",
+    "check:docs": "node tools/check-docs.mjs",
+    "check:comments": "node tools/verify-comment-only.mjs",
+    "check:rust": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --lib"
   }
 }

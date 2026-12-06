@@ -176,14 +176,18 @@ Falhas esperadas são valores, não exceções. Carregar um save (`src/save.rs`)
     pub fn from_save(data: &str) -> Result<Game, SaveError> {
         validate_save(data)?;
         let mut game = Game::new();
-        game.import_save_unchecked(data.trim_start_matches('\u{feff}'));
+        game.apply_save(data.trim_start_matches('\u{feff}'))?;
         Ok(game)
     }
 ```
 
 * `data: &str` é um **empréstimo** do texto: a função não precisa ser dona dele.
 * `?` devolve o erro de `validate_save` imediatamente; nenhum estado foi tocado ainda.
+* O segundo `?` devolve o primeiro erro que `apply_save` encontrar (uma seção corrompida). Nesse
+  caso o `game` local é simplesmente descartado ao sair da função — ele nunca foi o jogo em
+  andamento.
 * Quem chama recebe um `Game` novo e completo, ou um `SaveError` — nunca um jogo meio carregado.
+  Por isso `import_save_buf` (2D) só faz `*game() = loaded` no `Ok`.
 
 Desbloquear um nó da árvore de habilidades (`src/progression.rs`) usa `let … else` para sair cedo
 quando o índice não existe:

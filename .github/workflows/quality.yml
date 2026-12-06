@@ -1,0 +1,55 @@
+# Verificações de qualidade: só leem o código e rodam checagens. Este workflow NÃO publica nada
+# (a publicação do jogo é só o `pages.yml`, que roda no push para `main`). Permissão mínima:
+# leitura do repositório.
+#
+# O que roda, do mais barato ao mais caro, cada job com limite de tempo:
+#   * docs: links relativos dos .md e cobertura de comentários (`tools/check-docs.mjs`);
+#   * núcleo: `cargo fmt --check`, Clippy sem avisos e os testes de unidade da crate raiz
+#     (inclui os testes dourados de pixels e mapas, ~2 s);
+#   * HD-2D: só `cargo fmt --check`. Compilar o Bevy no CI leva mais de 10 min e exige
+#     bibliotecas de sistema (áudio, janela); os testes do HD-2D rodam localmente
+#     (`cargo test` em `crates/cozy_hd2d`, ver docs/hd2d-full-world/HANDOFF.md).
+name: Qualidade (sem publicação)
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Links e comentários
+        run: node tools/check-docs.mjs
+
+  nucleo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Ferramentas do Rust
+        run: rustup component add rustfmt clippy
+      - name: Formatação
+        run: cargo fmt --check
+      - name: Clippy (avisos viram erro)
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Testes de unidade
+        run: cargo test --lib
+
+  hd2d-formatacao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Formatação do HD-2D
+        working-directory: crates/cozy_hd2d
+        run: |
+          rustup component add rustfmt
+          cargo fmt --check

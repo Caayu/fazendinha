@@ -1,13 +1,33 @@
-//! Showcase state, scripted screenshot tour and frame-time benchmark.
+//! Estado de vitrine, tour roteirizado de capturas de tela e benchmark de tempo de quadro.
 //!
-//! * `--showcase` starts directly in a curated farm (all crop stages, animals) without saves.
-//! * `--capture <dir>` visits every map, mine biome, season, time of day and UI screen of the
-//!   real game and saves one PNG per step (desktop only).
-//! * `--benchmark <file.json>` walks through representative scenes and records **every** frame
-//!   time after a warm-up (no outlier is dropped), plus scene build times and transition hitches.
-//!   In the browser, `?bench=1` runs the same benchmark and exposes the JSON to the page.
+//! É ferramental de evidência e medição do app HD-2D (`crates/cozy_hd2d`), não regra de jogo.
+//! Os modos são escolhidos pela linha de comando (`main.rs`, `parse_launch_args`):
 //!
-//! Automation always uses in-memory save slots: the player's saves are never touched.
+//! * `--showcase` (ou `?showcase=1` no navegador) começa direto numa fazenda curada (todos os
+//!   estágios de cultura, animais) sem tocar nos saves: `create_showcase_game`.
+//! * `--capture <dir>` (ou `--capture-showcase <dir>`) visita cada mapa, bioma da mina, estação,
+//!   hora do dia e tela de UI do jogo real e salva um PNG por passo, `<dir>/<passo>.png` (só no
+//!   desktop): `capture_steps`.
+//! * `--benchmark <arquivo.json>` percorre cenas representativas e registra **todos** os tempos
+//!   de quadro depois de um período de assentamento (nenhum valor extremo é descartado), além
+//!   dos tempos de construção de cena e das travadas nas trocas: `benchmark_steps`. Desliga o
+//!   vsync; `--bench-seconds` define a duração de cada cena (padrão 8 s). No navegador,
+//!   `?bench=1` roda o mesmo benchmark e expõe o JSON à página (`BENCH_JSON`,
+//!   `hd2d_bench_json`).
+//! * `--soak-seconds <s>` junto com o benchmark pula as cenas e só troca mapas e andares da mina
+//!   por `s` segundos, com sondas de vazamento a cada 30 s (`soak_probe`).
+//!
+//! A automação sempre usa espaços de save em memória (`automation_store`): os saves do jogador
+//! nunca são tocados.
+//!
+//! **Onde entra no schedule.** `soak_probe` e `drive_automation` rodam no último grupo da cadeia
+//! serial de `Update` (`main.rs`), depois de HUD e telas sobrepostas e antes da jornada e do
+//! gravador, então veem o quadro já montado. O recurso `Automation` guarda a máquina de fases.
+//! `warmup.rs` reaproveita `step`, `apply_step` e `create_showcase_game` para visitar as cenas no
+//! pré-aquecimento de shaders.
+//!
+//! Ordem sugerida de leitura: `create_showcase_game`, `Step` e `capture_steps`,
+//! `Automation`, `apply_step`, `drive_automation` (a máquina de fases), `result_json`, `finish`.
 
 use std::path::PathBuf;
 
@@ -30,7 +50,18 @@ use crate::{
     },
 };
 
-/// A curated farm used by `--showcase`, captures and benchmarks (never by normal play).
+/// Uma fazenda curada usada por `--showcase`, pelas capturas, pelos benchmarks e pelo gravador
+/// de vídeos (nunca pelo jogo normal).
+///
+/// Parte de `Game::new()` e ajusta: fazenda às 09:30 (570 min), jogador no tile (9,5; 10,2)
+/// olhando para baixo, 2400 de ouro; a hotbar com as cinco ferramentas, quatro sementes e a vara
+/// (espaços 0 enxada, 1 regador, 2–5 sementes de nabo, morango, girassol e tomate, 6 foice,
+/// 7 machado, 8 picareta, 9 vara); na mochila, ids crus 50 ovo, 52 leite, 30 nabo, 31 batata,
+/// 60 madeira, 61 pedra, 62 minério e 80 buquê. Limpa os canteiros de grama da região x 4..=18,
+/// y 8..=13 e planta 18 canteiros com todos os estágios (alguns maduros, alguns regados).
+/// Acrescenta três animais (ovelha, galinha, vaca) se houver menos de 4, dá amizade a dois
+/// moradores, XP e pontos de habilidade, duas receitas, mina até o andar 35 e esvazia o resumo
+/// da manhã.
 pub fn create_showcase_game() -> Game {
     let mut game = Game::new();
     game.map = MapId::Farm;
@@ -54,6 +85,7 @@ pub fn create_showcase_game() -> Game {
     for (i, (item, count)) in starter_bar.into_iter().enumerate() {
         game.inv[i] = InvSlot { item, count };
     }
+    // Mochila (depois da hotbar): (id do item, quantidade).
     for (i, (item, count)) in [(50u16, 6u16), (52, 3), (30, 8), (31, 5), (60, 24), (61, 18), (62, 6), (80, 1)].into_iter().enumerate() {
         game.inv[HOTBAR_SIZE + i] = InvSlot { item, count };
     }
@@ -66,6 +98,7 @@ pub fn create_showcase_game() -> Game {
             }
         }
     }
+    // (x, y, cultura: (espécie, dias crescidos, pronta), regado).
     let beds: &[(usize, usize, Option<(CropKind, u8, bool)>, bool)] = &[
         (11, 9, Some((CropKind::Strawberry, 5, true)), true),
         (12, 9, Some((CropKind::Strawberry, 5, true)), true),
@@ -97,6 +130,8 @@ pub fn create_showcase_game() -> Game {
         game.farm_plots[y * FARM_W + x] = plot;
     }
     let needs_animals = game.animals.len() < 4;
+    // Acrescenta um animal com o canto superior esquerdo em `(x, y)` tiles, alimentado hoje,
+    // com produto pronto (exceto galinhas) e 180 de afeição.
     let mut add = |kind: AnimalKind, name: &'static str, x: f32, y: f32, dir: u8| {
         game.animals.push(Animal {
             kind,
@@ -133,89 +168,136 @@ pub fn create_showcase_game() -> Game {
     game
 }
 
+/// Tela ou painel aberto por cima do mundo num passo da automação.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Overlay {
+    /// Só o mundo (e o HUD, se o passo o mostra).
     None,
+    /// Menu principal na página de título.
     Title,
+    /// Menu principal na lista de espaços de save (modo carregar).
     Slots,
+    /// Tela de pausa.
     Pause,
+    /// Um painel do HUD (mochila, habilidades, decoração, atlas...).
     Panel(Panel),
+    /// Uma loja: 1 armazém, 2 rancho, 3 ferreiro, 4 taverna (`Game::active_shop`).
     Shop(u8),
+    /// Diálogo com o morador deste índice de `Game::npcs`.
     Dialogue(usize),
+    /// Resumo da manhã (dorme na hora para gerá-lo).
     Morning,
+    /// Cozinha aberta.
     Kitchen,
+    /// Minijogo de pesca com um estado montado à mão.
     Fishing,
 }
 
+/// Um passo do tour de capturas ou do benchmark: onde, quando e o que mostrar.
 #[derive(Clone, Debug)]
 pub struct Step {
+    /// Nome do arquivo (`<nome>.png`) ou da cena no JSON do benchmark.
     pub name: &'static str,
+    /// Mapa do passo (`Mine` quando `mine_floor > 0`).
     pub map: MapId,
+    /// Posição do jogador em tiles (fracionários); ignorada na mina, onde
+    /// `Game::enter_mine_floor` posiciona o jogador.
     pub tile: (f32, f32),
+    /// Direção do jogador: 0 baixo, 1 cima, 2 esquerda, 3 direita.
     pub dir: u8,
+    /// Hora do jogo em minutos desde a meia-noite (360 = 06:00, 1260 = 21:00).
     pub minutes: f32,
+    /// Estação.
     pub season: Season,
+    /// Clima.
     pub weather: Weather,
+    /// Andar da mina (1..=100); 0 = fora da mina.
     pub mine_floor: u16,
+    /// Tela ou painel por cima.
     pub overlay: Overlay,
+    /// Altura visível da câmera, em unidades de mundo (tiles); 13,5 é o padrão, menor aproxima.
     pub zoom: f32,
+    /// Mostra o HUD.
     pub hud: bool,
-    /// Walk left/right while recording (benchmark).
+    /// Anda para a esquerda e para a direita durante a gravação (benchmark).
     pub walk: bool,
-    /// Frozen player action for close-up captures: (held item, animation progress 0..1).
+    /// Ação congelada do jogador para closes: (item na mão, progresso da animação 0..1).
     pub action: Option<(u16, f32)>,
-    /// Staged fishing line: bobber on this tile (mode 1, waiting for a bite).
+    /// Linha de pesca montada: boia neste tile (modo `WaitingBite`, esperando a mordida).
     pub bobber: Option<(f32, f32)>,
 }
 
+/// Cria um passo com os valores padrão: primavera, sol, olhando para baixo, zoom 13,5, HUD,
+/// sem tela por cima, sem andar e sem pose.
+///
+/// `tile` em tiles; `minutes` em minutos de jogo. Os métodos de `Step` ajustam o resto no estilo
+/// *builder* (cada um consome e devolve o passo).
 pub(crate) fn step(name: &'static str, map: MapId, tile: (f32, f32), minutes: f32) -> Step {
     Step { name, map, tile, dir: 0, minutes, season: Season::Primavera, weather: Weather::Sunny, mine_floor: 0, overlay: Overlay::None, zoom: 13.5, hud: true, walk: false, action: None, bobber: None }
 }
 
 impl Step {
+    /// Troca a estação.
     pub(crate) fn season(mut self, s: Season) -> Self {
         self.season = s;
         self
     }
+    /// Troca o clima.
     pub(crate) fn weather(mut self, w: Weather) -> Self {
         self.weather = w;
         self
     }
+    /// Abre uma tela ou painel por cima.
     pub(crate) fn overlay(mut self, o: Overlay) -> Self {
         self.overlay = o;
         self
     }
+    /// Vai para o andar `floor` da mina (e põe o mapa em `Mine`).
     pub(crate) fn mine(mut self, floor: u16) -> Self {
         self.mine_floor = floor;
         self.map = MapId::Mine;
         self
     }
+    /// Troca o zoom (altura visível da câmera em tiles).
     pub(crate) fn zoom(mut self, z: f32) -> Self {
         self.zoom = z;
         self
     }
+    /// Esconde o HUD.
     fn no_hud(mut self) -> Self {
         self.hud = false;
         self
     }
+    /// Troca a direção do jogador (0 baixo, 1 cima, 2 esquerda, 3 direita).
     pub(crate) fn dir(mut self, d: u8) -> Self {
         self.dir = d;
         self
     }
+    /// Faz o jogador andar durante a medição (benchmark).
     fn walk(mut self) -> Self {
         self.walk = true;
         self
     }
+    /// Congela uma pose de ação: `item` na mão (0 = colheita) e `progress` 0..1 do clipe.
     fn act(mut self, item: u16, progress: f32) -> Self {
         self.action = Some((item, progress));
         self
     }
+    /// Monta uma linha de pesca com a boia no tile `(tx, ty)`.
     fn bobber(mut self, tx: f32, ty: f32) -> Self {
         self.bobber = Some((tx, ty));
         self
     }
 }
 
+/// Os passos do tour de capturas (`--capture`), um PNG por passo.
+///
+/// Cobre título e espaços de save, a fazenda em várias horas (375 = 06:15, 570 = 09:30,
+/// 750 = 12:30, 1065 = 17:45, 1260 = 21:00), chuva e as quatro estações, a vila, todos os
+/// interiores, a montanha, os quatro biomas da mina (andares 1, 30, 60, 90), todas as telas de
+/// UI, uma vista afastada e closes da arte (fazendeiro, ferramentas no meio do golpe, pesca,
+/// animais, moradores, colheita). O teste `capture_tour_covers_every_map_and_biome` fixa a
+/// cobertura.
 pub fn capture_steps() -> Vec<Step> {
     use MapId::*;
     vec![
@@ -270,7 +352,8 @@ pub fn capture_steps() -> Vec<Step> {
         step("48_ui_pause", Farm, (12.5, 12.4), 600.0).overlay(Overlay::Pause),
         step("49_ui_fishing", Farm, (9.2, 24.8), 600.0).overlay(Overlay::Fishing).dir(2),
         step("50_zoomed_out_farm", Farm, (20.0, 14.0), 720.0).zoom(19.0).no_hud(),
-        // Close-ups for the art pass: the farmer, tools mid-swing, fishing, animals, villagers.
+        // Closes para a revisão de arte: o fazendeiro, ferramentas no meio do golpe, pesca,
+        // animais, moradores.
         step("51_closeup_farmer_front", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud(),
         step("52_closeup_farmer_side", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3),
         step("53_tool_hoe_strike", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3).act(ITEM_HOE, 0.48),
@@ -285,6 +368,9 @@ pub fn capture_steps() -> Vec<Step> {
     ]
 }
 
+/// As cenas do benchmark (`--benchmark`, `?bench=1`): dia, noite e chuva na fazenda, vila,
+/// interiores, montanha, mina, vista afastada (quase todas andando) e uma loja aberta (custo da
+/// UI).
 pub fn benchmark_steps() -> Vec<Step> {
     use MapId::*;
     vec![
@@ -302,45 +388,86 @@ pub fn benchmark_steps() -> Vec<Step> {
     ]
 }
 
+/// Fase da automação.
+///
+/// ```text
+/// por passo:  (aplica o passo) → Settle ─┬─ captura: salva o PNG → próximo passo
+///                                        └─ benchmark: Record → próximo passo
+/// depois do último passo: captura → espera 1,5 s → finish;
+///                         benchmark/soak → Transitions → finish (Done)
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
+    /// A cena do passo acabou de ser aplicada: espera ela assentar (construção, shaders,
+    /// câmera) e mede o tempo dos quadros dessa janela separadamente.
     Settle,
+    /// Benchmark: grava os tempos de quadro da cena durante `record_seconds`.
     Record,
+    /// Última fase do benchmark (ou a única do soak): troca de mapa a cada 12 quadros.
     Transitions,
+    /// Terminou (ou nunca começou); `drive_automation` não faz mais nada.
     Done,
 }
 
+/// Estado da automação: tour de capturas, benchmark ou soak.
+///
+/// Recurso criado em `main.rs` a partir das opções da linha de comando; inativo (`active =
+/// false`) no jogo normal. Escrito por `drive_automation` e `soak_probe`.
 #[derive(Resource)]
 pub struct Automation {
+    /// Pasta do tour de capturas (`--capture`); `Some` = modo captura.
     pub capture_dir: Option<PathBuf>,
-    /// Desktop only: the browser hands its benchmark to the page instead of a file.
+    /// Arquivo JSON do benchmark (`--benchmark`). Só no desktop: o navegador entrega o
+    /// benchmark à página em vez de um arquivo.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub benchmark_out: Option<PathBuf>,
+    /// Passos a visitar (`capture_steps`, `benchmark_steps` ou vazio no soak).
     pub steps: Vec<Step>,
+    /// Índice do passo atual em `steps`.
     pub index: usize,
+    /// Fase atual.
     pub phase: Phase,
+    /// Instante (relógio real) em que a fase atual começou; `None` = aplicar o próximo passo.
     pub phase_start: Option<Instant>,
+    /// Quadros desde o início da fase atual.
     pub phase_frames: u32,
+    /// Segundos reais de medição por cena (`--bench-seconds`) ou duração do soak.
     pub record_seconds: f32,
+    /// Tempos de quadro (ms) da fase `Record` ou `Transitions` atual.
     pub samples: Vec<f32>,
+    /// Um objeto JSON por cena medida (e o resumo do soak).
     pub results: Vec<String>,
+    /// Tamanho de `SceneCache::build_log` no início da fase: as construções novas vêm depois.
     pub builds_seen: usize,
+    /// Instante em que a automação começou (depois do pré-aquecimento).
     pub started: Option<Instant>,
+    /// Há alguma automação ligada.
     pub active: bool,
+    /// Resolução pedida na linha de comando (pixels físicos), registrada no JSON.
     pub resolution: (u32, u32),
+    /// Fim da espera depois da última captura (para o PNG chegar ao disco).
     pub drain_until: Option<Instant>,
-    /// Physical size of the window surface actually rendered (not just the requested size).
+    /// Tamanho físico da superfície da janela de fato renderizada (não só o pedido).
     pub surface: (u32, u32),
-    /// Frames of the settle window that follows each scene switch (the switch hitch itself).
+    /// Tempos de quadro (ms) da janela de assentamento que segue cada troca de cena (a própria
+    /// travada da troca).
     pub settle: Vec<f32>,
-    /// Leak soak (`--soak-seconds`): skip the scenes and cycle maps and mine floors only.
+    /// Teste de vazamento (`--soak-seconds`): pula as cenas e só cicla mapas e andares da mina.
     pub soak: bool,
-    /// Soak leak probes (JSON objects): entities and scene assets counted every 30 s.
+    /// Sondas de vazamento do soak (objetos JSON): entidades e assets de cena contados a cada
+    /// 30 s.
     pub probes: Vec<String>,
+    /// Instante (segundos de `Time<Real>`) da próxima sonda.
     next_probe: f32,
 }
 
 impl Automation {
+    /// Cria o estado a partir das opções da linha de comando.
+    ///
+    /// Ativo se houver captura, benchmark em arquivo ou benchmark no navegador. Soak só quando
+    /// ativo, sem captura e com `soak_seconds`; nesse caso `record_seconds` vira a duração do
+    /// soak. Passos: captura → `capture_steps`; benchmark (não soak) → `benchmark_steps`; senão
+    /// nenhum.
     pub fn new(capture_dir: Option<PathBuf>, benchmark_out: Option<PathBuf>, browser_bench: bool, record_seconds: f32, resolution: (u32, u32), soak_seconds: Option<f32>) -> Self {
         let active = capture_dir.is_some() || benchmark_out.is_some() || browser_bench;
         let soak = active && capture_dir.is_none() && soak_seconds.is_some();
@@ -376,14 +503,25 @@ impl Automation {
         }
     }
 
+    /// Se é o tour de capturas (e não o benchmark).
     fn capturing(&self) -> bool {
         self.capture_dir.is_some()
     }
 }
 
-/// Latest benchmark JSON (read by the browser page through `hd2d_bench_json`).
+/// O JSON mais recente do benchmark (lido pela página do navegador via `hd2d_bench_json`).
+///
+/// Um `static` com `Mutex` em vez de um recurso do Bevy porque a função exportada ao JavaScript
+/// roda fora dos sistemas do ECS. Vazio até o benchmark terminar.
 pub static BENCH_JSON: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
+/// Aplica um passo: põe o jogo, a UI, o menu e a câmera no estado que o passo descreve.
+///
+/// Fecha modais e a pesca, volta à tela de jogo, ajusta estação e clima, entra no andar da mina
+/// ou no mapa e posição do passo, direção e hora, reposiciona os animais conforme a hora e o
+/// clima, some com o aviso (*toast*), ajusta o zoom, congela o relógio e limpa a pose congelada;
+/// por fim abre a tela pedida. Chamada por `drive_automation` no início de cada passo e por
+/// `warmup.rs`.
 pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, cam: &mut MainCamera) {
     let g = &mut sim.game;
     g.close_modals();
@@ -403,7 +541,7 @@ pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu
     }
     g.pdir = s.dir;
     g.minutes = s.minutes;
-    // Animals stand where this step's weather and hour put them (out at pasture by day).
+    // Os animais ficam onde o clima e a hora deste passo os põem (no pasto de dia).
     g.sync_animal_locations();
     g.toast_timer = 0.0;
     cam.viewport_height = s.zoom;
@@ -425,6 +563,7 @@ pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu
         Overlay::Shop(id) => sim.game.active_shop = id,
         Overlay::Kitchen => sim.game.kitchen_open = true,
         Overlay::Dialogue(id) => {
+            // A fala que o morador diria nesta estação, clima e hora.
             let g = &mut sim.game;
             let hour = (g.minutes / 60.0) as u8;
             let (text, sub) = get_dialogue(&g.npcs[id], g.season, g.weather, hour);
@@ -433,12 +572,15 @@ pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu
             g.active_dialogue_npc = id as i32;
         }
         Overlay::Morning => {
+            // Dormir gera o resumo da manhã; a estação é reposta porque a virada do dia pode
+            // mudá-la.
             let g = &mut sim.game;
             g.sleep_now();
             g.season = s.season;
         }
         Overlay::Fishing => {
-            // Staged minigame state for the UI capture (the real minigame needs a bite).
+            // Estado do minijogo montado para a captura da UI (o minijogo real precisa de uma
+            // mordida). Posições de 0 a 1 ao longo da trilha.
             let f = &mut sim.game.fishing;
             f.mode = FishingMode::Reeling;
             f.fish_idx = 2;
@@ -453,7 +595,33 @@ pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu
     }
 }
 
-/// Runs the capture tour or the benchmark, one step at a time.
+/// Roda o tour de capturas ou o benchmark, um passo de cada vez.
+///
+/// Sistema de `Update` (penúltimo grupo da cadeia de `main.rs`). Parâmetros do Bevy: `Commands`
+/// (para pedir screenshots), `ResMut` dos recursos que altera, `Res<FrameTelemetry>` (contadores
+/// da sessão), `Res<SceneCache>` (tempos de construção), `Res<Time<Real>>` (tempo real do
+/// quadro, imune a pausa), a câmera, uma `Query<Entity>` só para contar entidades, a janela
+/// principal e um `MessageWriter<AppExit>`.
+///
+/// Algoritmo por quadro (espera o pré-aquecimento terminar):
+///
+/// ```text
+/// sem fase em curso (phase_start = None):
+///   passos acabaram → captura: espera 1,5 s e finish;
+///                     benchmark: entra em Transitions (relógio congelado, HUD, sem modais);
+///   senão → apply_step, Settle, zera contadores e a janela de assentamento;
+/// Settle:      guarda o tempo do quadro em `settle`; anda/segura a pose; espera
+///              4 s (1º passo), 1,4 s (captura) ou 2 s (benchmark) e no mínimo 20 quadros;
+///              captura → pede o PNG e passa ao próximo passo; benchmark → Record;
+/// Record:      guarda o tempo do quadro; anda; após record_seconds grava o JSON da cena
+///              (com as construções de cena novas) e passa ao próximo passo;
+/// Transitions: guarda o tempo do quadro; a cada 12 quadros troca de mapa (o soak inclui a
+///              mina, num andar novo por volta); após max(record_seconds, 6 s) grava o
+///              resultado (e o resumo do soak) e chama finish.
+/// ```
+///
+/// Os tempos vêm de `Time<Real>::delta_secs` (ms) e as durações das fases de `Instant` (relógio
+/// real), então medem o que o jogador sentiria.
 #[allow(clippy::too_many_arguments)]
 pub fn drive_automation(
     mut commands: Commands,
@@ -469,7 +637,8 @@ pub fn drive_automation(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    // The shader warm-up runs first (its loading panel is up until it is done).
+    // O pré-aquecimento de shaders roda primeiro (o painel de carregamento fica aberto até ele
+    // terminar).
     if !auto.active || auto.phase == Phase::Done || ui.loading.is_some() {
         return;
     }
@@ -484,13 +653,13 @@ pub fn drive_automation(
     if auto.phase_start.is_none() {
         if auto.index >= auto.steps.len() {
             if auto.capturing() {
-                // Give the last screenshot time to reach the disk before exiting.
+                // Dá tempo para a última captura chegar ao disco antes de sair.
                 let until = *auto.drain_until.get_or_insert(now + std::time::Duration::from_millis(1500));
                 if now >= until {
                     finish(&mut auto, &telemetry, &mut exit);
                 }
             } else {
-                // Last benchmark phase: rapid map transitions.
+                // Última fase do benchmark: trocas rápidas de mapa.
                 auto.phase = Phase::Transitions;
                 auto.phase_start = Some(now);
                 auto.phase_frames = 0;
@@ -514,11 +683,13 @@ pub fn drive_automation(
         return;
     }
     auto.phase_frames += 1;
+    // Segundos reais desde o início da fase.
     let elapsed = now.duration_since(auto.phase_start.unwrap()).as_secs_f32();
     let first = auto.index == 0;
     match auto.phase {
         Phase::Settle => {
             auto.settle.push(time.delta_secs() * 1000.0);
+            // Segundos de assentamento: o primeiro passo espera mais (primeira cena e shaders).
             let settle = if first { 4.0 } else if auto.capturing() { 1.4 } else { 2.0 };
             if let Some(s) = auto.steps.get(auto.index) {
                 if s.walk {
@@ -557,6 +728,7 @@ pub fn drive_automation(
                 return;
             }
             sim.scripted_mask = 0;
+            // Tempos (ms) das cenas construídas desde o início do passo.
             let builds: Vec<String> = cache.build_log[auto.builds_seen.min(cache.build_log.len())..].iter().map(|(_, ms)| format!("{ms:.1}")).collect();
             let line = result_json(s.name, &auto.samples, &auto.settle, entities.iter().count(), &builds);
             auto.results.push(line);
@@ -564,18 +736,25 @@ pub fn drive_automation(
             auto.phase_start = None;
         }
         Phase::Transitions => {
-            // Cycle through every map quickly (scene cache warm after the first pass).
+            // Passa por todos os mapas rapidamente (o cache de cenas já está quente depois da
+            // primeira volta).
             auto.samples.push(time.delta_secs() * 1000.0);
-            // The soak also enters a new mine floor once per cycle (each one is a fresh build).
+            // O soak também entra num andar novo da mina uma vez por volta (cada um é uma
+            // construção nova).
             let order = [MapId::Farm, MapId::Town, MapId::Farmhouse, MapId::GeneralStore, MapId::RanchShop, MapId::Blacksmith, MapId::Tavern, MapId::Barn, MapId::Coop, MapId::Mountain, MapId::Mine];
+            // Sem soak, a mina (último da lista) fica de fora.
             let count = if auto.soak { order.len() } else { order.len() - 1 };
             if auto.phase_frames.is_multiple_of(12) {
+                // k = número da troca; k / count = número da volta.
                 let k = (auto.phase_frames / 12) as usize;
                 let m = order[k % count];
                 let g = &mut sim.game;
                 if m == MapId::Mine {
+                    // Andar 1 + (volta × 7 mod 100): cada volta visita um andar diferente.
                     g.enter_mine_floor(1 + ((k / count) * 7 % 100) as u16);
                 } else {
+                    // Jogador no centro do mapa: (largura, altura) em tiles × 8 px = metade em
+                    // pixels da simulação.
                     g.map = m;
                     let (w, h) = g.map_dims(m);
                     g.px = w as f32 * 8.0;
@@ -605,12 +784,19 @@ pub fn drive_automation(
     }
 }
 
-/// The crate's own material kinds, counted by the soak probe.
+/// Os tipos de material próprios da crate, contados pela sonda do soak.
+///
+/// Uma tupla de `Res` vale como um único parâmetro de sistema no Bevy: serve para agrupar
+/// parâmetros (o limite de parâmetros por sistema é finito) e para dar nome ao conjunto.
 type CustomMaterialAssets<'w> = (Res<'w, Assets<TerrainMaterial>>, Res<'w, Assets<WaterMaterial>>, Res<'w, Assets<WindMaterial>>, Res<'w, Assets<XrayMaterial>>);
 
-/// Leak probe for the soak: every 30 s, counts the entities and every asset kind that scenes and
-/// actors create. A leak per transition or per mine floor shows up here as a count that keeps
-/// growing, whatever the graphics driver does with its own memory.
+/// Sonda de vazamento do soak: a cada 30 s, conta as entidades e cada tipo de asset que cenas e
+/// atores criam. Um vazamento por troca de mapa ou por andar da mina aparece aqui como uma
+/// contagem que não para de crescer, faça o driver gráfico o que fizer com a própria memória.
+///
+/// Sistema de `Update` que só age com soak ligado e na fase `Transitions`. `Assets<T>` é a
+/// coleção de assets do tipo `T` (malhas, imagens, materiais); `len()` conta quantos estão vivos.
+/// Acrescenta um objeto JSON a `Automation::probes`.
 #[allow(clippy::too_many_arguments)]
 pub fn soak_probe(
     mut auto: ResMut<Automation>,
@@ -625,6 +811,7 @@ pub fn soak_probe(
     if !auto.soak || auto.phase != Phase::Transitions {
         return;
     }
+    // Segundos reais desde o início do app.
     let t = time.elapsed_secs();
     if t < auto.next_probe {
         return;
@@ -644,8 +831,15 @@ pub fn soak_probe(
     auto.probes.push(line);
 }
 
-/// Keeps a close-up's frozen action on screen: the tool in hand, the swing at its progress and
-/// the staged fishing line (the clock is frozen, but the swing timer still runs down each frame).
+/// Mantém na tela a ação congelada de um close: a ferramenta na mão, o golpe no seu progresso e
+/// a linha de pesca montada (o relógio está congelado, mas o cronômetro do golpe ainda desce a
+/// cada quadro).
+///
+/// Chamada a cada quadro da fase `Settle`. Seleciona o item na hotbar; para ferramentas (não
+/// colheita nem vara) rearma `Game::swing_timer` em `0,24 × (1 − progresso) + 0,016` s; publica
+/// a pose em `SimResource::pose_override`, que `animator::animate_player` desenha no lugar da
+/// animação normal; e, com boia, põe a pesca em `WaitingBite` com a boia em pixels e 30 s de
+/// espera.
 fn hold_action(s: &Step, sim: &mut SimResource) {
     let g = &mut sim.game;
     if let Some((item, progress)) = s.action {
@@ -666,8 +860,15 @@ fn hold_action(s: &Step, sim: &mut SimResource) {
     }
 }
 
+/// Movimento roteirizado do benchmark: escreve em `SimResource::scripted_mask` (bits de
+/// `Game::input_mask`: 1 cima, 2 baixo, 4 esquerda, 8 direita) conforme `t`, segundos desde o
+/// início da fase.
+///
+/// Ciclo de 6,4 s em quatro fases de 1,6 s: esquerda, esquerda + baixo, direita,
+/// direita + cima. O jogador vai e volta sem sair muito do lugar.
 fn walk(sim: &mut SimResource, t: f32) {
-    // Left for 1.6 s, right for 1.6 s, with a little vertical drift.
+    // Esquerda por 3,2 s (descendo na segunda metade) e direita por 3,2 s (subindo na segunda
+    // metade): o desvio vertical se cancela a cada ciclo.
     let phase = (t / 1.6) as u32 % 4;
     sim.scripted_mask = match phase {
         0 => 4,
@@ -677,6 +878,12 @@ fn walk(sim: &mut SimResource, t: f32) {
     };
 }
 
+/// Um objeto JSON com as estatísticas de uma cena medida.
+///
+/// `samples` e `settle` são tempos de quadro em ms. Campos: quadros e segundos medidos, FPS
+/// médio, percentis 50/95/99 e máximo (`ui::stats_of`, posto mais próximo), quadros acima de
+/// 16,7 ms (abaixo de 60 FPS), 33,3 ms (30 FPS) e 50 ms (travada visível), tamanho, máximo e
+/// travadas da janela de troca de cena, entidades vivas e tempos de construção de cena (ms).
 fn result_json(name: &str, samples: &[f32], settle: &[f32], entities: usize, builds: &[String]) -> String {
     let s = stats_of(samples);
     let over = |ms: f32| samples.iter().filter(|&&x| x > ms).count();
@@ -700,6 +907,13 @@ fn result_json(name: &str, samples: &[f32], settle: &[f32], entities: usize, bui
     )
 }
 
+/// Encerra a automação.
+///
+/// No benchmark, monta o JSON final (plataforma, resolução pedida e superfície real, duração,
+/// contadores da sessão inteira e desde o fim do pré-aquecimento, o relatório do
+/// pré-aquecimento e as cenas), publica-o em `BENCH_JSON`, grava o arquivo de `--benchmark`
+/// (desktop) e o imprime no log. Depois pede `AppExit::Success` no desktop; no navegador a página
+/// continua aberta e lê o JSON.
 fn finish(auto: &mut Automation, telemetry: &FrameTelemetry, exit: &mut MessageWriter<AppExit>) {
     auto.phase = Phase::Done;
     let total = auto.started.map(|s| s.elapsed().as_secs_f32()).unwrap_or(0.0);
@@ -740,7 +954,10 @@ fn finish(auto: &mut Automation, telemetry: &FrameTelemetry, exit: &mut MessageW
     let _ = exit;
 }
 
-/// Automation never touches real saves: it plays on a demo profile in memory.
+/// A automação nunca toca em saves reais: joga num perfil de demonstração em memória.
+///
+/// Cria um `SaveStore` só em memória com o perfil "Fazenda Demonstração" no espaço 0 e grava
+/// nele a fazenda de vitrine. Usado por `main.rs` com `--showcase` e com qualquer automação.
 pub fn automation_store() -> SaveStore {
     let mut store = SaveStore::memory();
     if let Ok(p) = store.create("Fazenda Demonstração", 0) {
@@ -749,10 +966,12 @@ pub fn automation_store() -> SaveStore {
     store
 }
 
+/// Testes da fazenda de vitrine e da cobertura do tour de capturas.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Fixa que a vitrine tem solo regado e seco, culturas maduras e pelo menos três animais.
     #[test]
     fn showcase_farm_has_all_crop_stages_and_soil_states() {
         let game = create_showcase_game();
@@ -762,6 +981,8 @@ mod tests {
         assert!(game.animals.len() >= 3);
     }
 
+    /// Fixa que o tour de capturas visita todos os mapas, os quatro biomas da mina (faixas de 25
+    /// andares) e as quatro estações.
     #[test]
     fn capture_tour_covers_every_map_and_biome() {
         let steps = capture_steps();

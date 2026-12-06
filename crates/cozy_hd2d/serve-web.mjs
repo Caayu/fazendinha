@@ -39,15 +39,27 @@ const server = http.createServer((req, res) => {
   // `req.url` é só o caminho (+ query); `new URL` precisa de uma base para analisá-lo. A query
   // (`?bench=1`) é descartada: ela é lida pelo jogo no navegador, não pelo servidor.
   const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-  // Desfaz o percent-encoding (%20 → espaço). Observação: entrada malformada (ex.: "%E0%A4%A")
-  // faz `decodeURIComponent` lançar `URIError`, que não é tratado aqui e derruba o processo.
-  let relPath = decodeURIComponent(reqUrl.pathname);
+  // Desfaz o percent-encoding (%20 → espaço). Entrada malformada (ex.: "%E0%A4%A") faz
+  // `decodeURIComponent` lançar `URIError`; sem o `try`, a exceção escaparia do callback e
+  // derrubaria o processo inteiro (AUD-06). Um pedido inválido merece 400, não um servidor morto.
+  let relPath;
+  try {
+    relPath = decodeURIComponent(reqUrl.pathname);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad request");
+    return;
+  }
   if (relPath === "/") relPath = "/index.html";
   // Proteção contra "path traversal" (`/../../segredo`): depois de normalizar, o caminho tem
-  // de continuar dentro de `root`. A checagem é por prefixo de texto; uma pasta irmã cujo nome
-  // comece com "web" (ex.: "web2") também passaria — hoje não existe nenhuma.
+  // de continuar dentro de `root`. `path.relative` responde "como chegar de `root` ao arquivo":
+  // se a resposta começa com ".." (ou é absoluta, outro disco no Windows), o arquivo está fora.
+  // Comparar só o prefixo de texto aceitaria uma pasta irmã como "web2" (AUD-06).
   const filePath = path.normalize(path.join(root, relPath));
-  if (!filePath.startsWith(root)) {
+  const fromRoot = path.relative(root, filePath);
+  // (Compara o segmento inteiro: um arquivo chamado "..algo" dentro de `root` é legítimo.)
+  const outside = fromRoot === ".." || fromRoot.startsWith(`..${path.sep}`);
+  if (outside || path.isAbsolute(fromRoot)) {
     res.writeHead(403);
     res.end("Forbidden");
     return;

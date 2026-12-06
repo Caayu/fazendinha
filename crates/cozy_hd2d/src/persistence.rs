@@ -859,7 +859,8 @@ impl SaveStore {
     /// Valida o texto lendo-o com `Game::from_save`; se o nome já existir, tenta "nome 2",
     /// "nome 3"... (cortando a base em `NAME_MAX - 3` caracteres para caber o sufixo). Usa
     /// `create` + `save` e depois devolve o perfil ativo ao que era antes: importar não troca a
-    /// fazenda em jogo. Se o save falhar, apaga o perfil recém-criado.
+    /// fazenda em jogo. Se o save falhar, apaga o perfil recém-criado e regrava o índice com o
+    /// ativo anterior, para o disco e a memória concordarem (AUD-05).
     pub fn import_text(&mut self, name: &str, text: &str) -> Result<Profile, String> {
         let game = Game::from_save(text).map_err(|e| e.message())?;
         let slot = self
@@ -887,10 +888,14 @@ impl SaveStore {
         let previous_active = self.index.active.clone();
         let profile = self.create(&candidate, slot)?;
         if let Err(e) = self.save(&profile.id, &game) {
-            // `remove` já regravou o índice (sem ativo, se o ativo era o novo perfil); o ativo
-            // anterior é restaurado só em memória.
+            // `remove` regrava o índice sem o perfil novo, mas também sem ativo (o ativo era o
+            // novo). Restaurar o ativo só em memória deixaria o disco dizendo outra coisa: na
+            // próxima abertura o jogo não saberia qual fazenda estava em uso. Por isso o índice
+            // é gravado de novo. Se essa regravação falhar, o erro que importa ao jogador
+            // continua sendo o do save (`e`).
             let _ = self.remove(&profile.id);
             self.index.active = previous_active;
+            let _ = self.persist_index();
             return Err(e);
         }
         self.index.active = previous_active;
@@ -1059,8 +1064,13 @@ pub fn default_save_dir() -> std::path::PathBuf {
 ///
 /// Técnica padrão da web: cria um `Blob` com o texto, gera uma URL temporária para ele
 /// (`URL.createObjectURL`), cria um `<a download>` apontando para ela, simula o clique e revoga
-/// a URL logo em seguida. `dyn_into` converte o `Element` genérico no tipo concreto
-/// `HtmlAnchorElement` (falha se o elemento for de outro tipo).
+/// a URL depois de `DOWNLOAD_URL_TTL_MS`. `dyn_into` converte o `Element` genérico no tipo
+/// concreto `HtmlAnchorElement` (falha se o elemento for de outro tipo).
+///
+/// Por que adiar a revogação: o clique só *agenda* o download; alguns navegadores leem o Blob
+/// depois que o clique retorna. Revogar na mesma hora (como antes, AUD-05) podia produzir um
+/// download vazio ou falho. O custo de esperar é manter o texto do save (dezenas de KB) na
+/// memória do navegador por alguns segundos.
 #[cfg(target_arch = "wasm32")]
 fn browser_download(file: &str, text: &str) -> Result<(), String> {
     use wasm_bindgen::JsCast;
@@ -1080,9 +1090,37 @@ fn browser_download(file: &str, text: &str) -> Result<(), String> {
     a.set_href(&url);
     a.set_download(file);
     a.click();
-    let _ = web_sys::Url::revoke_object_url(&url);
+    // Revoga mais tarde, num `setTimeout`. `Closure::once_into_js` vira uma função JS de uso
+    // único (liberada após rodar). Se o agendamento falhar, revoga já: melhor um download que
+    // talvez falhe do que uma URL que nunca é liberada.
+    let revoke_url = url.clone();
+    let revoke = wasm_bindgen::closure::Closure::once_into_js(move || {
+        let _ = web_sys::Url::revoke_object_url(&revoke_url);
+    });
+    if window
+        .set_timeout_with_callback_and_timeout_and_arguments_0(
+            revoke.unchecked_ref(),
+            DOWNLOAD_URL_TTL_MS,
+        )
+        .is_err()
+    {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    }
     Ok(())
 }
+
+/// Quanto tempo (ms) a URL temporária do Blob de um download continua válida depois do clique.
+/// Folga larga para o navegador começar a ler o arquivo; não atrasa nada para o jogador, só
+/// adia a liberação da memória.
+#[cfg(target_arch = "wasm32")]
+const DOWNLOAD_URL_TTL_MS: i32 = 10_000;
+
+/// `id` do `<input type=file>` oculto que `browser_pick_save_file` põe na página. Com um id
+/// fixo, cada abertura do seletor remove a sobra da anterior: navegadores sem o evento
+/// `cancel` nunca avisam que o jogador fechou o seletor, e o elemento ficava para trás a cada
+/// tentativa (AUD-05). Assim sobra no máximo um.
+#[cfg(target_arch = "wasm32")]
+const PICKER_INPUT_ID: &str = "fazendinha-save-picker";
 
 /// Navegador: abre o seletor de arquivos do sistema para um save `.faz`.
 ///
@@ -1112,6 +1150,10 @@ pub fn browser_pick_save_file() -> Result<(), String> {
         .ok()
         .and_then(|e| e.dyn_into().ok())
         .ok_or("O navegador não abriu o seletor de arquivos.")?;
+    if let Some(old) = document.get_element_by_id(PICKER_INPUT_ID) {
+        old.remove();
+    }
+    input.set_id(PICKER_INPUT_ID);
     input.set_type("file");
     input.set_accept(".faz,.txt,text/plain");
     input.set_hidden(true);
@@ -1197,13 +1239,17 @@ fn legacy_browser_saves() -> Vec<(String, String)> {
 /// ```text
 /// 1. pula até a chave "profiles"
 /// 2. repete: acha o próximo "{" e o "}" seguinte → um objeto de perfil
+/// 2. repete: acha o próximo "{" e o "}" que o fecha, pulando strings inteiras (um "}" dentro
+///    do nome não fecha o objeto) → um objeto de perfil
 ///      dentro dele, para "id" e "name": acha a chave, pula até a próxima aspa e lê a string
-///      (read_string trata \n, \t, \uXXXX e escapes simples como \" e \\)
-/// 3. aceita o par se o id só tiver ASCII alfanumérico, "_" ou "-"
+///      (read_string trata todos os escapes do JSON: \" \\ \/ \b \f \n \r \t e \uXXXX,
+///      inclusive pares substitutos, que juntos formam um emoji)
+/// 3. aceita o par se o id tiver de 1 a 40 caracteres ASCII alfanuméricos, "_" ou "-" (o 2D
+///    gera ids como "lq3k9x_ab12cd34"); um id vazio ou enorme é ignorado (AUD-05)
 /// ```
 ///
-/// Limitações aceitas: supõe objetos de perfil sem objetos aninhados e sem `}` dentro de
-/// strings; cada metade de um par substituto `\u` (emoji) vira `?`. Custo O(tamanho do texto).
+/// Limitação aceita: supõe objetos de perfil sem objetos aninhados (o 2D nunca os grava).
+/// Custo O(tamanho do texto).
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
     // Lê uma string JSON a partir do caractere logo depois da aspa de abertura. Devolve o texto
@@ -1218,20 +1264,59 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
                 '\\' => match chars.next()?.1 {
                     'n' => out.push('\n'),
                     't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    'b' => out.push('\u{8}'),
+                    'f' => out.push('\u{c}'),
                     'u' => {
-                        let hex: String = (0..4)
-                            .filter_map(|_| chars.next().map(|(_, c)| c))
-                            .collect();
-                        out.push(
-                            u32::from_str_radix(&hex, 16)
-                                .ok()
-                                .and_then(char::from_u32)
-                                .unwrap_or('?'),
-                        );
+                        let high = hex4(&mut chars)?;
+                        // UTF-16: um emoji chega como dois `\u` — o "alto" (D800..=DBFF)
+                        // seguido do "baixo" (DC00..=DFFF). O código real é
+                        // 0x10000 + (alto - D800) * 0x400 + (baixo - DC00). Uma metade
+                        // solta não é um caractere válido e vira `?`.
+                        let code = if (0xD800..=0xDBFF).contains(&high) {
+                            let mut ahead = chars.clone();
+                            match (ahead.next(), ahead.next()) {
+                                (Some((_, '\\')), Some((_, 'u'))) => match hex4(&mut ahead) {
+                                    Some(low) if (0xDC00..=0xDFFF).contains(&low) => {
+                                        chars = ahead;
+                                        0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00)
+                                    }
+                                    _ => high,
+                                },
+                                _ => high,
+                            }
+                        } else {
+                            high
+                        };
+                        out.push(char::from_u32(code).unwrap_or('?'));
                     }
+                    // `\"`, `\\` e `\/` valem o próprio caractere.
                     other => out.push(other),
                 },
                 c => out.push(c),
+            }
+        }
+        None
+    }
+    // Lê os 4 dígitos hexadecimais de um `\uXXXX`; `None` se faltar algum ou não for hex.
+    fn hex4(chars: &mut std::str::CharIndices) -> Option<u32> {
+        let hex: String = (0..4)
+            .filter_map(|_| chars.next().map(|(_, c)| c))
+            .collect();
+        if hex.len() != 4 {
+            return None;
+        }
+        u32::from_str_radix(&hex, 16).ok()
+    }
+    // Posição (em bytes, a partir de `s`) do `}` que fecha o objeto que começa em `s[0] == '{'`,
+    // pulando strings com `read_string`. `None` se o objeto não fechar.
+    fn object_end(s: &str) -> Option<usize> {
+        let mut i = 1;
+        while i < s.len() {
+            match s.as_bytes()[i] {
+                b'"' => i += 1 + read_string(&s[i + 1..])?.1,
+                b'}' => return Some(i),
+                _ => i += 1,
             }
         }
         None
@@ -1242,7 +1327,7 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
     };
     let mut rest = &json[start..];
     while let Some(obj_start) = rest.find('{') {
-        let Some(obj_end) = rest[obj_start..].find('}') else {
+        let Some(obj_end) = object_end(&rest[obj_start..]) else {
             break;
         };
         // O texto de um objeto de perfil, de "{" até antes de "}".
@@ -1256,11 +1341,12 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
             read_string(&after[q + 1..]).map(|(s, _)| s)
         };
         if let (Some(id), Some(name)) = (field("id"), field("name")) {
-            if valid_id(&id)
-                || id
+            let id_ok = !id.is_empty()
+                && id.len() <= 40
+                && id
                     .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            {
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+            if id_ok {
                 result.push((id, name));
             }
         }
@@ -1503,6 +1589,23 @@ mod tests {
         store.reload_index();
         assert!(store.slots().iter().all(|s| s.is_none()));
         assert!(store.load(&p.id).is_err());
+    }
+
+    /// AUD-05: `}` dentro de um nome não corta o objeto, pares substitutos viram emoji, escapes
+    /// `\r \b \f` são entendidos e ids vazios ou longos demais são ignorados.
+    #[test]
+    fn legacy_profile_index_edge_cases() {
+        let long = "a".repeat(41);
+        let json = format!(
+            r#"{{"profiles":[{{"name":"Sítio }} 🌻\r","id":"x_1"}},{{"id":"","name":"Vazio"}},{{"id":"{long}","name":"Longo"}},{{"id":"k-2","name":"Solto \ud83c fim"}}]}}"#
+        );
+        assert_eq!(
+            parse_legacy_profiles(&json),
+            vec![
+                ("x_1".to_string(), "Sítio } \u{1F33B}\r".to_string()),
+                ("k-2".to_string(), "Solto ? fim".to_string()),
+            ]
+        );
     }
 
     /// Fixa a leitura do índice JSON do jogo 2D, inclusive aspas escapadas no nome.

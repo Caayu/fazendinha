@@ -62,7 +62,7 @@ As paletas da mina são as mesmas do renderizador 2D, levemente clareadas para a
 | Fira Sans Regular/Bold (`assets/fonts/`) | Mozilla / Carrois (distribuída com o Bevy) | SIL Open Font License 1.1 (`FiraSans-License.txt`) |
 | Shaders `terrain.wesl`, `water.wesl`, `wind_foliage.wesl` | Escritos para este projeto | Licença do projeto |
 | Personagens, animais, culturas, obstáculos | Gerados por código (`crates/cozy_hd2d/src/pixelart/`) | Licença do projeto |
-| Ícones, retratos | Gerados por código no núcleo (`hd2d_sprites.rs`, `render.rs`) | Licença do projeto |
+| Ícones, retratos | Gerados por código no núcleo (`hd2d_sprites.rs`, `render/`) | Licença do projeto |
 | Ícones de glifo da UI | Gerados por código (`ui/mod.rs::draw_glyph`) | Licença do projeto |
 | Geometria 3D | Procedural (`scene/kit.rs` e construtores de mapa) | Licença do projeto |
 | Áudio | Tons sintetizados em tempo de execução (`audio.rs`) | Licença do projeto |

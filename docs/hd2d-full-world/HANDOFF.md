@@ -97,6 +97,30 @@ powershell -ExecutionPolicy Bypass -File ..\..\tools\encode-clips.ps1 -Frames ta
 (15 clipes: enxada, regador, machado, picareta, foice, pesca, colheita, ordenha, carinho, duas
 portas com animais e as 4 estações; cada pasta tem `events.csv` e a gravação tem `summary.txt`)
 
+## Para estudar ou mudar o código
+
+* Comece por [`docs/learning/00-START-HERE.md`](../learning/00-START-HERE.md): 17 capítulos que
+  explicam o projeto a partir do código real (laço de jogo, Rust, ECS, simulação, colisão,
+  animação, renderização, matemática, shaders, geração procedural, memória, saves, WebAssembly,
+  sistemas de jogo e padrões).
+* Decisões estruturais, com alternativas e quando reconsiderar: [`docs/adr/`](../adr/README.md).
+* Achados da auditoria que esperam decisão (nenhum foi corrigido): BUG_REGISTRY.md, AUD-01 a AUD-25.
+* Prova de que uma mudança só mexeu em comentários (ou trocou números por constantes novas), na raiz:
+
+```powershell
+node tools/verify-comment-only.mjs
+```
+
+```powershell
+node tools/verify-comment-only.mjs --base HEAD~1 --consts src/tiles.rs src/world/actions.rs
+```
+
+* Cobertura da documentação (por tipo de item; arquivos e funções grandes em linhas de código):
+
+```powershell
+node tools/doc-coverage.mjs
+```
+
 ## Controles
 
 W/A/S/D ou setas andam · clique esquerdo/toque usa o item no tile da retícula · clique direito ou

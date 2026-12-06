@@ -4,7 +4,41 @@ Branch `feat/cozy-hd2d-full-world` (base `experiment/cozy-hd2d` @ `619b008`). Na
 mesclado ou publicado; a `main` não foi tocada. **A aprovação final é a validação do usuário
 jogando** — este documento resume só o que foi verificado automaticamente e com evidência.
 
-## Estabilização (rodada mais recente)
+## Reorganização educacional (rodada mais recente)
+
+Base: `e83961f`. Objetivo: transformar o código numa referência de estudo sem mudar o jogo.
+Nenhuma regra de jogo, arte ou animação mudou; nada novo foi implementado (a Living Agriculture
+não começou). As decisões estruturais estão em `docs/adr/`; o curso de leitura, em
+`docs/learning/`.
+
+* **Arquitetura, sem mudar comportamento:** `world.rs` (3638 linhas) dividido por domínio em
+  `src/world/`; renderizador 2D em `src/render/`; API C do WebAssembly isolada em
+  `src/wasm_api.rs`; catálogo de tiles com nome (`src/tiles.rs`) usado nas regras, na geração
+  dos mapas e nos dois renderizadores; `FishingMode` no lugar de 0–3; nomes para habilidades e
+  nós da árvore; uma só definição de "o que está sob o clique" e de "modal aberto", usada pelo
+  2D e pelo HD-2D.
+* **Prova de equivalência:** `tools/verify-comment-only.mjs` compara a sequência de tokens antes
+  e depois (comentários ignorados; `--consts` expande constantes novas para provar a troca de
+  número por nome). Rodou em todos os commits de documentação e de nomes.
+* **Rust idiomático:** avisos do clippy, antes da limpeza desta rodada → depois: núcleo 35 → 7,
+  HD-2D 27 → 2. Os restantes são de estilo e deliberados (laços por índice em tabelas paralelas,
+  funções do rasterizador 2D com muitos argumentos).
+* **Documentação** (`node tools/doc-coverage.mjs`, base → agora): funções Rust com `///`
+  37,4 % → 100 %; campos 14,0 % → 100 %; structs 32,4 % → 100 %; constantes 14,9 % → 99,7 %;
+  testes 13,3 % → 100 %; funções JS 2,9 % → 100 %; shaders 0 % → 100 %; arquivos com
+  documentação de módulo 46/69 → 86/86. Algoritmos com passos, complexidade e alternativas;
+  matemática e gráficos explicados; shaders com estágio, bindings e equivalentes HLSL/Unreal.
+* **Achados da auditoria:** 25 grupos registrados em BUG_REGISTRY (AUD-01 a AUD-25), **nenhum
+  corrigido** (são mudanças de regra). Os mais sérios: pânico ao listar um save corrompido
+  (AUD-01) e itens perdidos com a mochila cheia (AUD-03).
+* **Testes:** núcleo 40/40; jogo 2D 7/7 (com o `.wasm` recompilado do código atual, sem
+  commitar o binário); HD-2D 48/48; `cargo check --target wasm32-unknown-unknown` nos dois
+  crates; clippy sem avisos de documentação; nenhum doctest quebrado.
+* **Não executado, de propósito:** jornadas, benchmarks, vídeos e capturas (a tarefa proibia
+  repeti-los; nenhuma mudança desta rodada altera código de jogo além de nomes e da limpeza do
+  clippy, ambos verificados) e `cargo fmt` (a base não está formatada; ver NEXT_TASKS #19).
+
+## Estabilização
 
 Base: o upgrade visual (`e4a1520`/`ba9f27c`), preservado. Detalhes em TEST_REPORT §1c e
 DECISIONS D-27 a D-31.
@@ -112,10 +146,13 @@ Evidência de cada portão em TEST_REPORT.md §3. Nenhum BLOCKED.
 | HANDOFF.md | Como rodar (desktop, navegador, testes, jornada, benchmark) e roteiro de validação manual |
 | TEST_REPORT.md | Suítes, jornada passo a passo, portões com evidência, navegador |
 | PERFORMANCE.md | FPS, P50/P95/P99/máx, travadas, memória, carregamento, soak, navegador |
-| BUG_REGISTRY.md | BUG-01..27 com causa raiz, correção e evidência; abertos |
+| BUG_REGISTRY.md | BUG-01..31 com causa raiz, correção e evidência; abertos; achados da auditoria AUD-01..25 (não corrigidos) |
 | PARITY_MATRIX.md | Cada recurso do 2D e como foi verificado no HD-2D |
 | MAP_COVERAGE.md | Os 11 mapas, biomas, estações e transições |
 | ARCHITECTURE.md · DECISIONS.md · ART_DIRECTION.md | Desenho técnico e decisões |
 | NEXT_TASKS.md | O que falta, por impacto |
 | RELEASE_NOTES.md | O que muda para quem joga |
+| `docs/learning/` | Curso de leitura do código em 17 capítulos (comece por `00-START-HERE.md`) |
+| `docs/adr/` | As 8 decisões estruturais, com alternativas e quando reconsiderar |
+| `tools/` | `verify-comment-only.mjs` (prova de mudança só em comentários) e `doc-coverage.mjs` (cobertura) |
 | evidence/ | `desktop/` (tour), `journey/` (jornada), `performance/` (JSON + memória), `web/` (navegador) |

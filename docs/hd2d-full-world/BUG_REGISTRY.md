@@ -48,3 +48,72 @@ Estados: **Corrigido** (com evidência), **Aberto**, **Mitigado**.
 | OPEN-04 | Desktop, backend Vulkan (padrão do wgpu nesta RX 7700 XT), FPS sem limite: a memória do processo sobe em degraus ao longo da sessão — no soak de 10 min, conjunto de trabalho 366 → 380 MB e bytes privados 891 → 914 MB, degraus quando o número de quadros passa por 2¹⁴…2¹⁸ | Lento (~1,4 MB/min a ~485 FPS); com vsync (o padrão do jogo) ficou estável nos 3 últimos minutos de 10; no DX12 estabiliza | As sondas do soak mostram entidades, malhas, imagens e materiais constantes por 677 andares construídos: não é vazamento do jogo nem das transições. Investigar o caminho Vulkan do wgpu/driver (NEXT_TASKS #9). Ver PERFORMANCE.md, “Soak” |
 | OPEN-05 | ~~Navegador: primeiro quadro do jogo leva até 2,1 s compilando pipelines~~ | — | Resolvido como BUG-31. Custo registrado: o painel de carregamento fica 7,8 s no navegador (5,0 s com cache) e 1,2–2,0 s no desktop |
 | OBS-02 | Navegador (Chrome 158): quadros isolados de ~1 s (1001–1008 ms) em cenas diferentes a cada execução, com e sem pré-aquecimento | Se forem do jogo, seriam travadas visíveis; o valor quase constante sugere a aba limitada a 1 quadro/s pelo navegador (janela sem foco/coberta durante a automação) | Medir com a janela em primeiro plano e sem automação (o usuário, no roteiro de validação); não descontado das contagens |
+
+## Achados da auditoria educacional (abertos, não corrigidos)
+
+Encontrados ao documentar o código inteiro (dezembro de 2026). A tarefa proibia mudar regras de
+jogo, então **nada aqui foi corrigido**: cada item espera uma decisão. Linhas aproximadas, na
+versão documentada. "Confirmado" = conferido lendo o código; os demais vêm da leitura de quem
+documentou o arquivo e pedem confirmação (os visuais, jogando).
+
+### Integridade e travamentos
+
+| ID | Onde | Achado | Próximo passo |
+|---|---|---|---|
+| AUD-01 | `src/save.rs`, linha `MINE` (~424) | **Confirmado.** Um pedaço de 3 bytes UTF-8 válido com caractere multibyte (ex.: `aé`) faz `&piece[..2]` cortar no meio do caractere e entrar em pânico. `validate_save` não olha essa linha, e o HD-2D faz `from_save` de todos os espaços ao listar os saves (`persistence.rs` ~390), então um save corrompido pode derrubar a tela de título | Validar `piece.is_char_boundary(2)` (ou trabalhar em bytes); teste com save malformado |
+| AUD-02 | `src/mine.rs`, `mine_interact_tile` (~369) | `self.mine_floor / 10 - 1` estoura com um `CHEST` num andar abaixo de 10. A geração nunca faz isso, mas a importação de save aceita o tile em qualquer andar | Ignorar baús fora dos andares múltiplos de 10 na importação |
+| AUD-03 | `farming.rs`, `fishing.rs`, `calendar.rs`, `livestock.rs` | **Confirmado.** Vários `add_item` ignoram o retorno `false` (mochila cheia): obstáculos somem sem dar o item, o peixe conta como capturado, o ovo do amanhecer e o omelete do cônjuge se perdem (mas entram no resumo), ordenhar/tosquiar não faz nada e não avisa | Decidir a regra (largar no chão, avisar ou não executar) e aplicar em todos os pontos |
+| AUD-04 | `src/save.rs` | Não vão para o save: `coop_eggs` (ovos nos ninhos somem ao recarregar), `rng`, `total_earned`, `last_shipped_gold`. `TOOLS` não é limitado a 1..=5 (nível 0 dá custo de melhoria 0). `parts.is_empty()` nunca é verdadeiro, então `STRUCTS` importado não barra o pasto que `place_structure` proíbe | Ampliar o formato com versão (ADR 0006) |
+| AUD-05 | `crates/cozy_hd2d/src/persistence.rs` | Caminho de erro de `import_text` deixa o índice em disco diferente do da memória; `parse_legacy_profiles` aceita id vazio ou longo e não trata `}` dentro de string nem `\b \f \r` e pares substitutos; `browser_download` revoga a URL do Blob logo após o clique (alguns navegadores podem não baixar); `browser_pick_save_file` pode deixar o `<input>` na página | Testes por caso; conferir o download nos navegadores |
+| AUD-06 | `crates/cozy_hd2d/serve-web.mjs` (~44/50), `build-web.ps1` (~38) | Percent-encoding malformado derruba o servidor de desenvolvimento (`URIError`); a checagem de pasta aceita irmãs que comecem com `web`; o build web não confere `$LASTEXITCODE` do cargo | Ferramentas de desenvolvimento: corrigir junto com NEXT_TASKS #10 |
+
+### Regras de jogo que divergem do texto ou da intenção aparente
+
+| ID | Onde | Achado | Próximo passo |
+|---|---|---|---|
+| AUD-07 | `src/world/calendar.rs` (~125–129) | **Confirmado.** O cocho nunca esvazia enquanto tem ração: `fed_today` amanhece `true` sempre que sobra ração, e só animais com `fed_today == false` descontam porção | Decidir o consumo diário pretendido |
+| AUD-08 | `src/world/villagers.rs` (~372) | Dar o Buquê ao cônjuge (10 corações) rebaixa `Married` para `Dating`, com `married_to` ainda `Some` | Ignorar o Buquê para quem já é casado |
+| AUD-09 | `src/world/livestock.rs` (~469) | Ração na mão não tem limite diário (+25 de afeição a cada uma); o carinho é 1 vez por dia | Decidir o limite |
+| AUD-10 | `src/world/farming.rs` | Regar um canteiro já regado gasta carga do regador | Decidir se deve gastar |
+| AUD-11 | `src/world/actions.rs` | Raios da dica de contexto (28/24 px) menores que os de `interact` (30/26 px): há um anel em que `E` age sem dica. O braço do fogão em `update_context_hint` é inalcançável | Usar as mesmas constantes |
+| AUD-12 | `src/commands.rs` | Clicar num animal sem ferramenta de cuidado chama `interact()`, que age no animal **mais próximo**, não no clicado (o mesmo tipo de erro do BUG-25) | Passar o índice clicado |
+| AUD-13 | `src/world/livestock.rs` (~55) | O limite de 18:30 para recolher os animais só age às 19:00 (`sync_animal_locations` roda na virada de hora) | Rodar na mudança de faixa ou ajustar o texto |
+| AUD-14 | Textos | Tucunaré "dias Ensolarados" e Rei Dourado: o sorteio ignora o clima; "Prata (Área 3x2)" cobre 7 tiles; "Quebre X/Y rochas" mostra *restantes*; o toast "Andar X descoberto" repete a cada entrada; `npcs.rs:208` escreve `romanceable: true == false` | Ajustar textos ou regras |
+| AUD-15 | Tabelas duplicadas | Preços, capacidade (14), custos da casa (300/800), "+60 min" e índices de aba aparecem fixos em `ui/screens.rs` e em `web/app.js` (CROPS, custos de ferramenta, `decor_offer`, `xp_for_level`) | Ler do núcleo (funções `item_buy_price`, `ANIMAL_CAPACITY`…) |
+
+### Visual e animação (conferir jogando)
+
+| ID | Onde | Achado |
+|---|---|---|
+| AUD-16 | `src/world/tick.rs` (~125) + `src/render/frame.rs` (~275/300) | **Confirmado no código.** `walk_anim` cresce sem limite e `as u8` satura em 255: no jogo 2D a caminhada congela no quadro 3 depois de ~28 s andando sem parar (~39 s para aldeões) |
+| AUD-17 | `src/render/frame.rs` | Sem ordenação por profundidade: árvores são pintadas depois das entidades (a copa cobre a cabeça de quem está logo ao sul); copas da coluna à esquerda da tela somem; a tinta da noite salta às 19:00; o golpe assume 0,32 s e o gado usa 0,22 s; `FLOWERBED` nos interiores é canteiro no 2D e vaso no HD-2D |
+| AUD-18 | `crates/cozy_hd2d/src/meshes.rs`, `push_beam` (~200) | Ordem dos cantos dá normais para dentro nas 6 faces: com culling padrão, as vigas mostram as faces internas do lado oposto |
+| AUD-19 | `materials.rs` (`WindExtension`) | Só o `vertex_shader` é trocado, não o `prepass_vertex_shader`: a sombra das copas fica parada enquanto a copa balança |
+| AUD-20 | Shaders | `globals.time` volta a 0 a cada 3600 s (`elapsed_secs_wrapped`): vento, água e nuvens dão um salto por hora. `terrain.wesl`: degrau de cor a 0,2 tile da borda do mapa |
+| AUD-21 | `pixelart/creatures.rs` | Corpo central de ovelha (~4 px) e galinha (~2 px) não espelhado quando viradas para a direita; o sombreamento da vaca espelha junto |
+| AUD-22 | `ui/mod.rs`, `actors.rs`, `hud.rs` | Estrela da UI provavelmente de cabeça para baixo; risco de chuva inclinado ao contrário da deriva; pulso da retícula deriva para sudeste; ícone do peixe passa 4% do topo da trilha |
+| AUD-23 | `ui/mod.rs`, `ui/screens.rs` | A rolagem ignora camadas (rolar sobre o prompt rola a janela de trás); "salvo há N min" fica velho (fora da assinatura); retrato feliz com ≥ 5 corações num painel e ≥ 6 no outro |
+| AUD-24 | `web/app.js` | O toast de "Salvar" some no quadro seguinte; KeyR/KeyM repetem com a tecla segurada; atalhos cancelam a pesca; a roda do mouse não é bloqueada por cozinha/diálogo/manhã; o modo "profiles" nunca abre e o retorno de `loadFromBrowser()` é ignorado |
+| AUD-25 | `crates/cozy_hd2d/src/scene/` | Faces com ordem de vértices ao contrário da normal (provavelmente descartadas pelo culling): fita de água da cascata da montanha (`push_cascade`), topo e corte das paredes e fiapos de palha dos interiores, parede interna da bacia da fonte. O lampião e um caixote da montanha ficam dentro de tiles de falésia; os 3 degraus da escada da mina ficam na mesma altura (`- i as f32 * 0.0`); na fazenda, `BENCH`, `HAY_BALE` e `LOG_PILE` viram placa, cilindro e pedregulho, enquanto a vila e os interiores usam `push_bench`, `push_log_pile` e `push_hay_bale`; árvores da borda não desenhadas ainda têm oclusor |
+
+### Higiene de código (sem efeito no jogo)
+
+Campos escritos e nunca lidos (`sun_warmth` e `map_uv` do terreno, `fish_cast_until`,
+`frames_rendered`, `Particle::max_life`, `home_x/home_y` e `anim_phase` dos aldeões,
+`DynamicSync::rebuilds`, `last_shipped_gold`, `total_earned`); código redundante (`.min(0.1)` em
+`step_simulation`, que o `tick` já limita a 0,05 s; `sync_animal_locations` chamado duas vezes;
+`DynamicSync` iniciado duas vezes; braço `_ => (35, 1)` inalcançável em `npcs.rs`); o ângulo da
+câmera (`PITCH_DEG`) repetido como 40°/34° em `meshes.rs`; `sync_critters` marca 14 entidades como
+alteradas a cada quadro; `sync_player` pede `ResMut` sem usar; `wasm_api.rs` sem
+`cfg(target_arch = "wasm32")`; `json_escape` não escapa controles além de `\n`/`\r`; `TILE = 16`
+pouco usado (`16.0` e `>> 4` fixos); duas funções `darker` com fatores diferentes; cinco funções de
+`hd2d_sprites.rs` sem chamador fora do arquivo.
+
+### Ferramentas de teste e evidência (sem efeito no jogo)
+
+`showcase.rs`: `needs_animals = animals.len() < 4` é sempre verdadeiro (`Game::new` já cria 3), então a
+vitrine termina com 6 animais e nomes repetidos. `recorder.rs`: `park` clona animais (nomes e afeição
+repetidos) e o clipe `07_colheita` colhe com sementes na mão. `journey.rs`: na etapa 17 a pausa de
+0,6 s antes de relançar a linha não acontece no caminho 2 → 1 (`stage_t` não é zerado); a nota de
+espera da etapa 10 se perde se já houver outra; a etapa 52 fixa `animals.len() == 4`; campos de
+`Memory` são reaproveitados com outros significados.

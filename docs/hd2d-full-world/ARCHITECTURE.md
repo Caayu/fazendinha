@@ -2,13 +2,18 @@
 
 Crate: `crates/cozy_hd2d` (workspace próprio, Bevy 0.20.1, shaders WESL/WGSL).
 Simulação: `fazendinha_wasm::world::Game` (crate raiz), **a mesma** usada pela versão 2D.
+O jogo 2D a usa pela API C de `src/wasm_api.rs` e desenha com `src/render/`.
+
+> Para aprender o código passo a passo, comece por [`docs/learning/00-START-HERE.md`](../learning/00-START-HERE.md).
+> As decisões estruturais, com alternativas e critérios de revisão, estão em [`docs/adr/`](../adr/README.md).
 
 ```
                 ┌───────────────────────────── crate raiz (fazendinha_wasm) ─────────────────────────────┐
-                │ Game (world.rs) · comandos de jogador (commands.rs) · saves FAZ1 (save.rs) · mina,      │
-                │ culinária, progressão, NPCs · sprites HD-2D gerados por código (hd2d_sprites.rs)        │
+                │ Game (world/mod.rs) + regras por domínio (world/*.rs) · comandos de jogador             │
+                │ (commands.rs) · saves FAZ1 (save.rs) · catálogo de tiles (tiles.rs) · mina,             │
+                │ culinária, progressão, NPCs · sprites gerados por código (hd2d_sprites.rs)              │
                 └───────────────▲──────────────────────────────────────────────▲───────────────────────────┘
-                                │ uma única instância de Game                  │ save_text()/load_text()
+                                │ uma única instância de Game                  │ export_save()/from_save()
 ┌───────────────────────────────┴──────────── crates/cozy_hd2d ────────────────┴───────────────────────────┐
 │ sim.rs          SimResource{game, epoch}, UiState, Hover, entrada (camadas), passo da simulação           │
 │ ui/mod.rs       paleta, widgets, UiButton/camadas de ponteiro, ícones (itens, retratos, glifos), escala,  │
@@ -84,7 +89,7 @@ Simulação: `fazendinha_wasm::world::Game` (crate raiz), **a mesma** usada pela
 * Índice textual `HD2D-SLOTS 1` com perfis (id, nome, slot, data) e o ativo.
 * Gravação desktop: arquivo temporário + rename atômico, cópia anterior em `.bak`; leitura com
   fallback para o `.bak` se o principal estiver corrompido.
-* Conteúdo dos saves: texto `FAZ1` gerado por `Game::save_text()` — o mesmo formato do jogo 2D.
+* Conteúdo dos saves: texto `FAZ1` gerado por `Game::export_save()` e lido por `Game::from_save()` — o mesmo formato do jogo 2D.
 * Importação **explícita**: saves do jogo 2D (`fazendinha_profiles_v2`,
   `fazendinha_profile_save_v2_*`, `fazendinha_vale_verde_save_v1`) são copiados para o namespace
   HD-2D; os originais nunca são alterados. No desktop, arquivos `.faz` em `importar/` são

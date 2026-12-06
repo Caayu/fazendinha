@@ -38,6 +38,10 @@ const IDENT = /[A-Za-z0-9_$]/;
  * encontrado com a linha onde começa — os dois últimos são usados pela medição de cobertura.
  */
 export function tokenize(lang, src) {
+  // A cópia de trabalho pode estar em CRLF (core.autocrlf) e a versão do `git show` em LF. Os
+  // compiladores de Rust, JS e WGSL tratam CRLF como uma quebra de linha só, então normalizar não
+  // esconde mudança de código e evita DIFF falso em strings/templates de várias linhas.
+  src = src.replace(/\r\n/g, '\n');
   const tokens = [];
   // Linha (1-based) em que cada token começa, paralela a `tokens`.
   const tokenLines = [];
@@ -152,7 +156,13 @@ export function tokenize(lang, src) {
         continue;
       }
     }
-    if (c === '"' || (lang === 'js' && (c === "'" || c === '`')) || (lang === 'ps1' && c === "'")) {
+    if (lang === 'js' && c === '`') {
+      const stop = scanTemplate(src, i);
+      emit(src.slice(i, stop));
+      advance(stop - i);
+      continue;
+    }
+    if (c === '"' || (lang === 'js' && c === "'") || (lang === 'ps1' && c === "'")) {
       const stop = scanQuoted(src, i, c, lang === 'ps1' ? '`' : '\\');
       emit(src.slice(i, stop));
       advance(stop - i);
@@ -190,6 +200,49 @@ function scanQuoted(src, start, quote, escape = '\\') {
       continue;
     }
     if (src[j] === quote) return j + 1;
+    j++;
+  }
+  return src.length;
+}
+
+// Fim de um template literal JS que começa na crase em `start`. Acompanha as expressões `${ … }`,
+// inclusive templates e strings aninhados nelas, para não fechar o template na crase de um
+// template interno. O template inteiro vira um token só.
+function scanTemplate(src, start) {
+  let j = start + 1;
+  while (j < src.length) {
+    const c = src[j];
+    if (c === '\\') {
+      j += 2;
+      continue;
+    }
+    if (c === '`') return j + 1;
+    if (c === '$' && src[j + 1] === '{') {
+      j = scanTemplateExpr(src, j + 2);
+      continue;
+    }
+    j++;
+  }
+  return src.length;
+}
+
+// Posição logo depois do `}` que fecha uma expressão `${ … }` iniciada em `start`, contando as
+// chaves e pulando strings e templates aninhados.
+function scanTemplateExpr(src, start) {
+  let depth = 1;
+  let j = start;
+  while (j < src.length) {
+    const c = src[j];
+    if (c === '`') {
+      j = scanTemplate(src, j);
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      j = scanQuoted(src, j, c);
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return j + 1;
     j++;
   }
   return src.length;

@@ -37,9 +37,9 @@ Base: `1022ca8` (os 35 commits sobre `e83961f` preservados); commits locais a pa
 * **Não executado (fora do orçamento ou proibido nesta rodada):** jornadas completas, séries de
   10 execuções, benchmarks, medições longas no Chrome, vídeos e capturas de todos os mapas.
   Nenhuma correção visual foi feita sem poder ver o resultado.
-* **Pendência de entrega:** `web/fazendinha.wasm` é versionado e publicado como está; as
-  correções do núcleo só chegam ao 2D depois de `npm run build` e de versionar o binário
-  (NEXT_TASKS #21).
+* **Binário do 2D:** `web/fazendinha.wasm` foi recompilado do núcleo atual e versionado num commit
+  próprio (testes JS 7/7 com ele); o `pages.yml` publica `web/` como está quando a `main` recebe
+  a branch.
 
 ## Reorganização educacional
 

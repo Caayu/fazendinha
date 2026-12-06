@@ -110,8 +110,8 @@ problema atrapalharia os próximos sistemas (Living Agriculture, Production Chai
   esse item (caminho raro de compatibilidade; o save novo nunca gera essa situação).
 * O HD-2D usa `f32` para o tempo decorrido do Bevy: em sessões de vários dias seguidos a precisão
   das animações cai (o 2D usa contadores que dão a volta e não tem esse problema).
-* `web/fazendinha.wasm` é versionado e publicado como está pelo `pages.yml`: as correções do núcleo
-  só chegam ao 2D publicado depois de `npm run build` e de versionar o binário novo.
+* `web/fazendinha.wasm` é versionado e publicado como está pelo `pages.yml`: toda mudança futura do
+  núcleo pede `npm run build` e um commit do binário novo, senão o 2D publicado fica para trás.
 
 ### Descrição original dos achados
 

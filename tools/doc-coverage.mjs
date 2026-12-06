@@ -38,6 +38,7 @@ for (let i = 0; i < args.length; i++) {
   else only.push(args[i]);
 }
 
+// Roda `git` com os argumentos dados e devolve a saída como texto.
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
 process.chdir(git('rev-parse', '--show-toplevel').trim());
 
@@ -47,6 +48,7 @@ const files = (only.length ? only : listed.split('\n'))
   .filter(Boolean)
   .filter((f) => languageOf(f) && !f.endsWith('.css') && !f.includes('/evidence/') && !f.startsWith('docs/'));
 
+// Conteúdo de `f` na revisão `--rev`, ou na cópia de trabalho quando não há `--rev`.
 const read = (f) => (rev ? git('show', `${rev}:${f}`) : readFileSync(f, 'utf8'));
 
 const ITEM_KW = new Set(['fn', 'struct', 'enum', 'trait', 'type', 'const', 'static', 'mod', 'union']);
@@ -69,6 +71,8 @@ function analyzeRust(path, src) {
   const moduleDoc = comments.some((c) => /^\/\/!|^\/\*!/.test(c.text));
 
   const stats = {};
+  // Conta um item da categoria `kind` (prefixo `test_` dentro de testes): documentado com `///`
+  // (`doc`) e/ou com qualquer comentário logo acima (`any`).
   const bump = (kind, test, doc, any) => {
     const k = test ? `test_${kind}` : kind;
     stats[k] ??= { total: 0, doc: 0, commented: 0 };
@@ -81,7 +85,9 @@ function analyzeRust(path, src) {
   // Pilha de contextos de chaves: o que abriu cada `{`.
   const stack = [];
   const allTest = /_tests\.rs$/.test(path);
+  // Dentro do corpo de uma função? (itens locais não contam)
   const inFnBody = () => stack.some((s) => s.kind === 'fn');
+  // Dentro de um teste? (arquivo `*_tests.rs` ou módulo/função de teste na pilha)
   const inTest = () => allTest || stack.some((s) => s.test);
   let pending = null; // cabeçalho de item aguardando sua `{` ou `;`
 
@@ -112,6 +118,8 @@ function analyzeRust(path, src) {
     }
     return j + 1;
   };
+  // Registra o item cujo token-chave está em `k`: acha onde começam os atributos, vê se é teste e
+  // se há doc/comentário logo acima.
   const record = (kind, k, test) => {
     const s = startOf(k);
     const line = tl[s];
@@ -160,6 +168,8 @@ function analyzeRust(path, src) {
 
     if (!ITEM_KW.has(tok) || inFnBody()) continue;
     if (tok === 'const' && t[k + 1] === 'fn') continue; // `const fn`: conta no `fn`.
+    if (tok === 'const' && t[k - 1] === '*') continue; // `*const T`: ponteiro cru, não um item.
+    if (tok === 'static' && t[k - 1] === "'") continue; // `&'static T`: tempo de vida, não um item.
     // `mod x;` só declara o arquivo `x.rs`, cuja documentação é o `//!` dele: não conta aqui.
     if (tok === 'mod' && t[k + 2] !== '{') continue;
     const name = t[k + 1];
@@ -183,6 +193,7 @@ function analyzeRust(path, src) {
 function analyzeSimple(lang, src) {
   const lines = src.split('\n');
   const stats = {};
+  // Conta um item da categoria `kind`, comentado ou não.
   const bump = (kind, any) => {
     stats[kind] ??= { total: 0, doc: 0, commented: 0 };
     stats[kind].total++;
@@ -191,10 +202,13 @@ function analyzeSimple(lang, src) {
       stats[kind].commented++;
     }
   };
+  // A linha `i` tem comentário logo acima (pulando atributos `@…` do WGSL) ou na mesma linha?
   const commentAbove = (i) => {
     let j = i - 1;
     while (j >= 0 && /^\s*@/.test(lines[j]) && lang === 'wgsl') j--;
-    return j >= 0 && /^\s*(\/\/|\*|\/\*)/.test(lines[j]) || /\/\/|\/\*/.test(lines[i]);
+    // PowerShell comenta com `#` e `<# … #>`; os demais com `//`, `/* … */` ou ` * `.
+    const above = lang === 'ps1' ? /^\s*(#|<#)/ : /^\s*(\/\/|\*|\/\*)/;
+    return j >= 0 && above.test(lines[j]) || /\/\/|\/\*/.test(lines[i]);
   };
   let inStruct = false;
   lines.forEach((l, i) => {
@@ -212,7 +226,9 @@ function analyzeSimple(lang, src) {
       }
     }
   });
-  const moduleDoc = /^\s*(\/\/|\/\*|<!--)/.test(lines.find((l) => l.trim() && !l.startsWith('#!')) || '');
+  // Primeira linha com conteúdo, sem contar `#!` nem `<!DOCTYPE …>`.
+  const first = lines.find((l) => l.trim() && !l.startsWith('#!') && !/^\s*<!DOCTYPE/i.test(l)) || '';
+  const moduleDoc = (lang === 'ps1' ? /^\s*(#|<#)/ : /^\s*(\/\/|\/\*|<!--)/).test(first);
   return { moduleDoc, stats, longFns: [] };
 }
 
@@ -246,6 +262,7 @@ for (const r of report) {
 if (json) {
   console.log(JSON.stringify({ rev: rev ?? 'working-tree', files: report, totals }, null, 2));
 } else {
+  // Porcentagem com uma casa, ou "—" quando não há itens.
   const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '—');
   console.log(`Revisão: ${rev ?? 'cópia de trabalho'} · ${report.length} arquivos · ${report.reduce((s, r) => s + r.lines, 0)} linhas (${report.reduce((s, r) => s + r.codeLines, 0)} de código)`);
   console.log(`Arquivos com documentação de módulo: ${report.filter((r) => r.moduleDoc).length}/${report.length}`);

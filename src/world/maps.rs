@@ -48,6 +48,20 @@ impl Game {
     /// cima da rua principal e troca as células dela por ponte (`WOOD_FLOOR`). Custo O(área total
     /// dos mapas).
     pub(super) fn build_maps(&mut self) {
+        // A ordem é a de antes da divisão: só a fazenda sorteia, mas manter a sequência garante
+        // que o `rng` avance exatamente igual e que nenhum mapa dependa de outro sem querer.
+        self.build_farm_map();
+        self.build_town_map();
+        self.build_mountain_map();
+        self.build_interior_maps();
+    }
+
+    /// Etapa 1 de `build_maps`: a fazenda (`farm_tiles` e os obstáculos e o canteiro inicial de
+    /// `farm_plots`). É a única etapa que sorteia (`rand_u32`), e por isso roda primeiro.
+    ///
+    /// Corpo movido sem alteração de `build_maps` (o teste dourado `built_maps_are_unchanged`
+    /// prova que nenhum tile mudou).
+    fn build_farm_map(&mut self) {
         // 1. Fazenda (44×32 tiles): começa toda grama, com uma moldura de árvores.
         self.farm_tiles.fill(tiles::GRASS);
         for x in 0..FARM_W {
@@ -217,7 +231,14 @@ impl Game {
                 self.farm_plots[idx].watered = true;
             }
         }
+    }
 
+    /// Etapa 2 de `build_maps`: a Vila Mineral (`town_tiles`), com as lojas posicionadas por
+    /// `place_town_building`.
+    ///
+    /// Corpo movido sem alteração de `build_maps` (o teste dourado `built_maps_are_unchanged`
+    /// prova que nenhum tile mudou).
+    fn build_town_map(&mut self) {
         // 2. Vila Mineral (48×34 tiles): grama com moldura de árvores.
         self.town_tiles.fill(tiles::GRASS);
         for x in 0..TOWN_W {
@@ -370,7 +391,13 @@ impl Game {
             }
         }
         self.town_tiles[13 * TOWN_W + 44] = tiles::SIGN; // Placa da trilha da mina
+    }
 
+    /// Etapa 3 de `build_maps`: a trilha da montanha (`mountain_tiles`).
+    ///
+    /// Corpo movido sem alteração de `build_maps` (o teste dourado `built_maps_are_unchanged`
+    /// prova que nenhum tile mudou).
+    fn build_mountain_map(&mut self) {
         // 3. Montanha (32×26 tiles): mapa ao ar livre separado, com uma trilha que sobe em degraus
         // do oeste até a caverna da mina, no leste.
         self.mountain_tiles.fill(tiles::GRASS);
@@ -464,7 +491,13 @@ impl Game {
         ] {
             self.mountain_tiles[y * MOUNTAIN_W + x] = tile;
         }
+    }
 
+    /// Etapa 4 de `build_maps`: piso, paredes, capacho e mobília dos 7 interiores (`indoor_tiles`).
+    ///
+    /// Corpo movido sem alteração de `build_maps` (o teste dourado `built_maps_are_unchanged`
+    /// prova que nenhum tile mudou).
+    fn build_interior_maps(&mut self) {
         // 4. Os 7 interiores (16×12 tiles). Índice `m` → mapa, na mesma ordem de `Game::get_tile`:
         // 0 casa, 1 armazém, 2 rancho, 3 ferraria, 4 taverna, 5 celeiro, 6 galinheiro.
         for m in 0..7 {

@@ -179,6 +179,9 @@ for (let i = 0; i < W * H && broken < 7; i++) {
   head[14] = String((x * 16 + 8) * 10000 + ((y - 1) * 16 + 8));
   lines[0] = head.join("|");
   load(lines.join("\n"));
+  // Carregar troca o jogo inteiro (`Game::from_save`) e o espaço selecionado não é salvo:
+  // ele volta ao 0 a cada `load`. Por isso a picareta é escolhida de novo aqui.
+  game.select_slot(3);
   game.set_input(2);
   game.tick_game(0.01);
   game.set_input(0);

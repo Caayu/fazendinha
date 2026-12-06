@@ -109,7 +109,11 @@ assert.equal(ui().kitchenOpen, false);
 // Save de antes da cozinha: sem linha `COOK` e com uma decoração (tipo 3) no tile (12, 4) da
 // casa, onde hoje fica o fogão. Deve abrir com o caderno vazio e sem bônus, e a decoração deve
 // ser realocada para outro tile (o import procura o primeiro assoalho livre).
-const oldSave = original.split("\n").filter((line) => !line.startsWith("COOK|")).join("\n");
+// Como em `progression.mjs`: um save antigo de verdade não tem o último campo do cabeçalho (o
+// número de linhas, da correção do AUD-01), que recusaria a linha a menos como arquivo cortado.
+const oldLines = original.split("\n").filter((line) => !line.startsWith("COOK|"));
+oldLines[0] = oldLines[0].split("|").slice(0, 15).join("|");
+const oldSave = oldLines.join("\n");
 game.init_game();
 load(oldSave.replace(/^DECOR.*$/m, "DECOR|2,12,4,3"));
 assert.equal(ui().recipeUnlocks, 0, "save antigo inicia com caderno vazio");

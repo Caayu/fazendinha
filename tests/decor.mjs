@@ -51,7 +51,12 @@ assert.equal(ui().houseStyle, 1);
 assert.match(save(), /^DECOR\|0,12,8,0\|2,6,8,3$/m, "decorações devem persistir no save");
 
 // Save antigo, sem `HOUSE` nem `DECOR`: casa original (nível 0, estilo 0) e linha `DECOR` vazia.
-const oldSave = base.split("\n").filter((line) => !line.startsWith("HOUSE|") && !line.startsWith("DECOR")).join("\n");
+// Um save antigo de verdade também não tem o último campo do cabeçalho (o número de linhas, da
+// correção do AUD-01); sem tirá-lo, as linhas que faltam fariam o leitor recusar o texto como
+// arquivo cortado (`SaveError::Truncated`).
+const oldLines = base.split("\n").filter((line) => !line.startsWith("HOUSE|") && !line.startsWith("DECOR"));
+oldLines[0] = oldLines[0].split("|").slice(0, 15).join("|");
+const oldSave = oldLines.join("\n");
 game.init_game();
 load(oldSave);
 assert.equal(ui().houseLevel, 0, "save antigo deve abrir com casa original");

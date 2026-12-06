@@ -83,7 +83,12 @@ assert.match(save(), /^STRUCTS\|10,10,1$/m, "irrigador instalado deve persistir 
 
 // Save antigo, sem `SKILLS` nem `STRUCTS`: progressão inicial e linha `STRUCTS` vazia.
 game.init_game();
-load(original.split("\n").filter((line) => !line.startsWith("SKILLS|") && !line.startsWith("STRUCTS|")).join("\n"));
+// Um save antigo de verdade também não tem o último campo do cabeçalho (o número de linhas,
+// acrescentado na correção do AUD-01); sem tirá-lo, o leitor veria linhas a menos do que o
+// declarado e recusaria o texto como arquivo cortado (`SaveError::Truncated`), o que é certo.
+const oldLines = original.split("\n").filter((line) => !line.startsWith("SKILLS|") && !line.startsWith("STRUCTS|"));
+oldLines[0] = oldLines[0].split("|").slice(0, 15).join("|");
+load(oldLines.join("\n"));
 assert.equal(ui().skills[0].xp, 0, "save antigo deve carregar com progressão inicial");
 assert.equal(ui().skills[3].xp, 0, "save antigo deve iniciar Mineração no nível 1");
 assert.match(save(), /^STRUCTS$/m, "save antigo não deve manter irrigador do carregamento anterior");

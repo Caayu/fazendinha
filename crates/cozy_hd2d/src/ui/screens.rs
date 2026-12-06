@@ -1458,6 +1458,7 @@ fn atlas_spot(g: &Game) -> (usize, f32, f32) {
 
 /// Atlas: faixa com as três regiões desenhadas (prédios, lago, rio), alfinete "VOCÊ", cartões
 /// das regiões e o atalho "Dormir agora".
+#[allow(clippy::type_complexity)]
 fn atlas_panel(p: &mut ChildSpawnerCommands, cx: &mut Cx) {
     window(p, cx, "Atlas do Vale Verde", 960.0, Some(Action::CloseAll), false, |b, cx| {
         let g = cx.game;
@@ -1670,7 +1671,7 @@ pub fn apply_actions(
     mut autosave: ResMut<Autosave>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let actions: Vec<Action> = pending.0.drain(..).collect();
+    let actions: Vec<Action> = std::mem::take(&mut pending.0);
     for action in actions {
         apply(action, &mut sim, &mut ui, &mut menu, &mut store, &mut autosave, &mut exit);
     }

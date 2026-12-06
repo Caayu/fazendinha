@@ -346,9 +346,10 @@ pub fn push_mine_prop(kit: &mut Kit, tile: u8, tx: i32, ty: i32, damage: u8, pal
     }
 }
 
-/// Testes da mina: paletas, os 100 andares jogados de ponta a ponta, elevador e props.
 #[cfg(test)]
 mod tests {
+    //! Testes da mina: paletas, os 100 andares jogados de ponta a ponta, elevador e props.
+    //!
     //! Os 100 andares, na estrutura e jogando: cada andar é gerado pelo núcleo, construído como
     //! cena HD-2D, minerado até a escada abrir e deixado andando até ela. Os testes usam o
     //! `Game` de verdade e a bancada `scene::testing::Rig` (as mesmas malhas do jogo, em
@@ -507,7 +508,7 @@ mod tests {
 
             // Andares múltiplos de 10: o baú em (18, 13) paga `100 + 20·andar` de ouro e vira
             // chão (`tiles::CAVE_FLOOR`, 41).
-            if floor % 10 == 0 {
+            if floor.is_multiple_of(10) {
                 let chest = (18, 13);
                 assert_eq!(tile(&game, chest), 49, "floor {floor}: chest");
                 let gold = game.gold;

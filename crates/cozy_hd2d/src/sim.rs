@@ -306,6 +306,7 @@ pub struct Hover {
 /// para agir). Caso contrário (teclado, cursor sobre a UI ou fora do mapa), o alvo é o tile à
 /// frente do jogador, sempre ao alcance. O alvo também é copiado para `Game::hover_tx/ty`
 /// (campos que o renderizador 2D usa; nenhum sistema do HD-2D os lê).
+#[allow(clippy::too_many_arguments)]
 pub fn update_hover(
     windows: Query<&Window, With<PrimaryWindow>>,
     cam_q: Query<(&Camera, &GlobalTransform), With<MainCamera>>,

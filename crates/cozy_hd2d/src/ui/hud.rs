@@ -705,7 +705,7 @@ pub fn update_hud(
 /// ou `&mut Visibility`, os filtros `With<X>`/`Without<Y>` mostram ao Bevy que nenhuma entidade
 /// aparece em duas consultas. `single_mut` devolve `Err` se não houver exatamente uma entidade.
 /// Diferente de `update_hud`, escreve posições sem comparar: elas mudam a cada quadro da puxada.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update_fishing_widget(
     sim: Res<SimResource>,
     ui: Res<UiState>,

@@ -543,7 +543,7 @@ pub fn push_meadow_tile(m: &mut MeshBuilder, game: &Game, map: MapId, field: &He
             m.colors.extend_from_slice(&[bot_c, bot_c, top_c]);
             m.indices.extend_from_slice(&[idx, idx + 1, idx + 2]);
         }
-        let blooms = season != Season::Inverno && !bush_tile && (s1 * 100.0) as u32 % 5 == 0;
+        let blooms = season != Season::Inverno && !bush_tile && ((s1 * 100.0) as u32).is_multiple_of(5);
         if blooms {
             let petal = match (tx.unsigned_abs() + ty.unsigned_abs() + k) % 4 {
                 0 => c(1.00, 0.96, 0.88),
@@ -1157,6 +1157,7 @@ pub fn push_window_box(kit: &mut Kit, x: f32, z: f32, y: f32, w: f32, season: Se
 ///   material descarta o verso dos triângulos, então uma superfície fina vista dos dois lados
 ///   precisa de duas faces;
 /// * a sanefa: uma faixa vertical de 0,19 pendurada na ponta.
+#[allow(clippy::too_many_arguments)]
 pub fn push_awning(kit: &mut Kit, x0: f32, x1: f32, z: f32, y: f32, depth: f32, a: [f32; 4], b: [f32; 4]) {
     let stripes = ((x1 - x0) / 0.32).round().max(2.0) as i32;
     // Largura real de cada listra (divide o vão por igual).

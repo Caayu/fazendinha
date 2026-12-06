@@ -385,6 +385,7 @@ pub struct DynamicSync {
 ///
 /// NPCs, animais, bichinhos, boia e chuva não são criados aqui: cada `sync_*` cria as suas
 /// entidades na primeira execução.
+#[allow(clippy::too_many_arguments)]
 pub fn setup_actors(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -761,7 +762,7 @@ pub fn update_camera(
 /// Vários `Query` pedem `&mut Transform` ou `&mut Visibility`; os `Without<...>` provam ao Bevy
 /// que nenhuma entidade aparece em dois deles, o que permite os empréstimos mutáveis
 /// simultâneos.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn sync_player(
     sim: Res<SimResource>,
     sprites: Res<SpriteAssets>,
@@ -1035,7 +1036,7 @@ pub fn sync_npcs(
 /// áurea): espalha números consecutivos sem padrão visível. Como depende só do tempo e do índice,
 /// a escolha é determinística e não guarda estado. O quadro é então buscado (ou renderizado) em
 /// `animal_material`; vacas têm 3 pelagens (`índice mod 3`).
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn sync_animals(
     mut commands: Commands,
     sim: Res<SimResource>,
@@ -1851,7 +1852,7 @@ pub fn sync_critters(mut commands: Commands, sim: Res<SimResource>, sprites: Res
 /// ao longo de Z: vai para o ponto médio entre `P(k0)` e `P(k1)`, gira para a direção
 /// `P(k1) - P(k0)` (`looking_to`) e é esticado em Z pelo comprimento, formando uma polilinha.
 /// O(segmentos) por quadro.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn sync_fishing(
     mut commands: Commands,
     sim: Res<SimResource>,
@@ -1936,6 +1937,7 @@ pub fn sync_fishing(
 /// traço (topo para -X). As sementes `i · 0,618...` (conjugado da razão áurea) espalham bem os
 /// valores de `frac`. Sem chuva, ou em interiores e na mina, todas ficam ocultas. O(gotas) por
 /// quadro.
+#[allow(clippy::too_many_arguments)]
 pub fn sync_weather(mut commands: Commands, sim: Res<SimResource>, sprites: Res<SpriteAssets>, active: Res<ActiveScene>, profile: Res<GraphicsProfile>, time: Res<Time>, mut meshes: ResMut<Assets<Mesh>>, cam_q: Query<&MainCamera>, mut q: Query<(&RainDrop, &mut Transform, &mut Visibility)>) {
     if q.is_empty() {
         let mesh = meshes.add(Cuboid::new(0.015, 0.42, 0.015));

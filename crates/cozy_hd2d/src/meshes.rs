@@ -250,6 +250,7 @@ impl MeshBuilder {
     /// tampa não reaproveita os vértices da lateral para manter a quina dura entre as duas. Não
     /// há tampa de baixo (fica apoiada no chão). Vértices: `2(sides + 1)`, mais `2·sides + 1`
     /// com tampa.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_tapered_cylinder(
         &mut self,
         base_center: Vec3,
@@ -340,6 +341,7 @@ impl MeshBuilder {
     /// `(c·7 mod 5)` percorre 0, 2, 4, 1, 3, ... (uma sequência que parece aleatória), então as
     /// fiadas alternam entre 0,88 e 1,08 do tom de base, ficando um pouco mais claras perto da
     /// cumeeira; cada canal é limitado a 1. Custo: `3 + 3·courses` quads.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_shingled_gable_roof(
         &mut self,
         x0: f32,
@@ -431,6 +433,7 @@ impl MeshBuilder {
     /// `facing_pos_x` escolhe para que lado a face aponta (`+X` ou `-X`); a normal é fixada
     /// nesse eixo e a ordem dos índices é invertida conforme o lado, para que o triângulo seja
     /// anti-horário visto de fora. UVs: os cantos do beiral embaixo, a ponta no meio do topo.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_gable_wall_triangle(
         &mut self,
         x: f32,
@@ -491,6 +494,7 @@ impl MeshBuilder {
     /// Cor: `h = cos φ · 0,5 + 0,5` (1 no topo, 0 na base); de 0 a 0,5 vai de `bottom_col` a
     /// `mid_col`, de 0,5 a 1 vai de `mid_col` a `top_col`. Vértices: `(rings + 1)(sectors + 1)`
     /// (linha e coluna repetidas na costura e nos polos); triângulos: `2·rings·sectors`.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_foliage_lobe(
         &mut self,
         center: Vec3,

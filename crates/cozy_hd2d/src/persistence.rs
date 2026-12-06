@@ -1213,7 +1213,7 @@ mod tests {
     fn relative_times_read_naturally() {
         assert_eq!(relative_time(0, 10), "ainda não salvo");
         assert_eq!(relative_time(1_000, 31_000), "salvo agora há pouco");
-        assert_eq!(relative_time(0 + 1, 1 + 5 * 60_000), "salvo há 5 min");
+        assert_eq!(relative_time(1, 1 + 5 * 60_000), "salvo há 5 min");
         assert_eq!(relative_time(1, 1 + 86_400_000), "salvo há 1 dia");
     }
 

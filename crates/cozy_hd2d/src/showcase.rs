@@ -62,6 +62,7 @@ use crate::{
 /// Acrescenta três animais (ovelha, galinha, vaca) se houver menos de 4, dá amizade a dois
 /// moradores, XP e pontos de habilidade, duas receitas, mina até o andar 35 e esvazia o resumo
 /// da manhã.
+#[allow(clippy::type_complexity)]
 pub fn create_showcase_game() -> Game {
     let mut game = Game::new();
     game.map = MapId::Farm;

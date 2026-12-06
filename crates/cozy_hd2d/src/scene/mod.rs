@@ -725,6 +725,7 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
 /// o modo (interior / noite / dia) muda, guardado em `last_mode`. Pegar um asset com `get_mut`
 /// o marca como modificado e faz o Bevy reenviá-lo à GPU; fazer isso todo quadro seria
 /// desperdício.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn animate_scene_fx(
     time: Res<Time>,
     sim: Res<SimResource>,

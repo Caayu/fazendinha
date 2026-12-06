@@ -478,7 +478,7 @@ fn wall_shelf(kit: &mut Kit, x0: f32, x1: f32, y: f32, wood: [f32; 4], seed: u32
         let col = goods[i % goods.len()];
         if bottles {
             kit.gloss.push_tapered_cylinder(Vec3::new(x + w * 0.5, y, 2.16), h + 0.08, 0.06, 0.035, 8, shade(col, 0.6), col);
-        } else if i % 3 == 0 {
+        } else if i.is_multiple_of(3) {
             kit.gloss.push_tapered_cylinder(Vec3::new(x + w * 0.5, y, 2.16), h, w * 0.45, w * 0.42, 10, col, shade(col, 1.15));
         } else {
             kit.solid.push_box(Vec3::new(x, y, 2.06), Vec3::new(x + w, y + h, 2.28), col);

@@ -307,13 +307,13 @@ fn tile_hash(tx: i32, ty: i32) -> u32 {
 /// * `season`: paleta da grama, das flores e dos frutos;
 /// * `tick`: relógio de animação (água, fogão, irrigador).
 ///
-/// O corpo tem dois `match` em sequência, como camadas:
+/// O desenho é feito em duas camadas, cada uma um `match` na sua própria função:
 ///
 /// ```text
-/// 1º match — piso: pinta o chão do tile. Objetos que ficam "em cima" de um piso entram no
+/// 1º match — piso (`draw_tile_floor`): pinta o chão do tile. Objetos que ficam "em cima" de um piso entram no
 ///            grupo desse piso (poço e cerca sobre grama, cama e balcão sobre madeira,
 ///            ninho sobre palha). Ids sem grupo caem em `_` e ganham grama lisa.
-/// 2º match — objeto: desenha o objeto por cima do piso (cerca, poço, cama, fogão...).
+/// 2º match — objeto (`draw_tile_object`): desenha o objeto por cima do piso (cerca, poço, cama, fogão...).
 /// ```
 ///
 /// Auto-tiling: tiles que formam regiões contínuas (terra, calçamento, água, cerca, tapete)
@@ -348,6 +348,76 @@ pub fn draw_tile(
         Season::Outono => (hex(0xB88A3E), hex(0xCFA04E), hex(0x996F2E)),
         Season::Inverno => (hex(0xBFD6DC), hex(0xD8EBEF), hex(0x9FBAC4)),
     };
+
+    let art = TileArt {
+        sx,
+        sy,
+        tx,
+        ty,
+        tile,
+        neighbors,
+        map,
+        season,
+        tick,
+        h,
+        grass: (grass_base, grass_hi, grass_lo),
+    };
+    draw_tile_floor(cv, &art);
+    draw_tile_object(cv, &art);
+}
+
+/// Tudo o que `draw_tile` sabe sobre o tile que está desenhando, calculado uma vez e repassado
+/// às duas camadas (`draw_tile_floor` e `draw_tile_object`).
+///
+/// Existe para as camadas serem funções separadas sem listas de 11 parâmetros. É `Copy` (só
+/// números e enums pequenos, 40 bytes), então passar `&TileArt` ou copiar custa o mesmo que os
+/// argumentos soltos de antes. Os campos repetem os parâmetros homônimos de `draw_tile`.
+#[derive(Clone, Copy)]
+struct TileArt {
+    /// Canto superior esquerdo do tile na tela, em pixels.
+    sx: i32,
+    /// Ver `sx`.
+    sy: i32,
+    /// Coordenadas do tile no mapa (alimentam detalhes que dependem da posição).
+    tx: i32,
+    /// Ver `tx`.
+    ty: i32,
+    /// Id do catálogo `crate::tiles`.
+    tile: u8,
+    /// Máscara de vizinhos que conectam (N = 1, L = 2, S = 4, O = 8).
+    neighbors: u8,
+    /// Mapa atual: variações de paleta dos interiores.
+    map: MapId,
+    /// Estação: paleta da grama, das flores e dos frutos.
+    season: Season,
+    /// Relógio de animação, em quadros.
+    tick: u32,
+    /// `tile_hash(tx, ty)`: bits pseudoaleatórios fixos deste tile.
+    h: u32,
+    /// Paleta da grama da estação: (base, realce, sombra), em `0xAARRGGBB`.
+    grass: (u32, u32, u32),
+}
+
+/// 1ª camada de `draw_tile`: pinta o piso do tile (grama, terra, calçamento, água, madeira,
+/// parede, palha). Objetos que ficam sobre um piso entram no grupo desse piso; ids sem grupo
+/// ganham grama lisa. O objeto em si vem depois, em `draw_tile_object`.
+///
+/// Corpo movido sem alteração de `draw_tile` (o teste dourado `draw_tile_output_is_unchanged`
+/// prova que nenhum pixel mudou).
+fn draw_tile_floor(cv: &mut Canvas, t: &TileArt) {
+    let TileArt {
+        sx,
+        sy,
+        tx,
+        ty,
+        tile,
+        neighbors,
+        map,
+        season,
+        tick,
+        h,
+        grass: (grass_base, grass_hi, grass_lo),
+    } = *t;
 
     // ---- 1º match: o piso ----
     match tile {
@@ -726,6 +796,25 @@ pub fn draw_tile(
             cv.rect(sx, sy, 16, 16, grass_base);
         }
     }
+}
+
+/// 2ª camada de `draw_tile`: desenha o objeto por cima do piso já pintado (cerca, poço, cama,
+/// fogão, balcão, decorações, irrigadores...). Tiles sem objeto não fazem nada aqui.
+///
+/// Corpo movido sem alteração de `draw_tile`, como em `draw_tile_floor`.
+fn draw_tile_object(cv: &mut Canvas, t: &TileArt) {
+    let TileArt {
+        sx,
+        sy,
+        tx,
+        tile,
+        neighbors,
+        map,
+        season,
+        tick,
+        h,
+        ..
+    } = *t;
 
     // ---- 2º match: o objeto por cima do piso ----
     match tile {

@@ -128,7 +128,7 @@ impl Game {
                     };
                     let vx = (dx / len) * speed * dt;
                     let vy = (dy / len) * speed * dt;
-                    self.walk_anim += dt * 9.0;
+                    self.walk_anim = advance_phase(self.walk_anim, dt * 9.0, WALK_ANIM_PERIOD);
 
                     // Um eixo de cada vez: se o x bate numa parede, o y ainda anda — é isso
                     // que faz o jogador deslizar rente a obstáculos em vez de grudar neles.

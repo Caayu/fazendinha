@@ -309,7 +309,7 @@ impl Game {
             a.dir = if a.vx >= 0.0 { 3 } else { 2 };
         }
         if a.vx.abs() + a.vy.abs() > 0.1 {
-            a.anim_phase += dt * 7.0;
+            a.anim_phase = advance_phase(a.anim_phase, dt * 7.0, ANIM_PHASE_PERIOD);
         }
     }
 

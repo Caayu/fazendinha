@@ -180,7 +180,8 @@ impl Game {
     pub(super) fn tick_villager(&mut self, i: usize, dt: f32, bump: Option<(Blocker, f32, f32)>) {
         // Fase de animação do aldeão; corre sempre (hoje nenhum renderizador a usa para
         // aldeões — só a dos animais é lida).
-        self.npcs[i].anim_phase += dt * 2.0;
+        self.npcs[i].anim_phase =
+            advance_phase(self.npcs[i].anim_phase, dt * 2.0, ANIM_PHASE_PERIOD);
         if self.npcs[i].map != MapId::Town {
             self.npcs[i].walk_anim = 0.0;
             self.traffic.npc_yield[i] = Yield::default();
@@ -223,7 +224,7 @@ impl Game {
             if moved {
                 n.x = to.0;
                 n.y = to.1;
-                n.walk_anim += dt * 6.5;
+                n.walk_anim = advance_phase(n.walk_anim, dt * 6.5, WALK_ANIM_PERIOD);
                 n.dir = if y.vx.abs() > y.vy.abs() {
                     if y.vx > 0.0 {
                         3
@@ -300,7 +301,7 @@ impl Game {
         if let Some((nx, ny)) = moved_to {
             n.x = nx;
             n.y = ny;
-            n.walk_anim += dt * 6.5;
+            n.walk_anim = advance_phase(n.walk_anim, dt * 6.5, WALK_ANIM_PERIOD);
         } else {
             n.walk_anim = 0.0;
         }

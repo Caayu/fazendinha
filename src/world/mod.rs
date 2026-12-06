@@ -80,6 +80,41 @@ mod warps;
 /// Também define o índice `y * FARM_W + x` dos canteiros gravado no save (`PLOTS` em `save.rs`):
 /// mudar o valor invalida saves antigos.
 pub const FARM_W: usize = 44;
+
+/// Período das fases de caminhada (`Game::walk_anim`, `NpcState::walk_anim`): depois de 36
+/// unidades o ciclo visível se repete igual nos dois frontends.
+///
+/// Por que 36: o 2D desenha o quadro `walk_anim as u8 & 3` (período 4); o HD-2D usa
+/// `walk_anim / 4,5` para o jogador e `walk_anim / 3,6` para os aldeões (períodos 4,5 e 3,6).
+/// 36 é o menor múltiplo comum de 4, 4,5 e 3,6, então subtrair 36 não muda nenhum quadro.
+///
+/// Por que existe (AUD-16): sem a volta, o contador crescia sem limite; `walk_anim as u8`
+/// **satura** em 255 (conversões float→inteiro em Rust param no máximo do tipo, não dão a
+/// volta), e `255 & 3 = 3` congelava a caminhada do 2D depois de 255 / 9 ≈ 28,3 s andando sem
+/// parar (≈ 39 s para os aldeões, que somam 6,5/s). Mesmo sem o `as u8`, um `f32` que só cresce
+/// perde precisão: perto de 2²¹ o passo de 0,15 por quadro some no arredondamento.
+pub const WALK_ANIM_PERIOD: f32 = 36.0;
+
+/// Período da fase de animação dos animais (`Animal::anim_phase`) e dos aldeões
+/// (`NpcState::anim_phase`). 16 é múltiplo de 2 (o 2D usa `anim_phase as i32 & 1`) e de 3,2 (o
+/// HD-2D usa `anim_phase · 1,25 mod 4`), então a volta não muda nenhum quadro. Mesmo motivo de
+/// `WALK_ANIM_PERIOD`: a fase só crescia, sem nunca voltar a 0.
+pub const ANIM_PHASE_PERIOD: f32 = 16.0;
+
+/// Avança um contador de fase cíclico em `delta` e o mantém em (0, `period`].
+///
+/// Subtrai o período (em vez de `rem_euclid`) só quando passa dele: o resultado nunca é 0 para
+/// `delta > 0`, o que importa porque `walk_anim > 0` significa "andando". Igual a `period` conta
+/// como o começo do ciclo seguinte (mesmo quadro de 0). Supõe `delta < period`, o que vale com
+/// folga: `tick` limita `dt` a 0,05 s, e o maior passo é 9 × 0,05 = 0,45. O(1).
+pub fn advance_phase(phase: f32, delta: f32, period: f32) -> f32 {
+    let next = phase + delta;
+    if next > period {
+        next - period
+    } else {
+        next
+    }
+}
 /// Altura da fazenda, em tiles.
 pub const FARM_H: usize = 32;
 /// Largura da Vila Mineral, em tiles.
@@ -195,11 +230,12 @@ pub struct Game {
     ///
     /// Define o tile à frente (`front_tile`), alvo padrão das ações.
     pub pdir: u8,
-    /// Fase da animação de caminhada do jogador.
+    /// Fase da animação de caminhada do jogador, em (0, `WALK_ANIM_PERIOD`] enquanto ele anda.
     ///
-    /// Cresce 9 unidades por segundo real enquanto ele anda e volta a 0 quando para. O renderizador
-    /// 2D usa a parte inteira módulo 4 como quadro do sprite; o HD-2D a divide por 4,5 para achar o
-    /// quadro do clipe de caminhada.
+    /// Cresce 9 unidades por segundo real enquanto ele anda (`advance_phase`, que dá a volta em
+    /// 36) e volta a 0 quando para. O renderizador 2D usa a parte inteira módulo 4 como quadro do
+    /// sprite; o HD-2D a divide por 4,5 para achar o quadro do clipe de caminhada. `> 0` também
+    /// quer dizer "andando" para o animador do HD-2D.
     pub walk_anim: f32,
     /// Segundos reais que ainda faltam do gesto de ferramenta (0,22 s a 0,32 s ao usar uma).
     ///
@@ -413,6 +449,10 @@ mod traffic_tests;
 /// Mochila cheia, cocho e regador: regressões do AUD-03, AUD-07 e AUD-10.
 #[cfg(test)]
 mod inventory_tests;
+
+/// Caminhada longa sem congelar: regressão do AUD-16.
+#[cfg(test)]
+mod anim_tests;
 
 /// `Game::default()` é o mesmo que `Game::new()`.
 impl Default for Game {

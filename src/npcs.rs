@@ -289,12 +289,18 @@ pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
                 || x == ITEM_CROP_BASE + CropKind::Sunflower as u16
                 || x == ITEM_CROP_BASE + CropKind::Melon as u16
                 || x == ITEM_JUICE
-                || x == ITEM_CAKE => (85, 2),
+                || x == ITEM_CAKE =>
+            {
+                (85, 2)
+            }
             x if x == ITEM_WILDFLOWER
                 || x == ITEM_CROP_BASE + CropKind::Blueberry as u16
                 || x == ITEM_GOLDEN_EGG
                 || x == ITEM_GOLDEN_MILK
-                || x == ITEM_OMELET => (50, 1),
+                || x == ITEM_OMELET =>
+            {
+                (50, 1)
+            }
             _ => (25, 0),
         },
         NPC_ANN => match item {
@@ -302,12 +308,18 @@ pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
                 || x == ITEM_OMELET
                 || x == ITEM_GOLDEN_EGG
                 || x == ITEM_CROP_BASE + CropKind::Tomato as u16
-                || x == ITEM_CROP_BASE + CropKind::Strawberry as u16 => (85, 2),
+                || x == ITEM_CROP_BASE + CropKind::Strawberry as u16 =>
+            {
+                (85, 2)
+            }
             x if x == ITEM_EGG
                 || x == ITEM_MILK
                 || x == ITEM_CROP_BASE + CropKind::Potato as u16
                 || x == ITEM_CROP_BASE + CropKind::Corn as u16
-                || x == ITEM_BREAD => (50, 1),
+                || x == ITEM_BREAD =>
+            {
+                (50, 1)
+            }
             _ => (25, 0),
         },
         NPC_POPURI => match item {
@@ -315,12 +327,18 @@ pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
                 || x == ITEM_WILDFLOWER
                 || x == ITEM_CROP_BASE + CropKind::Strawberry as u16
                 || x == ITEM_GOLDEN_EGG
-                || x == ITEM_CROP_BASE + CropKind::Blueberry as u16 => (85, 2),
+                || x == ITEM_CROP_BASE + CropKind::Blueberry as u16 =>
+            {
+                (85, 2)
+            }
             x if x == ITEM_EGG
                 || x == ITEM_CAKE
                 || x == ITEM_CROP_BASE + CropKind::Melon as u16
                 || x == ITEM_CROP_BASE + CropKind::Carrot as u16
-                || x == ITEM_WOOL => (50, 1),
+                || x == ITEM_WOOL =>
+            {
+                (50, 1)
+            }
             _ => (25, 0),
         },
         NPC_CLIFF => match item {
@@ -328,12 +346,18 @@ pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
                 || x == ITEM_BREAD
                 || x == ITEM_CROP_BASE + CropKind::Corn as u16
                 || x == ITEM_CROP_BASE + CropKind::Eggplant as u16
-                || x == ITEM_CROP_BASE + CropKind::Carrot as u16 => (85, 2),
+                || x == ITEM_CROP_BASE + CropKind::Carrot as u16 =>
+            {
+                (85, 2)
+            }
             x if x == ITEM_CROP_BASE + CropKind::Tomato as u16
                 || x == ITEM_CROP_BASE + CropKind::Potato as u16
                 || x == ITEM_MILK
                 || x == ITEM_CROP_BASE + CropKind::Pumpkin as u16
-                || x == ITEM_JUICE => (50, 1),
+                || x == ITEM_JUICE =>
+            {
+                (50, 1)
+            }
             _ => (25, 0),
         },
         NPC_GRAY => match item {
@@ -341,12 +365,18 @@ pub fn evaluate_gift(npc_id: usize, item: u16) -> (u16, u8) {
                 || x == ITEM_CROP_BASE + CropKind::Pumpkin as u16
                 || x == ITEM_CROP_BASE + CropKind::Potato as u16
                 || x == ITEM_CROP_BASE + CropKind::Corn as u16
-                || x == ITEM_CAKE => (85, 2),
+                || x == ITEM_CAKE =>
+            {
+                (85, 2)
+            }
             x if x == ITEM_STONE
                 || x == ITEM_BREAD
                 || x == ITEM_EGG
                 || x == ITEM_CROP_BASE + CropKind::Cauliflower as u16
-                || x == ITEM_JUICE => (50, 1),
+                || x == ITEM_JUICE =>
+            {
+                (50, 1)
+            }
             _ => (25, 0),
         },
         _ => (35, 1),
@@ -384,7 +414,12 @@ pub fn heart_color_name(hearts: u16) -> &'static str {
 /// `Game::talk_to_npc`, ao receber o subtítulo. Assim a mesma função serve ao jogo e às vitrines
 /// do HD-2D (`showcase.rs`) sem efeitos colaterais. O `_` final de cada `match` cobre o último
 /// pretendente (Gray) ou, na fala do dia a dia, o último vendedor (Doug).
-pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) -> (&'static str, Option<&'static str>) {
+pub fn get_dialogue(
+    npc: &NpcState,
+    season: Season,
+    weather: Weather,
+    hour: u8,
+) -> (&'static str, Option<&'static str>) {
     // Corações inteiros (0..=10).
     let hearts = npc.points / 100;
 
@@ -398,7 +433,10 @@ pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) 
                 NPC_CLIFF => "✨ [Evento de 2 Corações] Cliff olha para o horizonte: 'Eu costumava viajar sem rumo... mas ver sua dedicação na fazenda me faz querer criar raízes aqui na Vila Mineral.'",
                 _ => "✨ [Evento de 2 Corações] Gray ajeita o boné, tímido: 'O avô Saibara elogiou o jeito que você usa suas ferramentas. Eu também estou me esforçando na forja... para te ajudar sempre.'",
             };
-            return (ev, Some("Novo Evento de Coração desbloqueado! (+20 Afeição)"));
+            return (
+                ev,
+                Some("Novo Evento de Coração desbloqueado! (+20 Afeição)"),
+            );
         }
         if hearts >= 4 && (npc.heart_events_seen & 2) == 0 {
             let ev = match npc.id {
@@ -408,7 +446,10 @@ pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) 
                 NPC_CLIFF => "💜 [Evento de 4 Corações] Cliff sorri com ternura: 'Guardei uma folha dourada da praça para te entregar. Estar ao seu lado virou minha parte favorita do dia.'",
                 _ => "💜 [Evento de 4 Corações] Gray te mostra um pequeno pingente polido: 'Forjei isso nas horas vagas... Ainda não está perfeito, mas fiz pensando em você.'",
             };
-            return (ev, Some("Evento de 4 Corações! O laço entre vocês cresceu!"));
+            return (
+                ev,
+                Some("Evento de 4 Corações! O laço entre vocês cresceu!"),
+            );
         }
         if hearts >= 6 && (npc.heart_events_seen & 4) == 0 {
             let ev = match npc.id {
@@ -418,7 +459,10 @@ pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) 
                 NPC_CLIFF => "💙 [Evento de 6 Corações] Cliff respira fundo: 'Eu não sou mais um viajante de passagem. Meu lar agora é onde você estiver.'",
                 _ => "💙 [Evento de 6 Corações] Gray tira o boné e sorri aberto pela primeira vez: 'Com você eu não preciso esconder o que sinto. Você mudou os meus dias.'",
             };
-            return (ev, Some("6 Corações! Já é possível namorar entregando o Buquê de Flores!"));
+            return (
+                ev,
+                Some("6 Corações! Já é possível namorar entregando o Buquê de Flores!"),
+            );
         }
         if hearts >= 8 && (npc.heart_events_seen & 8) == 0 {
             let ev = match npc.id {
@@ -428,7 +472,10 @@ pub fn get_dialogue(npc: &NpcState, season: Season, weather: Weather, hour: u8) 
                 NPC_CLIFF => "❤️ [Evento de 8 Corações] Cliff sussurra emocionado: 'Se você quiser construir uma vida juntos na fazenda... meu coração já é todo seu.'",
                 _ => "❤️ [Evento de 8 Corações] Gray fala com voz firme e doce: 'Eu prometo proteger nossa felicidade todos os dias. Se um dia me trouxer uma Pena Azul... já sabe minha resposta.'",
             };
-            return (ev, Some("8 Corações! A Pena Azul no Armazém permite pedir em casamento!"));
+            return (
+                ev,
+                Some("8 Corações! A Pena Azul no Armazém permite pedir em casamento!"),
+            );
         }
     }
 

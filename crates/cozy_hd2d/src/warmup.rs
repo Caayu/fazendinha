@@ -88,8 +88,12 @@ pub struct PipelineBacklog {
 /// cache). `Ordering::Relaxed` basta: são contadores independentes, lidos só como estimativa.
 /// Custo: percorre a lista de pipelines duas vezes por quadro (O(pipelines)).
 fn count_pipelines(cache: Res<PipelineCache>, backlog: Res<PipelineBacklog>) {
-    backlog.total.store(cache.pipelines().count(), Ordering::Relaxed);
-    backlog.waiting.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
+    backlog
+        .total
+        .store(cache.pipelines().count(), Ordering::Relaxed);
+    backlog
+        .waiting
+        .store(cache.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
 /// Plugin que liga o mundo de renderização ao pré-aquecimento.
@@ -108,7 +112,9 @@ impl Plugin for WarmUpPlugin {
         let backlog = PipelineBacklog::default();
         app.insert_resource(backlog.clone());
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-            render_app.insert_resource(backlog).add_systems(Render, count_pipelines.in_set(RenderSystems::Cleanup));
+            render_app
+                .insert_resource(backlog)
+                .add_systems(Render, count_pipelines.in_set(RenderSystems::Cleanup));
         }
     }
 }
@@ -144,7 +150,9 @@ pub fn warmup_steps() -> Vec<Step> {
         step("farm_rain", Farm, (12.5, 12.4), 660.0).weather(Weather::Rainy),
         step("farm_rain_night", Farm, (12.5, 12.4), 1260.0).weather(Weather::Rainy),
         step("farm_breeze", Farm, (31.5, 10.0), 750.0).weather(Weather::Breezy),
-        step("farm_pond_fishing", Farm, (9.2, 24.8), 630.0).overlay(Overlay::Fishing).dir(2),
+        step("farm_pond_fishing", Farm, (9.2, 24.8), 630.0)
+            .overlay(Overlay::Fishing)
+            .dir(2),
         step("farm_zoomed_out", Farm, (20.0, 14.0), 720.0).zoom(19.0),
         step("town_day", Town, (20.5, 16.5), 720.0),
         step("town_night", Town, (21.0, 16.0), 1250.0),
@@ -166,7 +174,9 @@ pub fn warmup_steps() -> Vec<Step> {
         step("farm_summer", Farm, (12.5, 12.0), 720.0).season(Season::Verao),
         step("farm_autumn", Farm, (12.5, 12.0), 720.0).season(Season::Outono),
         step("farm_winter", Farm, (12.5, 12.0), 720.0).season(Season::Inverno),
-        step("farm_winter_snow_night", Farm, (12.5, 12.0), 1260.0).season(Season::Inverno).weather(Weather::Rainy),
+        step("farm_winter_snow_night", Farm, (12.5, 12.0), 1260.0)
+            .season(Season::Inverno)
+            .weather(Weather::Rainy),
     ]
 }
 
@@ -253,7 +263,14 @@ impl WarmUp {
 /// `MainMenu` (onde nenhum caminho de gravação de save está ativo), fecha painéis, esconde o HUD
 /// e publica o progresso em `UiState::loading` (para o painel) e em `PROGRESS` (para a página).
 /// `now` é o instante atual, guardado como início do passo.
-fn show_step(warm: &mut WarmUp, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, cam: &mut MainCamera, now: Instant) {
+fn show_step(
+    warm: &mut WarmUp,
+    sim: &mut SimResource,
+    ui: &mut UiState,
+    menu: &mut MenuState,
+    cam: &mut MainCamera,
+    now: Instant,
+) {
     let s = warm.steps[warm.index].clone();
     apply_step(&s, sim, ui, menu, cam);
     // O menu principal mantém desligados todos os caminhos de gravação e esconde o HUD; o
@@ -319,7 +336,9 @@ pub fn drive_warmup(
         return;
     }
     // A câmera é criada no `Startup`; sem ela ainda não há o que mostrar.
-    let Ok(mut cam) = cam_q.single_mut() else { return };
+    let Ok(mut cam) = cam_q.single_mut() else {
+        return;
+    };
     let now = Instant::now();
     let total = backlog.total.load(Ordering::Relaxed);
     let waiting = backlog.waiting.load(Ordering::Relaxed);
@@ -352,7 +371,9 @@ pub fn drive_warmup(
         warm.stable += 1;
     }
     // Segundos reais desde o início deste visual.
-    let elapsed = warm.step_started.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+    let elapsed = warm
+        .step_started
+        .map_or(0.0, |t| now.duration_since(t).as_secs_f32());
     let timed_out = elapsed > STEP_TIMEOUT_S;
     if !(warm.frames >= MIN_FRAMES && warm.stable >= STABLE_FRAMES) && !timed_out {
         return;
@@ -383,7 +404,9 @@ pub fn drive_warmup(
     menu.page = saved.page;
     cam.viewport_height = saved.zoom;
     // Duração total em segundos reais.
-    let seconds = warm.started.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
+    let seconds = warm
+        .started
+        .map_or(0.0, |t| now.duration_since(t).as_secs_f32());
     // Quantas cenas foram construídas durante o pré-aquecimento.
     let builds = cache.build_log.len();
     cache.build_log.clear();
@@ -392,14 +415,25 @@ pub fn drive_warmup(
     telemetry.mark();
     // JSON montado à mão com `format!` (sem dependência de serde): `{{`/`}}` são chaves
     // literais dentro do `format!`.
-    let looks: Vec<String> = warm.log.iter().map(|(n, ms, added, t)| format!("{{\"look\":\"{n}\",\"ms\":{ms:.0},\"new_pipelines\":{added},\"timed_out\":{t}}}")).collect();
+    let looks: Vec<String> = warm
+        .log
+        .iter()
+        .map(|(n, ms, added, t)| {
+            format!(
+                "{{\"look\":\"{n}\",\"ms\":{ms:.0},\"new_pipelines\":{added},\"timed_out\":{t}}}"
+            )
+        })
+        .collect();
     let json = format!(
         "{{\"enabled\":true,\"seconds\":{seconds:.2},\"frames\":{frames},\"worst_frame_ms\":{worst:.1},\"frames_over_50ms\":{stutters},\"pipelines_before\":{},\"pipelines_after\":{},\"scene_builds\":{builds},\"looks\":[{}]}}",
         warm.first_total,
         warm.last_total,
         looks.join(",")
     );
-    info!("warm-up finished in {seconds:.2} s: {} pipelines, {frames} frames, worst {worst:.1} ms", warm.last_total);
+    info!(
+        "warm-up finished in {seconds:.2} s: {} pipelines, {frames} frames, worst {worst:.1} ms",
+        warm.last_total
+    );
     if let Ok(mut r) = REPORT.lock() {
         *r = json;
     }

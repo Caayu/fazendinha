@@ -47,9 +47,9 @@
 //! * tempo em **segundos reais** (`dt`) ou em **minutos de jogo** (`Game::minutes`; o relógio anda
 //!   7 minutos de jogo por segundo real).
 
-use crate::npcs::*;
 use crate::cooking::*;
 use crate::mine::{MINE_FLOORS, MINE_H, MINE_W};
+use crate::npcs::*;
 use crate::progression::{PlacedDecoration, PlacedStructure, SKILL_COUNT};
 use crate::render::*;
 use crate::types::*;
@@ -655,7 +655,11 @@ impl Game {
                 p.x = wx + r1 * 4.0;
                 p.y = wy + r2 * 3.0;
                 p.vx = r1 * 26.0;
-                p.vy = if kind == 1 || kind == 5 { -18.0 - (r2.abs() * 10.0) } else { r2 * 28.0 - 10.0 };
+                p.vy = if kind == 1 || kind == 5 {
+                    -18.0 - (r2.abs() * 10.0)
+                } else {
+                    r2 * 28.0 - 10.0
+                };
                 p.max_life = if kind == 1 { 1.1 } else { 0.55 };
                 p.life = p.max_life;
                 p.color = color;

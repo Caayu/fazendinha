@@ -92,7 +92,14 @@ impl HeldCommands {
     /// `now` é o tempo do Bevy em segundos (`Time::elapsed_secs`). Efeitos: pode mudar o `Game`
     /// (quando roda o comando) ou o estado do animador e do portão de impacto (quando adianta o
     /// impacto). Manter a ordem da fila evita que um comando novo "fure" a fila.
-    pub fn submit(&mut self, cmd: WorldCommand, game: &mut Game, anim: &mut PlayerAnim, gate: &mut ImpactGate, now: f32) {
+    pub fn submit(
+        &mut self,
+        cmd: WorldCommand,
+        game: &mut Game,
+        anim: &mut PlayerAnim,
+        gate: &mut ImpactGate,
+        now: f32,
+    ) {
         if !self.0.is_empty() || anim.impact_pending(now, gate) {
             anim.land_now(now, gate);
             self.0.push(cmd);
@@ -107,7 +114,13 @@ impl HeldCommands {
     /// Chamada por `gameplay_input` uma vez por quadro, antes de processar entrada nova: em cada
     /// quadro, ou um impacto pendente é adiantado ou um comando da fila roda (nunca os dois).
     /// `remove(0)` é O(n), mas a fila tem poucos itens.
-    pub fn dispatch(&mut self, game: &mut Game, anim: &mut PlayerAnim, gate: &mut ImpactGate, now: f32) {
+    pub fn dispatch(
+        &mut self,
+        game: &mut Game,
+        anim: &mut PlayerAnim,
+        gate: &mut ImpactGate,
+        now: f32,
+    ) {
         if self.0.is_empty() {
             return;
         }
@@ -322,7 +335,17 @@ pub fn update_hover(
     if cursor_moved.read().count() > 0 || touches.any_just_pressed() {
         ui.mouse_mode = true;
     }
-    let movement = [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD, KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::Space];
+    let movement = [
+        KeyCode::KeyW,
+        KeyCode::KeyA,
+        KeyCode::KeyS,
+        KeyCode::KeyD,
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowRight,
+        KeyCode::Space,
+    ];
     if keys.any_just_pressed(movement) {
         ui.mouse_mode = false;
     }
@@ -332,7 +355,10 @@ pub fn update_hover(
         // O dedo nas telas de toque, senão o cursor do mouse (o mesmo caminho de ponteiro para
         // os dois). O dedo vence: num notebook com tela de toque o cursor parado do mouse pode
         // estar sobre a janela.
-        if let Some(pos) = touches.first_pressed_position().or_else(|| window.cursor_position()) {
+        if let Some(pos) = touches
+            .first_pressed_position()
+            .or_else(|| window.cursor_position())
+        {
             if let Ok(ray) = camera.viewport_to_world(cam_tf, pos) {
                 if let Some(d) = ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y)) {
                     let hit = ray.get_point(d);
@@ -342,7 +368,9 @@ pub fn update_hover(
         }
     }
     // Tile sob o cursor, com o mesmo arredondamento do núcleo (`floor` e `>> 4`).
-    let cursor_tile = hover.cursor_sim.map(|(x, y)| world_to_tile(crate::coords::sim_to_world(x, y)));
+    let cursor_tile = hover
+        .cursor_sim
+        .map(|(x, y)| world_to_tile(crate::coords::sim_to_world(x, y)));
     // Dimensões do mapa atual, em tiles.
     let (w, h) = game.map_dims(game.map);
     let inside = |t: (i32, i32)| t.0 >= 0 && t.1 >= 0 && t.0 < w as i32 && t.1 < h as i32;
@@ -458,7 +486,8 @@ pub fn gameplay_input(
     // Comandos de mundo novos: rodam na hora, a não ser que o impacto de uma ação anterior
     // ainda esteja por vir. A closure captura `held_cmds`, `anim`, `gate` e `now` por
     // referência; o `Game` é passado a cada chamada porque também é usado fora dela.
-    let mut submit = |cmd: WorldCommand, game: &mut Game| held_cmds.submit(cmd, game, &mut anim, &mut gate, now);
+    let mut submit =
+        |cmd: WorldCommand, game: &mut Game| held_cmds.submit(cmd, game, &mut anim, &mut gate, now);
 
     // Atalhos de painel (as mesmas letras do jogo 2D): a mesma tecla abre e fecha; abrir um
     // painel fecha os modais da simulação.
@@ -472,13 +501,31 @@ pub fn gameplay_input(
         (KeyCode::KeyG, Panel::MineLift),
     ] {
         if keys.just_pressed(key) {
-            ui.panel = if ui.panel == Some(panel) { None } else { Some(panel) };
+            ui.panel = if ui.panel == Some(panel) {
+                None
+            } else {
+                Some(panel)
+            };
             game.close_modals();
         }
     }
 
     // `1`..`9` escolhem os espaços 0..8 da hotbar e `0` o espaço 9.
-    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0].into_iter().enumerate() {
+    for (i, key) in [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+        KeyCode::Digit0,
+    ]
+    .into_iter()
+    .enumerate()
+    {
         if keys.just_pressed(key) {
             game.select_slot(i);
         }
@@ -536,7 +583,8 @@ pub fn gameplay_input(
 
     // O clique pertence ao mundo: sem painel, ponteiro fora da UI, clique não consumido, sem
     // modal da simulação.
-    let world = ui.panel.is_none() && !ui.cursor_over_ui && !ui.click_consumed && !game.modal_open();
+    let world =
+        ui.panel.is_none() && !ui.cursor_over_ui && !ui.click_consumed && !game.modal_open();
     if world && !reeling {
         if left_pressed {
             ui.mouse_mode = true;
@@ -548,14 +596,28 @@ pub fn gameplay_input(
                 // Tile do clique com o mesmo arredondamento de `Game::click_world`.
                 let tile = ((wx.floor() as i32) >> 4, (wy.floor() as i32) >> 4);
                 if game.click_target(tile.0, tile.1).is_some() || character_under(game, wx, wy) {
-                    submit(WorldCommand::Click { wx, wy, right: false }, game);
+                    submit(
+                        WorldCommand::Click {
+                            wx,
+                            wy,
+                            right: false,
+                        },
+                        game,
+                    );
                 }
                 // Fora do alcance: a retícula vermelha já avisa; nunca agir sobre outro tile.
             }
         }
         if mouse.just_pressed(MouseButton::Right) {
             if let Some((wx, wy)) = hover.cursor_sim {
-                submit(WorldCommand::Click { wx, wy, right: true }, game);
+                submit(
+                    WorldCommand::Click {
+                        wx,
+                        wy,
+                        right: true,
+                    },
+                    game,
+                );
             } else {
                 submit(WorldCommand::InteractAhead, game);
             }
@@ -606,7 +668,12 @@ fn character_under(game: &Game, wx: f32, wy: f32) -> bool {
 ///
 /// Cada atalho mostra um aviso (*toast*) no jogo.
 fn dev_shortcuts(keys: &ButtonInput<KeyCode>, sim: &mut SimResource) {
-    let presets = [(KeyCode::F5, 375.0, "Amanhecer (06:15)"), (KeyCode::F6, 750.0, "Meio-dia (12:30)"), (KeyCode::F7, 1065.0, "Entardecer (17:45)"), (KeyCode::F8, 1260.0, "Noite (21:00)")];
+    let presets = [
+        (KeyCode::F5, 375.0, "Amanhecer (06:15)"),
+        (KeyCode::F6, 750.0, "Meio-dia (12:30)"),
+        (KeyCode::F7, 1065.0, "Entardecer (17:45)"),
+        (KeyCode::F8, 1260.0, "Noite (21:00)"),
+    ];
     for (k, minutes, label) in presets {
         if keys.just_pressed(k) {
             sim.game.minutes = minutes;
@@ -615,18 +682,24 @@ fn dev_shortcuts(keys: &ButtonInput<KeyCode>, sim: &mut SimResource) {
     }
     if keys.just_pressed(KeyCode::KeyP) {
         sim.clock_frozen = !sim.clock_frozen;
-        sim.game.show_toast(if sim.clock_frozen { "[dev] Relógio pausado" } else { "[dev] Relógio retomado" });
+        sim.game.show_toast(if sim.clock_frozen {
+            "[dev] Relógio pausado"
+        } else {
+            "[dev] Relógio retomado"
+        });
     }
     if keys.just_pressed(KeyCode::KeyN) {
         sim.game.sleep_now();
     }
     if keys.just_pressed(KeyCode::F9) {
         sim.game.season = fazendinha_wasm::types::Season::from_u8(sim.game.season as u8 + 1);
-        sim.game.show_toast(&format!("[dev] Estação: {}", sim.game.season.name()));
+        sim.game
+            .show_toast(&format!("[dev] Estação: {}", sim.game.season.name()));
     }
     if keys.just_pressed(KeyCode::F10) {
         sim.game.weather = fazendinha_wasm::types::Weather::from_u8(sim.game.weather as u8 + 1);
-        sim.game.show_toast(&format!("[dev] Clima: {}", sim.game.weather.name()));
+        sim.game
+            .show_toast(&format!("[dev] Clima: {}", sim.game.weather.name()));
     }
 }
 
@@ -660,4 +733,3 @@ pub fn step_simulation(time: Res<Time>, ui: Res<UiState>, mut sim: ResMut<SimRes
         sim.game.minutes = minutes;
     }
 }
-

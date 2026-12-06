@@ -125,7 +125,6 @@ fn game() -> &'static mut Game {
     }
 }
 
-
 /// Acrescenta `s` a `out` escapando o necessário para caber numa string JSON entre aspas.
 ///
 /// Escapa aspas (`"`), barra invertida e quebra de linha; descarta `\r`. Os demais caracteres,
@@ -538,18 +537,36 @@ pub extern "C" fn build_ui_json() -> *const u8 {
     // nível 10, o máximo, repete a do próprio nível 10).
     let _ = write!(s, "\"skillPoints\":{},\"skills\":[", g.skill_points);
     for i in 0..SKILL_COUNT {
-        if i > 0 { s.push(','); }
+        if i > 0 {
+            s.push(',');
+        }
         let level = g.skill_level(i);
-        let next = if level < 10 { xp_for_level(level + 1) } else { xp_for_level(10) };
-        let _ = write!(s, "{{\"name\":\"{}\",\"level\":{},\"xp\":{},\"nextXp\":{}}}",
-            SKILL_NAMES[i], level, g.skill_xp[i], next);
+        let next = if level < 10 {
+            xp_for_level(level + 1)
+        } else {
+            xp_for_level(10)
+        };
+        let _ = write!(
+            s,
+            "{{\"name\":\"{}\",\"level\":{},\"xp\":{},\"nextXp\":{}}}",
+            SKILL_NAMES[i], level, g.skill_xp[i], next
+        );
     }
     // Árvore de habilidades: `prerequisite` -1 = sem pré-requisito.
     s.push_str("],\"skillNodes\":[");
     for (i, node) in NODES.iter().enumerate() {
-        if i > 0 { s.push(','); }
-        let _ = write!(s, "{{\"id\":{},\"skill\":{},\"level\":{},\"prerequisite\":{},\"unlocked\":{},\"name\":\"",
-            i, node.skill, node.level, node.prerequisite.map(|n| n as i32).unwrap_or(-1), g.has_node(i));
+        if i > 0 {
+            s.push(',');
+        }
+        let _ = write!(
+            s,
+            "{{\"id\":{},\"skill\":{},\"level\":{},\"prerequisite\":{},\"unlocked\":{},\"name\":\"",
+            i,
+            node.skill,
+            node.level,
+            node.prerequisite.map(|n| n as i32).unwrap_or(-1),
+            g.has_node(i)
+        );
         json_escape(&mut s, node.name);
         s.push_str("\",\"description\":\"");
         json_escape(&mut s, node.description);
@@ -559,14 +576,31 @@ pub extern "C" fn build_ui_json() -> *const u8 {
     // item 0 são espaços vazios da tabela e ficam de fora.
     s.push_str("],\"recipes\":[");
     for (i, recipe) in RECIPES.iter().enumerate() {
-        if i > 0 { s.push(','); }
-        let _ = write!(s, "{{\"id\":{},\"item\":{},\"node\":{},\"name\":\"{}\",\"costs\":[", i, recipe.item, recipe.node, recipe.name);
+        if i > 0 {
+            s.push(',');
+        }
+        let _ = write!(
+            s,
+            "{{\"id\":{},\"item\":{},\"node\":{},\"name\":\"{}\",\"costs\":[",
+            i, recipe.item, recipe.node, recipe.name
+        );
         let mut first = true;
         for &(item, qty) in &recipe.costs {
-            if item == 0 { continue; }
-            if !first { s.push(','); }
+            if item == 0 {
+                continue;
+            }
+            if !first {
+                s.push(',');
+            }
             first = false;
-            let _ = write!(s, "{{\"item\":{},\"name\":\"{}\",\"qty\":{},\"have\":{}}}", item, item_name(item), qty, g.item_count(item));
+            let _ = write!(
+                s,
+                "{{\"item\":{},\"name\":\"{}\",\"qty\":{},\"have\":{}}}",
+                item,
+                item_name(item),
+                qty,
+                g.item_count(item)
+            );
         }
         s.push_str("]}");
     }
@@ -576,17 +610,29 @@ pub extern "C" fn build_ui_json() -> *const u8 {
     let _ = write!(s, "\"kitchenOpen\":{},\"recipeUnlocks\":{},\"buffKind\":{},\"buffMinutes\":{},\"cookingRecipes\":[",
         g.kitchen_open, g.recipe_unlocks, g.buff_kind, g.buff_minutes.ceil() as u32);
     for (i, recipe) in COOKING_RECIPES.iter().enumerate() {
-        if i > 0 { s.push(','); }
+        if i > 0 {
+            s.push(',');
+        }
         let _ = write!(s, "{{\"id\":{},\"item\":{},\"name\":\"{}\",\"teacher\":\"{}\",\"hearts\":{},\"learned\":{},\"energy\":{},\"buff\":{},\"minutes\":{},\"note\":\"{}\",\"ingredients\":[",
             i, recipe.item, item_name(recipe.item), NPCS[recipe.teacher].name, recipe.hearts,
             g.recipe_unlocks & (1 << i) != 0, item_edible_energy(recipe.item), recipe.buff, recipe.minutes, recipe.note);
         let mut first = true;
         for &(item, qty) in &recipe.ingredients {
-            if item == 0 { continue; }
-            if !first { s.push(','); }
+            if item == 0 {
+                continue;
+            }
+            if !first {
+                s.push(',');
+            }
             first = false;
-            let _ = write!(s, "{{\"item\":{},\"name\":\"{}\",\"qty\":{},\"have\":{}}}",
-                item, item_name(item), qty, g.item_count(item));
+            let _ = write!(
+                s,
+                "{{\"item\":{},\"name\":\"{}\",\"qty\":{},\"have\":{}}}",
+                item,
+                item_name(item),
+                qty,
+                g.item_count(item)
+            );
         }
         s.push_str("]}");
     }
@@ -604,7 +650,11 @@ pub extern "C" fn build_ui_json() -> *const u8 {
         let it = g.inv[i].item;
         let cnt = g.inv[i].count;
         let sell = item_sell_price(it, g.season);
-        let _ = write!(s, "{{\"id\":{},\"count\":{},\"sell\":{},\"name\":\"", it, cnt, sell);
+        let _ = write!(
+            s,
+            "{{\"id\":{},\"count\":{},\"sell\":{},\"name\":\"",
+            it, cnt, sell
+        );
         json_escape(&mut s, item_name(it));
         s.push_str("\",\"desc\":\"");
         json_escape(&mut s, item_desc(it));

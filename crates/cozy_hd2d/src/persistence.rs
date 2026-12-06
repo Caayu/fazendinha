@@ -129,19 +129,35 @@ impl Index {
                 continue;
             }
             let mut parts = line.splitn(4, '|');
-            let (Some(slot), Some(id), Some(updated), Some(name)) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+            let (Some(slot), Some(id), Some(updated), Some(name)) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
                 continue;
             };
-            let (Ok(slot), Ok(updated)) = (slot.trim().parse::<usize>(), updated.trim().parse::<u64>()) else {
+            let (Ok(slot), Ok(updated)) =
+                (slot.trim().parse::<usize>(), updated.trim().parse::<u64>())
+            else {
                 continue;
             };
             let id = id.trim();
-            if slot >= SLOT_LIMIT || !valid_id(id) || index.profiles.iter().any(|p| p.slot == slot || p.id == id) {
+            if slot >= SLOT_LIMIT
+                || !valid_id(id)
+                || index.profiles.iter().any(|p| p.slot == slot || p.id == id)
+            {
                 continue;
             }
-            index.profiles.push(Profile { id: id.to_string(), name: clean_name(name), updated_at: updated, slot });
+            index.profiles.push(Profile {
+                id: id.to_string(),
+                name: clean_name(name),
+                updated_at: updated,
+                slot,
+            });
         }
-        if index.active.as_ref().is_some_and(|a| !index.profiles.iter().any(|p| &p.id == a)) {
+        if index
+            .active
+            .as_ref()
+            .is_some_and(|a| !index.profiles.iter().any(|p| &p.id == a))
+        {
             index.active = None;
         }
         Some(index)
@@ -149,11 +165,17 @@ impl Index {
 
     /// Escreve o índice no formato de texto, com os perfis em ordem de espaço.
     fn serialize(&self) -> String {
-        let mut s = format!("{INDEX_HEADER}\nactive {}\n", self.active.as_deref().unwrap_or("-"));
+        let mut s = format!(
+            "{INDEX_HEADER}\nactive {}\n",
+            self.active.as_deref().unwrap_or("-")
+        );
         let mut profiles = self.profiles.clone();
         profiles.sort_by_key(|p| p.slot);
         for p in profiles {
-            s.push_str(&format!("{}|{}|{}|{}\n", p.slot, p.id, p.updated_at, p.name));
+            s.push_str(&format!(
+                "{}|{}|{}|{}\n",
+                p.slot, p.id, p.updated_at, p.name
+            ));
         }
         s
     }
@@ -173,8 +195,17 @@ fn valid_id(id: &str) -> bool {
 /// partiria a linha do índice). Apara antes e depois de cortar, para o corte não deixar um
 /// espaço sobrando no fim.
 pub fn clean_name(name: &str) -> String {
-    let filtered: String = name.chars().filter(|c| *c != '|' && !c.is_control()).collect();
-    filtered.trim().chars().take(NAME_MAX).collect::<String>().trim().to_string()
+    let filtered: String = name
+        .chars()
+        .filter(|c| *c != '|' && !c.is_control())
+        .collect();
+    filtered
+        .trim()
+        .chars()
+        .take(NAME_MAX)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// Milissegundos desde a época Unix (relógio de parede).
@@ -188,7 +219,10 @@ pub fn now_ms() -> u64 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
     }
 }
 
@@ -209,14 +243,24 @@ pub fn relative_time(then_ms: u64, now: u64) -> String {
         3600..=86_399 => format!("salvo há {} h", secs / 3600),
         _ => {
             let days = secs / 86_400;
-            format!("salvo há {} {}", days, if days == 1 { "dia" } else { "dias" })
+            format!(
+                "salvo há {} {}",
+                days,
+                if days == 1 { "dia" } else { "dias" }
+            )
         }
     }
 }
 
 /// Resumo de um `Game` para a lista de espaços (dia, estação, ano, ouro, mapa).
 pub fn summarize(game: &Game) -> SaveSummary {
-    SaveSummary { day: game.day, season: game.season.name(), year: game.year, gold: game.gold, map: game.map.name() }
+    SaveSummary {
+        day: game.day,
+        season: game.season.name(),
+        year: game.year,
+        gold: game.gold,
+        map: game.map.name(),
+    }
 }
 
 thread_local! {
@@ -246,7 +290,10 @@ static PICKED_SAVES: std::sync::Mutex<Vec<PickedSave>> = std::sync::Mutex::new(V
 /// "envenenado" (uma thread entrou em pânico segurando a trava): perder a fila seria pior.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub fn queue_picked_save(file: PickedSave) {
-    PICKED_SAVES.lock().unwrap_or_else(|e| e.into_inner()).push(file);
+    PICKED_SAVES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(file);
 }
 
 /// Arquivos de save escolhidos desde a última chamada (sempre vazio no desktop, que importa
@@ -267,8 +314,15 @@ pub fn import_name_from_file(file: &str) -> String {
         Some((stem, ext)) if !stem.is_empty() && ext.len() <= 4 => stem,
         _ => file,
     };
-    let mut words: Vec<&str> = stem.split(['_', '-', ' ']).filter(|w| !w.is_empty()).collect();
-    if words.len() > 1 && words.last().is_some_and(|w| w.len() >= 9 && w.chars().all(|c| c.is_ascii_digit())) {
+    let mut words: Vec<&str> = stem
+        .split(['_', '-', ' '])
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() > 1
+        && words
+            .last()
+            .is_some_and(|w| w.len() >= 9 && w.chars().all(|c| c.is_ascii_digit()))
+    {
         words.pop();
     }
     words.join(" ")
@@ -287,7 +341,10 @@ pub fn discard_staged_exit_save() {
 #[cfg(any(test, target_arch = "wasm32"))]
 fn write_staged(backend: &mut Backend) -> bool {
     let writes = STAGED_EXIT_SAVE.with(|s| std::mem::take(&mut *s.borrow_mut()));
-    !writes.is_empty() && writes.iter().all(|(key, value)| backend.set(key, value, true).is_ok())
+    !writes.is_empty()
+        && writes
+            .iter()
+            .all(|(key, value)| backend.set(key, value, true).is_ok())
 }
 
 /// Navegador: chamada pela página em `pagehide` e quando a aba é ocultada (via
@@ -338,8 +395,11 @@ impl Backend {
             }
             #[cfg(target_arch = "wasm32")]
             Backend::Browser => {
-                let storage = local_storage().ok_or("O navegador bloqueou o armazenamento local.")?;
-                storage.get_item(&format!("{WEB_PREFIX}{key}")).map_err(|_| "Não foi possível ler o armazenamento do navegador.".to_string())
+                let storage =
+                    local_storage().ok_or("O navegador bloqueou o armazenamento local.")?;
+                storage
+                    .get_item(&format!("{WEB_PREFIX}{key}"))
+                    .map_err(|_| "Não foi possível ler o armazenamento do navegador.".to_string())
             }
         }
     }
@@ -351,7 +411,10 @@ impl Backend {
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Files(dir) => std::fs::read_to_string(dir.join(format!("{key}.bak"))).ok(),
             #[cfg(target_arch = "wasm32")]
-            Backend::Browser => local_storage()?.get_item(&format!("{WEB_PREFIX}{key}.bak")).ok().flatten(),
+            Backend::Browser => local_storage()?
+                .get_item(&format!("{WEB_PREFIX}{key}.bak"))
+                .ok()
+                .flatten(),
         }
     }
 
@@ -383,25 +446,35 @@ impl Backend {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Files(dir) => {
-                std::fs::create_dir_all(&*dir).map_err(|e| format!("Não foi possível criar a pasta de saves {}: {e}", dir.display()))?;
+                std::fs::create_dir_all(&*dir).map_err(|e| {
+                    format!(
+                        "Não foi possível criar a pasta de saves {}: {e}",
+                        dir.display()
+                    )
+                })?;
                 let path = dir.join(format!("{key}.txt"));
                 let tmp = dir.join(format!("{key}.tmp"));
-                std::fs::write(&tmp, value).map_err(|e| format!("Não foi possível gravar o save: {e}"))?;
+                std::fs::write(&tmp, value)
+                    .map_err(|e| format!("Não foi possível gravar o save: {e}"))?;
                 if keep_backup && path.exists() {
                     let _ = std::fs::copy(&path, dir.join(format!("{key}.bak")));
                 }
-                std::fs::rename(&tmp, &path).map_err(|e| format!("Não foi possível concluir o save: {e}"))
+                std::fs::rename(&tmp, &path)
+                    .map_err(|e| format!("Não foi possível concluir o save: {e}"))
             }
             #[cfg(target_arch = "wasm32")]
             Backend::Browser => {
-                let storage = local_storage().ok_or("O navegador bloqueou o armazenamento local.")?;
+                let storage =
+                    local_storage().ok_or("O navegador bloqueou o armazenamento local.")?;
                 let full = format!("{WEB_PREFIX}{key}");
                 if keep_backup {
                     if let Ok(Some(old)) = storage.get_item(&full) {
                         let _ = storage.set_item(&format!("{full}.bak"), &old);
                     }
                 }
-                storage.set_item(&full, value).map_err(|_| "O armazenamento do navegador está cheio ou bloqueado.".to_string())
+                storage.set_item(&full, value).map_err(|_| {
+                    "O armazenamento do navegador está cheio ou bloqueado.".to_string()
+                })
             }
         }
     }
@@ -451,7 +524,13 @@ pub struct SaveStore {
 impl SaveStore {
     /// Espaços em memória (testes, capturas, benchmarks): nada sobrevive ao fechar o app.
     pub fn memory() -> Self {
-        Self { backend: Backend::Memory(Default::default()), index: Index::default(), location: "memória (sessão de teste)".into(), revision: 0, next_id: 0 }
+        Self {
+            backend: Backend::Memory(Default::default()),
+            index: Index::default(),
+            location: "memória (sessão de teste)".into(),
+            revision: 0,
+            next_id: 0,
+        }
     }
 
     /// Abre o local de saves real do jogador nesta plataforma e carrega o índice.
@@ -464,12 +543,24 @@ impl SaveStore {
         let mut store = {
             let dir = dir.unwrap_or_else(default_save_dir);
             let location = dir.display().to_string();
-            Self { backend: Backend::Files(dir), index: Index::default(), location, revision: 0, next_id: 0 }
+            Self {
+                backend: Backend::Files(dir),
+                index: Index::default(),
+                location,
+                revision: 0,
+                next_id: 0,
+            }
         };
         #[cfg(target_arch = "wasm32")]
         let mut store = {
             let _ = dir;
-            Self { backend: Backend::Browser, index: Index::default(), location: "este navegador (armazenamento local)".into(), revision: 0, next_id: 0 }
+            Self {
+                backend: Backend::Browser,
+                index: Index::default(),
+                location: "este navegador (armazenamento local)".into(),
+                revision: 0,
+                next_id: 0,
+            }
         };
         store.reload_index();
         store
@@ -481,7 +572,11 @@ impl SaveStore {
     /// índice. Um índice válido e vazio nunca é "consertado" a partir do `.bak`: isso traria
     /// fazendas apagadas de volta. Sem índice nenhum, começa vazio.
     fn reload_index(&mut self) {
-        let backup = |b: &Backend| b.get_backup(INDEX_KEY).and_then(|t| Index::parse_checked(&t)).unwrap_or_default();
+        let backup = |b: &Backend| {
+            b.get_backup(INDEX_KEY)
+                .and_then(|t| Index::parse_checked(&t))
+                .unwrap_or_default()
+        };
         self.index = match self.backend.get(INDEX_KEY) {
             Ok(Some(text)) => Index::parse_checked(&text).unwrap_or_else(|| backup(&self.backend)),
             _ => backup(&self.backend),
@@ -519,7 +614,10 @@ impl SaveStore {
 
     /// O perfil ativo (o que o autosave grava), se houver.
     pub fn active(&self) -> Option<&Profile> {
-        self.index.active.as_ref().and_then(|a| self.index.profiles.iter().find(|p| &p.id == a))
+        self.index
+            .active
+            .as_ref()
+            .and_then(|a| self.index.profiles.iter().find(|p| &p.id == a))
     }
 
     /// O perfil com este id, se existir.
@@ -552,7 +650,9 @@ impl SaveStore {
         self.index
             .profiles
             .iter()
-            .filter(|p| p.updated_at > 0 && matches!(self.backend.get(&Self::save_key(&p.id)), Ok(Some(_))))
+            .filter(|p| {
+                p.updated_at > 0 && matches!(self.backend.get(&Self::save_key(&p.id)), Ok(Some(_)))
+            })
             .max_by_key(|p| p.updated_at)
             .cloned()
     }
@@ -575,10 +675,20 @@ impl SaveStore {
         if slot >= SLOT_LIMIT || self.index.profiles.iter().any(|p| p.slot == slot) {
             return Err("Escolha um espaço vazio para a fazenda.".into());
         }
-        if self.index.profiles.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
+        if self
+            .index
+            .profiles
+            .iter()
+            .any(|p| p.name.to_lowercase() == name.to_lowercase())
+        {
             return Err("Esse nome já está em uso em outro espaço.".into());
         }
-        let profile = Profile { id: self.make_id(), name, updated_at: 0, slot };
+        let profile = Profile {
+            id: self.make_id(),
+            name,
+            updated_at: 0,
+            slot,
+        };
         self.index.profiles.push(profile.clone());
         self.index.active = Some(profile.id.clone());
         if let Err(e) = self.persist_index() {
@@ -600,7 +710,11 @@ impl SaveStore {
 
     /// Grava `game` no espaço ativo (erro se nenhum estiver ativo). Usado pelo autosave.
     pub fn save_active(&mut self, game: &Game) -> Result<(), String> {
-        let id = self.index.active.clone().ok_or("Escolha um espaço de save antes de jogar.")?;
+        let id = self
+            .index
+            .active
+            .clone()
+            .ok_or("Escolha um espaço de save antes de jogar.")?;
         self.save(&id, game)
     }
 
@@ -645,7 +759,10 @@ impl SaveStore {
             if let Some(p) = index.profiles.iter_mut().find(|p| &p.id == id) {
                 p.updated_at = now_ms().max(1);
             }
-            Some(vec![(Self::save_key(id), text), (INDEX_KEY.to_string(), index.serialize())])
+            Some(vec![
+                (Self::save_key(id), text),
+                (INDEX_KEY.to_string(), index.serialize()),
+            ])
         })();
         STAGED_EXIT_SAVE.with(|s| *s.borrow_mut() = writes.unwrap_or_default());
     }
@@ -667,7 +784,10 @@ impl SaveStore {
             Ok(game) => Ok(Some(game)),
             Err(err) => match self.backend.get_backup(&key).map(|b| Game::from_save(&b)) {
                 Some(Ok(game)) => Ok(Some(game)),
-                _ => Err(format!("{} O espaço pode ser apagado para recomeçar.", err.message())),
+                _ => Err(format!(
+                    "{} O espaço pode ser apagado para recomeçar.",
+                    err.message()
+                )),
             },
         }
     }
@@ -697,15 +817,26 @@ impl SaveStore {
     /// fazenda em jogo. Se o save falhar, apaga o perfil recém-criado.
     pub fn import_text(&mut self, name: &str, text: &str) -> Result<Profile, String> {
         let game = Game::from_save(text).map_err(|e| e.message().to_string())?;
-        let slot = self.free_slot().ok_or("Os três espaços de save estão ocupados. Apague um antes de importar.")?;
+        let slot = self
+            .free_slot()
+            .ok_or("Os três espaços de save estão ocupados. Apague um antes de importar.")?;
         let mut base = clean_name(name);
         if base.is_empty() {
             base = "Fazenda importada".into();
         }
         let mut candidate = base.clone();
         let mut n = 2;
-        while self.index.profiles.iter().any(|p| p.name.to_lowercase() == candidate.to_lowercase()) {
-            candidate = clean_name(&format!("{} {}", base.chars().take(NAME_MAX - 3).collect::<String>(), n));
+        while self
+            .index
+            .profiles
+            .iter()
+            .any(|p| p.name.to_lowercase() == candidate.to_lowercase())
+        {
+            candidate = clean_name(&format!(
+                "{} {}",
+                base.chars().take(NAME_MAX - 3).collect::<String>(),
+                n
+            ));
             n += 1;
         }
         let previous_active = self.index.active.clone();
@@ -724,7 +855,9 @@ impl SaveStore {
 
     /// O texto `FAZ1` de um espaço (para exportar), ou um erro se ele ainda não tem save.
     pub fn export_text(&self, id: &str) -> Result<String, String> {
-        self.backend.get(&Self::save_key(id))?.ok_or_else(|| "Este espaço ainda não tem progresso salvo.".to_string())
+        self.backend
+            .get(&Self::save_key(id))?
+            .ok_or_else(|| "Este espaço ainda não tem progresso salvo.".to_string())
     }
 
     /// Saves do jogo 2D encontrados neste navegador que podem ser importados, como pares
@@ -781,23 +914,34 @@ impl SaveStore {
     /// último erro encontrado.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn import_from_dir(&mut self) -> Result<usize, String> {
-        let dir = self.import_dir().ok_or("Importação indisponível nesta sessão.")?;
+        let dir = self
+            .import_dir()
+            .ok_or("Importação indisponível nesta sessão.")?;
         let _ = std::fs::create_dir_all(&dir);
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .map_err(|e| format!("Não foi possível abrir {}: {e}", dir.display()))?
             .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("faz") || x.eq_ignore_ascii_case("txt")))
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("faz") || x.eq_ignore_ascii_case("txt"))
+            })
             .collect();
         files.sort();
         if files.is_empty() {
-            return Err(format!("Coloque um arquivo .faz em {} e tente de novo.", dir.display()));
+            return Err(format!(
+                "Coloque um arquivo .faz em {} e tente de novo.",
+                dir.display()
+            ));
         }
         let done = dir.join("importados");
         let mut imported = 0;
         let mut last_err = None;
         for f in files {
             let name = import_name_from_file(&f.file_name().unwrap_or_default().to_string_lossy());
-            match std::fs::read_to_string(&f).map_err(|e| e.to_string()).and_then(|t| self.import_text(&name, &t)) {
+            match std::fs::read_to_string(&f)
+                .map_err(|e| e.to_string())
+                .and_then(|t| self.import_text(&name, &t))
+            {
                 Ok(_) => {
                     imported += 1;
                     let _ = std::fs::create_dir_all(&done);
@@ -821,8 +965,15 @@ impl SaveStore {
     pub fn export(&self, id: &str) -> Result<String, String> {
         let text = self.export_text(id)?;
         let name = self.profile(id).map(|p| p.name.clone()).unwrap_or_default();
-        let slug: String = name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-        let file = format!("{}-{}.faz", if slug.is_empty() { "fazenda" } else { &slug }, now_ms() / 1000);
+        let slug: String = name
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '_' })
+            .collect();
+        let file = format!(
+            "{}-{}.faz",
+            if slug.is_empty() { "fazenda" } else { &slug },
+            now_ms() / 1000
+        );
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Backend::Files(dir) = &self.backend else {
@@ -851,7 +1002,10 @@ pub fn default_save_dir() -> std::path::PathBuf {
     let base = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_DATA_HOME"))
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local").join("share")))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|h| std::path::PathBuf::from(h).join(".local").join("share"))
+        })
         .unwrap_or_else(|| std::path::PathBuf::from("."));
     base.join("FazendinhaValeVerde").join("hd2d")
 }
@@ -873,7 +1027,11 @@ fn browser_download(file: &str, text: &str) -> Result<(), String> {
     opts.set_type("text/plain");
     let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts).map_err(fail)?;
     let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(fail)?;
-    let a: web_sys::HtmlAnchorElement = document.create_element("a").map_err(fail)?.dyn_into().map_err(|_| "Elemento inválido.".to_string())?;
+    let a: web_sys::HtmlAnchorElement = document
+        .create_element("a")
+        .map_err(fail)?
+        .dyn_into()
+        .map_err(|_| "Elemento inválido.".to_string())?;
     a.set_href(&url);
     a.set_download(file);
     a.click();
@@ -901,7 +1059,9 @@ fn browser_download(file: &str, text: &str) -> Result<(), String> {
 pub fn browser_pick_save_file() -> Result<(), String> {
     use wasm_bindgen::{closure::Closure, JsCast};
     let unreadable = || "Não foi possível ler o arquivo escolhido.".to_string();
-    let document = web_sys::window().and_then(|w| w.document()).ok_or("Documento indisponível.")?;
+    let document = web_sys::window()
+        .and_then(|w| w.document())
+        .ok_or("Documento indisponível.")?;
     let input: web_sys::HtmlInputElement = document
         .create_element("input")
         .ok()
@@ -927,7 +1087,13 @@ pub fn browser_pick_save_file() -> Result<(), String> {
         let done = reader.clone();
         let name = file.name();
         let on_load = Closure::once_into_js(move || {
-            queue_picked_save(done.result().ok().and_then(|text| text.as_string()).map(|text| (name, text)).ok_or_else(unreadable));
+            queue_picked_save(
+                done.result()
+                    .ok()
+                    .and_then(|text| text.as_string())
+                    .map(|text| (name, text))
+                    .ok_or_else(unreadable),
+            );
         });
         reader.set_onload(Some(on_load.unchecked_ref()));
         let on_error = Closure::once_into_js(move || queue_picked_save(Err(unreadable())));
@@ -955,7 +1121,9 @@ pub fn browser_pick_save_file() -> Result<(), String> {
 /// alterado.
 #[cfg(target_arch = "wasm32")]
 fn legacy_browser_saves() -> Vec<(String, String)> {
-    let Some(storage) = local_storage() else { return Vec::new() };
+    let Some(storage) = local_storage() else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     if let Ok(Some(index)) = storage.get_item("fazendinha_profiles_v2") {
         for (id, name) in parse_legacy_profiles(&index) {
@@ -1006,8 +1174,15 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
                     'n' => out.push('\n'),
                     't' => out.push('\t'),
                     'u' => {
-                        let hex: String = (0..4).filter_map(|_| chars.next().map(|(_, c)| c)).collect();
-                        out.push(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32).unwrap_or('?'));
+                        let hex: String = (0..4)
+                            .filter_map(|_| chars.next().map(|(_, c)| c))
+                            .collect();
+                        out.push(
+                            u32::from_str_radix(&hex, 16)
+                                .ok()
+                                .and_then(char::from_u32)
+                                .unwrap_or('?'),
+                        );
                     }
                     other => out.push(other),
                 },
@@ -1017,10 +1192,14 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
         None
     }
     let mut result = Vec::new();
-    let Some(start) = json.find("\"profiles\"") else { return result };
+    let Some(start) = json.find("\"profiles\"") else {
+        return result;
+    };
     let mut rest = &json[start..];
     while let Some(obj_start) = rest.find('{') {
-        let Some(obj_end) = rest[obj_start..].find('}') else { break };
+        let Some(obj_end) = rest[obj_start..].find('}') else {
+            break;
+        };
         // O texto de um objeto de perfil, de "{" até antes de "}".
         let obj = &rest[obj_start..obj_start + obj_end];
         // Valor string do campo `name` dentro de `obj`: pula `"name"` (nome + 2 aspas) e o que
@@ -1032,7 +1211,11 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
             read_string(&after[q + 1..]).map(|(s, _)| s)
         };
         if let (Some(id), Some(name)) = (field("id"), field("name")) {
-            if valid_id(&id) || id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            if valid_id(&id)
+                || id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
                 result.push((id, name));
             }
         }
@@ -1056,7 +1239,10 @@ mod tests {
         let p = store.create("  Sítio | Feliz  ", 1).unwrap();
         assert_eq!(p.name, "Sítio  Feliz");
         assert_eq!(store.active().map(|a| a.id.clone()), Some(p.id.clone()));
-        assert!(store.load(&p.id).unwrap().is_none(), "a fresh profile has no save yet");
+        assert!(
+            store.load(&p.id).unwrap().is_none(),
+            "a fresh profile has no save yet"
+        );
 
         let mut game = Game::new();
         game.gold = 4321;
@@ -1068,9 +1254,15 @@ mod tests {
         assert_eq!(store.latest().map(|l| l.id), Some(p.id.clone()));
         let slots = store.slots();
         assert!(slots[0].is_none() && slots[2].is_none());
-        assert_eq!(slots[1].as_ref().unwrap().summary.as_ref().unwrap().gold, 4321);
+        assert_eq!(
+            slots[1].as_ref().unwrap().summary.as_ref().unwrap().gold,
+            4321
+        );
 
-        assert!(store.create("sítio  feliz", 0).is_err(), "names are unique ignoring case");
+        assert!(
+            store.create("sítio  feliz", 0).is_err(),
+            "names are unique ignoring case"
+        );
         assert!(store.create("Outra", 1).is_err(), "occupied slot");
         store.remove(&p.id).unwrap();
         assert!(store.active().is_none());
@@ -1092,7 +1284,10 @@ mod tests {
         assert!(store.free_slot().is_none());
         assert!(store.create("Quarta", 0).is_err());
         for (slot, id) in ids.iter().enumerate() {
-            assert_eq!(store.load(id).unwrap().unwrap().gold, 100 * (slot as u32 + 1));
+            assert_eq!(
+                store.load(id).unwrap().unwrap().gold,
+                100 * (slot as u32 + 1)
+            );
         }
     }
 
@@ -1108,10 +1303,16 @@ mod tests {
         g.gold = 888;
         store.save(&p.id, &g).unwrap();
         // Estraga a cópia atual: o save anterior (no `.bak`) é usado.
-        store.backend.set(&SaveStore::save_key(&p.id), "lixo", false).unwrap();
+        store
+            .backend
+            .set(&SaveStore::save_key(&p.id), "lixo", false)
+            .unwrap();
         assert_eq!(store.load(&p.id).unwrap().unwrap().gold, 777);
         // Estraga as duas: erro legível, e o espaço continua listado como corrompido.
-        store.backend.set(&format!("save_{}.bak", p.id), "lixo", false).unwrap();
+        store
+            .backend
+            .set(&format!("save_{}.bak", p.id), "lixo", false)
+            .unwrap();
         assert!(store.load(&p.id).is_err());
         assert!(store.slots()[0].as_ref().unwrap().corrupt);
     }
@@ -1138,7 +1339,16 @@ mod tests {
     #[test]
     fn import_and_export_keep_progress_in_every_map() {
         let mut store = SaveStore::memory();
-        for (i, map) in [MapId::Farm, MapId::Town, MapId::Farmhouse, MapId::Mountain, MapId::Mine].into_iter().enumerate() {
+        for (i, map) in [
+            MapId::Farm,
+            MapId::Town,
+            MapId::Farmhouse,
+            MapId::Mountain,
+            MapId::Mine,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut g = Game::new();
             if map == MapId::Mine {
                 g.enter_mine_floor(37);
@@ -1182,7 +1392,10 @@ mod tests {
         store.reload_index();
         let restored = store.load(&p.id).unwrap().unwrap();
         assert_eq!((restored.gold, restored.day), (4321, 9));
-        assert!(!write_staged(&mut store.backend), "a staged save is written once");
+        assert!(
+            !write_staged(&mut store.backend),
+            "a staged save is written once"
+        );
 
         // Um save de verdade depois da preparação vence: a cópia preparada é descartada.
         store.stage_exit_save(&game);
@@ -1205,7 +1418,13 @@ mod tests {
     fn legacy_profile_index_is_parsed() {
         let json = r#"{"active":"abc_1","profiles":[{"id":"abc_1","name":"Sítio \"Sol\"","updatedAt":5,"slot":0},{"id":"k9_x","name":"Vale","updatedAt":0,"slot":1}]}"#;
         let parsed = parse_legacy_profiles(json);
-        assert_eq!(parsed, vec![("abc_1".to_string(), "Sítio \"Sol\"".to_string()), ("k9_x".to_string(), "Vale".to_string())]);
+        assert_eq!(
+            parsed,
+            vec![
+                ("abc_1".to_string(), "Sítio \"Sol\"".to_string()),
+                ("k9_x".to_string(), "Vale".to_string())
+            ]
+        );
     }
 
     /// Fixa os textos de "quando foi salvo" (nunca, agora, minutos, singular de dia).
@@ -1243,7 +1462,10 @@ mod tests {
         let mut store = SaveStore::open(Some(dir.clone()));
         store.remove(&p.id).unwrap();
         let reopened = SaveStore::open(Some(dir.clone()));
-        assert!(reopened.slots().iter().all(|s| s.is_none()), "deleted farm came back after reopening");
+        assert!(
+            reopened.slots().iter().all(|s| s.is_none()),
+            "deleted farm came back after reopening"
+        );
         assert!(!matches!(reopened.load(&p.id), Ok(Some(_))));
 
         // Um índice corrompido ainda recorre à cópia de segurança.
@@ -1253,7 +1475,10 @@ mod tests {
         store.select(&q.id).unwrap();
         std::fs::write(dir.join("index.txt"), "lixo corrompido").unwrap();
         let reopened = SaveStore::open(Some(dir.clone()));
-        assert!(reopened.slots()[1].is_some(), "corrupt index should recover from backup");
+        assert!(
+            reopened.slots()[1].is_some(),
+            "corrupt index should recover from backup"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

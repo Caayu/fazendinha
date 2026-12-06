@@ -37,8 +37,8 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use fazendinha_wasm::{types::MapId, world::Game};
 use fazendinha_wasm::tiles;
+use fazendinha_wasm::{types::MapId, world::Game};
 
 /// Diz se o tile `(tx, ty)` de `map` é desenhado como água.
 ///
@@ -77,7 +77,12 @@ impl HeightField {
                 water[(ty * w as i32 + tx) as usize] = is_water(game, map, tx, ty);
             }
         }
-        Self { map, w: w as i32, h: h as i32, water }
+        Self {
+            map,
+            w: w as i32,
+            h: h as i32,
+            water,
+        }
     }
 
     /// Diz se o tile `(tx, ty)` é água; aceita coordenadas fora do mapa.
@@ -191,8 +196,16 @@ impl HeightField {
         // Distância euclidiana ao retângulo jogável (nos cantos, à quina mais próxima).
         let border_d = (out_w * out_w + out_e * out_e + out_n * out_n + out_s * out_s).sqrt();
         if border_d > 0.35 && !self.exit_open(x, z) {
-            let steep = if self.map == MapId::Mountain { 0.62 } else { 0.28 };
-            let cap = if self.map == MapId::Mountain { 7.5 } else { 3.8 };
+            let steep = if self.map == MapId::Mountain {
+                0.62
+            } else {
+                0.28
+            };
+            let cap = if self.map == MapId::Mountain {
+                7.5
+            } else {
+                3.8
+            };
             let rise = ((border_d - 0.35) * steep).min(cap);
             let undulation = ((x * 0.22).sin() * (z * 0.19).cos() + 1.0) * 0.38;
             return rise * (0.72 + undulation * 0.45);
@@ -334,7 +347,12 @@ pub fn build_water_mesh(field: &HeightField, extra_rows: i32) -> Option<Mesh> {
                     }
                     // Índice do primeiro dos 4 vértices deste quad.
                     let base = positions.len() as u32;
-                    for (x, z) in [(x0, z0), (x0 + step, z0), (x0 + step, z0 + step), (x0, z0 + step)] {
+                    for (x, z) in [
+                        (x0, z0),
+                        (x0 + step, z0),
+                        (x0 + step, z0 + step),
+                        (x0, z0 + step),
+                    ] {
                         let depth = (field.shore_distance(x, z) / 1.6).clamp(0.0, 1.0);
                         positions.push([x, -0.13, z]);
                         normals.push([0.0, 1.0, 0.0]);
@@ -343,7 +361,14 @@ pub fn build_water_mesh(field: &HeightField, extra_rows: i32) -> Option<Mesh> {
                     }
                     // Cantos 0 = (x0, z0), 1 = (x0+s, z0), 2 = (x0+s, z0+s), 3 = (x0, z0+s):
                     // (0, 3, 1) e (1, 3, 2) são anti-horários vistos de cima (frente para +Y).
-                    indices.extend_from_slice(&[base, base + 3, base + 1, base + 1, base + 3, base + 2]);
+                    indices.extend_from_slice(&[
+                        base,
+                        base + 3,
+                        base + 1,
+                        base + 1,
+                        base + 3,
+                        base + 2,
+                    ]);
                 }
             }
         }
@@ -381,7 +406,8 @@ mod tests {
                     if game.is_solid(map, tx, ty) || field.water_at(tx, ty) {
                         continue;
                     }
-                    let near_water = (-1..=1).any(|d| field.water_at(tx + d, ty) || field.water_at(tx, ty + d));
+                    let near_water =
+                        (-1..=1).any(|d| field.water_at(tx + d, ty) || field.water_at(tx, ty + d));
                     if near_water {
                         continue;
                     }

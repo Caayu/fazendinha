@@ -55,25 +55,34 @@ use bevy::{
 
 use crate::{
     actors::{
-        setup_actors, sync_animals, sync_coop_eggs, sync_critters, sync_fishing, sync_meadow, sync_mine_props, sync_npcs, sync_placed, sync_player, sync_plots, sync_reticle, sync_splat, sync_weather,
-        update_camera, DynamicSync,
+        setup_actors, sync_animals, sync_coop_eggs, sync_critters, sync_fishing, sync_meadow,
+        sync_mine_props, sync_npcs, sync_placed, sync_player, sync_plots, sync_reticle, sync_splat,
+        sync_weather, update_camera, DynamicSync,
     },
     animator::{animate_player, setup_animator, update_fx_particles, ImpactGate, PlayerAnim},
     audio::{update_audio, AudioState},
     journey::{drive_journey, Journey},
     lighting::{spawn_lighting, update_lighting, LightingState},
-    materials::{create_shared_materials, CozyMaterialsPlugin, GraphicsProfile, WaterMaterial, WindMaterial},
+    materials::{
+        create_shared_materials, CozyMaterialsPlugin, GraphicsProfile, WaterMaterial, WindMaterial,
+    },
     persistence::SaveStore,
     scene::{animate_scene_fx, manage_scene, ActiveScene, SceneCache},
     showcase::{automation_store, create_showcase_game, drive_automation, soak_probe, Automation},
-    sim::{gameplay_input, step_simulation, update_hover, DevMode, Hover, Screen, SimResource, UiState},
-    warmup::{drive_warmup, WarmUp, WarmUpPlugin},
+    sim::{
+        gameplay_input, step_simulation, update_hover, DevMode, Hover, Screen, SimResource, UiState,
+    },
     ui::{
         hud::{update_fishing_widget, update_hud},
         record_frame_time,
-        screens::{apply_actions, autosave_system, import_picked_saves, menu_keys, refresh_overlay, save_on_close, Autosave, MenuState},
-        setup_ui, ui_pointer_system, ui_scale_system, ui_scroll_system, FrameTelemetry, PendingActions, TouchGesture,
+        screens::{
+            apply_actions, autosave_system, import_picked_saves, menu_keys, refresh_overlay,
+            save_on_close, Autosave, MenuState,
+        },
+        setup_ui, ui_pointer_system, ui_scale_system, ui_scroll_system, FrameTelemetry,
+        PendingActions, TouchGesture,
     },
+    warmup::{drive_warmup, WarmUp, WarmUpPlugin},
 };
 use fazendinha_wasm::world::Game;
 
@@ -169,7 +178,11 @@ fn parse_launch_args() -> LaunchArgs {
             let next = args.get(i + 1).cloned();
             match (args[i].as_str(), next) {
                 ("--profile", Some(v)) => {
-                    cfg.profile = if v.eq_ignore_ascii_case("web") { GraphicsProfile::Web } else { GraphicsProfile::Desktop };
+                    cfg.profile = if v.eq_ignore_ascii_case("web") {
+                        GraphicsProfile::Web
+                    } else {
+                        GraphicsProfile::Desktop
+                    };
                     i += 1;
                 }
                 ("--width", Some(v)) => {
@@ -296,7 +309,10 @@ fn main() {
         return;
     }
     // Execuções dirigidas por código: nenhum jogador, saves só em memória, autosave desligado.
-    let automated = launch.capture_dir.is_some() || launch.benchmark_out.is_some() || launch.browser_bench || launch.record_dir.is_some();
+    let automated = launch.capture_dir.is_some()
+        || launch.benchmark_out.is_some()
+        || launch.browser_bench
+        || launch.record_dir.is_some();
 
     // `fit_canvas_to_parent` (web) faz o canvas acompanhar o tamanho do elemento pai;
     // `prevent_default_event_handling` (web) impede o navegador de reagir por conta própria às
@@ -304,7 +320,11 @@ fn main() {
     let mut window = Window {
         title: "Fazendinha Vale Verde — Cozy HD-2D".to_string(),
         resolution: WindowResolution::new(launch.width, launch.height),
-        present_mode: if launch.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync },
+        present_mode: if launch.vsync {
+            PresentMode::AutoVsync
+        } else {
+            PresentMode::AutoNoVsync
+        },
         fit_canvas_to_parent: true,
         prevent_default_event_handling: true,
         ..Default::default()
@@ -345,7 +365,10 @@ fn main() {
             let _ = store.select(&id);
         }
     }
-    let telemetry = FrameTelemetry { show_overlay: launch.show_perf, ..Default::default() };
+    let telemetry = FrameTelemetry {
+        show_overlay: launch.show_perf,
+        ..Default::default()
+    };
 
     let mut app = App::new();
     if launch.record_dir.is_some() {
@@ -354,76 +377,158 @@ fn main() {
         // que já existe.
         app.insert_resource(recorder::time_step());
     }
-    app
-        .add_plugins((
-            DefaultPlugins.set(WindowPlugin {
-                primary_window: Some(window),
-                // A jornada dirige o jogo com toques sintéticos; a UI do Bevy prefere a posição
-                // do cursor do sistema a um toque, então um mouse real parado sobre a janela
-                // roubaria todos os toques. Enquanto ela roda, os eventos do mouse atravessam a
-                // janela (D-26).
-                primary_cursor_options: Some(bevy::window::CursorOptions { hit_test: launch.journey_dir.is_none(), ..Default::default() }),
+    app.add_plugins((
+        DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(window),
+            // A jornada dirige o jogo com toques sintéticos; a UI do Bevy prefere a posição
+            // do cursor do sistema a um toque, então um mouse real parado sobre a janela
+            // roubaria todos os toques. Enquanto ela roda, os eventos do mouse atravessam a
+            // janela (D-26).
+            primary_cursor_options: Some(bevy::window::CursorOptions {
+                hit_test: launch.journey_dir.is_none(),
                 ..Default::default()
             }),
-            // Shaders e tipos de material próprios (terreno, água, vento, raio-X).
-            CozyMaterialsPlugin,
-            // Liga o mundo de renderização ao pré-aquecimento de pipelines.
-            WarmUpPlugin,
-        ))
-        .insert_resource(WarmUp::new(launch.warmup))
-        .insert_resource(launch.profile)
-        // A única instância do `Game`, que todos os sistemas compartilham.
-        .insert_resource(SimResource { game, epoch: 0, clock_frozen: false, scripted_mask: 0, pose_override: None })
-        .insert_resource(ui_state)
-        .insert_resource(DevMode(launch.dev))
-        .insert_resource(store)
-        .insert_resource(Autosave { enabled: !automated, ..Default::default() })
-        .insert_resource(telemetry)
-        .insert_resource(Journey::new(launch.journey_dir.clone(), (launch.width, launch.height)))
-        .insert_resource(recorder::Recorder::new(launch.record_dir.clone()))
-        .insert_resource(Automation::new(launch.capture_dir.clone(), launch.benchmark_out.clone(), launch.browser_bench, launch.bench_seconds, (launch.width, launch.height), launch.soak_seconds))
-        // Recursos que começam no valor `Default`: alvo do cursor, estado dos menus, ações dos
-        // botões, gesto de toque, cena ativa e cache de cenas, assinaturas da sincronização,
-        // iluminação, áudio, animação do jogador, portão de impacto, fila de comandos,
-        // partículas ambientes.
-        .init_resource::<Hover>()
-        .init_resource::<MenuState>()
-        .init_resource::<PendingActions>()
-        .init_resource::<TouchGesture>()
-        .init_resource::<ActiveScene>()
-        .init_resource::<SceneCache>()
-        .init_resource::<DynamicSync>()
-        .init_resource::<LightingState>()
-        .init_resource::<AudioState>()
-        .init_resource::<PlayerAnim>()
-        .init_resource::<ImpactGate>()
-        .init_resource::<sim::HeldCommands>()
-        .init_resource::<ambience::AmbienceState>()
-        // Inicialização em ordem: materiais compartilhados e luzes → câmera e atores → animador
-        // → partículas ambientes → UI. Encadear também garante que os `Commands` de um sistema
-        // (por exemplo, o recurso `SharedMaterials` inserido por `setup_materials`) já foram
-        // aplicados quando o próximo roda: o Bevy insere um ponto de sincronização entre
-        // sistemas ordenados.
-        .add_systems(Startup, (setup_materials, setup_actors, setup_animator, ambience::setup_ambience, setup_ui).chain())
-        .add_systems(
-            Update,
+            ..Default::default()
+        }),
+        // Shaders e tipos de material próprios (terreno, água, vento, raio-X).
+        CozyMaterialsPlugin,
+        // Liga o mundo de renderização ao pré-aquecimento de pipelines.
+        WarmUpPlugin,
+    ))
+    .insert_resource(WarmUp::new(launch.warmup))
+    .insert_resource(launch.profile)
+    // A única instância do `Game`, que todos os sistemas compartilham.
+    .insert_resource(SimResource {
+        game,
+        epoch: 0,
+        clock_frozen: false,
+        scripted_mask: 0,
+        pose_override: None,
+    })
+    .insert_resource(ui_state)
+    .insert_resource(DevMode(launch.dev))
+    .insert_resource(store)
+    .insert_resource(Autosave {
+        enabled: !automated,
+        ..Default::default()
+    })
+    .insert_resource(telemetry)
+    .insert_resource(Journey::new(
+        launch.journey_dir.clone(),
+        (launch.width, launch.height),
+    ))
+    .insert_resource(recorder::Recorder::new(launch.record_dir.clone()))
+    .insert_resource(Automation::new(
+        launch.capture_dir.clone(),
+        launch.benchmark_out.clone(),
+        launch.browser_bench,
+        launch.bench_seconds,
+        (launch.width, launch.height),
+        launch.soak_seconds,
+    ))
+    // Recursos que começam no valor `Default`: alvo do cursor, estado dos menus, ações dos
+    // botões, gesto de toque, cena ativa e cache de cenas, assinaturas da sincronização,
+    // iluminação, áudio, animação do jogador, portão de impacto, fila de comandos,
+    // partículas ambientes.
+    .init_resource::<Hover>()
+    .init_resource::<MenuState>()
+    .init_resource::<PendingActions>()
+    .init_resource::<TouchGesture>()
+    .init_resource::<ActiveScene>()
+    .init_resource::<SceneCache>()
+    .init_resource::<DynamicSync>()
+    .init_resource::<LightingState>()
+    .init_resource::<AudioState>()
+    .init_resource::<PlayerAnim>()
+    .init_resource::<ImpactGate>()
+    .init_resource::<sim::HeldCommands>()
+    .init_resource::<ambience::AmbienceState>()
+    // Inicialização em ordem: materiais compartilhados e luzes → câmera e atores → animador
+    // → partículas ambientes → UI. Encadear também garante que os `Commands` de um sistema
+    // (por exemplo, o recurso `SharedMaterials` inserido por `setup_materials`) já foram
+    // aplicados quando o próximo roda: o Bevy insere um ponto de sincronização entre
+    // sistemas ordenados.
+    .add_systems(
+        Startup,
+        (
+            setup_materials,
+            setup_actors,
+            setup_animator,
+            ambience::setup_ambience,
+            setup_ui,
+        )
+            .chain(),
+    )
+    .add_systems(
+        Update,
+        (
+            // 1. UI: marca cursor_over_ui / click_consumed e aplica as ações dos botões.
             (
-                // 1. UI: marca cursor_over_ui / click_consumed e aplica as ações dos botões.
-                (drive_warmup, record_frame_time, ui_scale_system, ui_pointer_system, ui_scroll_system, menu_keys, apply_actions, import_picked_saves).chain(),
-                // 2. Mundo: entrada → simulação → saves.
-                (recorder::drive_recorder, update_hover, gameplay_input, step_simulation, autosave_system, save_on_close).chain(),
-                // 3. Cena do mapa atual.
-                manage_scene,
-                // 4. Entidades que espelham o estado do `Game`.
-                (sync_player, animate_player, update_fx_particles, sync_reticle, sync_npcs, sync_animals, sync_plots, sync_splat, sync_placed, sync_coop_eggs, sync_mine_props, sync_meadow, sync_critters, sync_fishing, sync_weather).chain(),
-                // 5. Apresentação.
-                (update_camera, animate_scene_fx, update_lighting, ambience::update_ambience, update_audio).chain(),
-                // 6. HUD, telas sobrepostas, automação e captura do quadro pronto.
-                (update_hud, update_fishing_widget, refresh_overlay, soak_probe, drive_automation, drive_journey, recorder::capture_recorder).chain(),
+                drive_warmup,
+                record_frame_time,
+                ui_scale_system,
+                ui_pointer_system,
+                ui_scroll_system,
+                menu_keys,
+                apply_actions,
+                import_picked_saves,
+            )
+                .chain(),
+            // 2. Mundo: entrada → simulação → saves.
+            (
+                recorder::drive_recorder,
+                update_hover,
+                gameplay_input,
+                step_simulation,
+                autosave_system,
+                save_on_close,
+            )
+                .chain(),
+            // 3. Cena do mapa atual.
+            manage_scene,
+            // 4. Entidades que espelham o estado do `Game`.
+            (
+                sync_player,
+                animate_player,
+                update_fx_particles,
+                sync_reticle,
+                sync_npcs,
+                sync_animals,
+                sync_plots,
+                sync_splat,
+                sync_placed,
+                sync_coop_eggs,
+                sync_mine_props,
+                sync_meadow,
+                sync_critters,
+                sync_fishing,
+                sync_weather,
+            )
+                .chain(),
+            // 5. Apresentação.
+            (
+                update_camera,
+                animate_scene_fx,
+                update_lighting,
+                ambience::update_ambience,
+                update_audio,
+            )
+                .chain(),
+            // 6. HUD, telas sobrepostas, automação e captura do quadro pronto.
+            (
+                update_hud,
+                update_fishing_widget,
+                refresh_overlay,
+                soak_probe,
+                drive_automation,
+                drive_journey,
+                recorder::capture_recorder,
             )
                 .chain(),
         )
-        .run();
+            .chain(),
+    )
+    .run();
 }
 
 /// Cria os materiais compartilhados e a iluminação (primeiro sistema do `Startup`).
@@ -441,7 +546,8 @@ fn setup_materials(
     mut water_mats: ResMut<Assets<WaterMaterial>>,
     mut wind_mats: ResMut<Assets<WindMaterial>>,
 ) {
-    let shared = create_shared_materials(&mut images, &mut std_mats, &mut water_mats, &mut wind_mats);
+    let shared =
+        create_shared_materials(&mut images, &mut std_mats, &mut water_mats, &mut wind_mats);
     spawn_lighting(&mut commands, *profile);
     commands.insert_resource(shared);
 }
@@ -482,18 +588,28 @@ mod wasm_bridge {
     #[wasm_bindgen]
     pub fn hd2d_loading_progress() -> String {
         use std::sync::atomic::Ordering::Relaxed;
-        format!("{}/{}", crate::warmup::PROGRESS.0.load(Relaxed), crate::warmup::PROGRESS.1.load(Relaxed))
+        format!(
+            "{}/{}",
+            crate::warmup::PROGRESS.0.load(Relaxed),
+            crate::warmup::PROGRESS.1.load(Relaxed)
+        )
     }
 
     /// O relatório do pré-aquecimento (JSON; vazio até terminar).
     #[wasm_bindgen]
     pub fn hd2d_warmup_json() -> String {
-        crate::warmup::REPORT.lock().map(|s| s.clone()).unwrap_or_default()
+        crate::warmup::REPORT
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
     }
 
     /// Resultado do benchmark de `?bench=1` (JSON; vazio até terminar).
     #[wasm_bindgen]
     pub fn hd2d_bench_json() -> String {
-        crate::showcase::BENCH_JSON.lock().map(|s| s.clone()).unwrap_or_default()
+        crate::showcase::BENCH_JSON
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
     }
 }

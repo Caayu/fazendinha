@@ -59,7 +59,13 @@ impl Game {
     /// girado 90°, a direção lateral. O passo `step` à frente fica em `alvo + step·(dx, dy)` e as
     /// laterais em `alvo + step·(dx, dy) ± (-dy, dx)`. O rótulo da loja para o nível 3 diz
     /// "Área 3x2", mas a forma real é o bloco 3×2 mais a ponta central do passo 2.
-    pub(super) fn compute_tool_area(&self, tx: i32, ty: i32, item: u16, tier: u8) -> Vec<(i32, i32)> {
+    pub(super) fn compute_tool_area(
+        &self,
+        tx: i32,
+        ty: i32,
+        item: u16,
+        tier: u8,
+    ) -> Vec<(i32, i32)> {
         // Capacidade 9: o maior caso (3×3), então o `Vec` nunca realoca.
         let mut out = Vec::with_capacity(9);
         out.push((tx, ty));
@@ -112,9 +118,16 @@ impl Game {
     /// Também toca o som da ferramenta e solta partículas. Os itens são dados com `add_item` sem
     /// conferir o retorno: com a mochila cheia, o obstáculo some e o item se perde.
     pub(super) fn apply_tool_on_tile(&mut self, item: u16, _tier: u8, tx: i32, ty: i32) -> bool {
-        if item == ITEM_PICKAXE && self.retrieve_decoration(tx, ty) { return true; }
+        if item == ITEM_PICKAXE && self.retrieve_decoration(tx, ty) {
+            return true;
+        }
         // Só a fazenda tem lavoura; a borda de 1 tile em volta do mapa nunca é afetada.
-        if self.map != MapId::Farm || tx < 1 || ty < 1 || tx >= (FARM_W as i32 - 1) || ty >= (FARM_H as i32 - 1) {
+        if self.map != MapId::Farm
+            || tx < 1
+            || ty < 1
+            || tx >= (FARM_W as i32 - 1)
+            || ty >= (FARM_H as i32 - 1)
+        {
             return false;
         }
         let idx = (ty as usize) * FARM_W + (tx as usize);
@@ -178,7 +191,9 @@ impl Game {
             }
             ITEM_PICKAXE => {
                 self.push_sfx(SFX_PICK);
-                if self.retrieve_structure(tx, ty) { return true; }
+                if self.retrieve_structure(tx, ty) {
+                    return true;
+                }
                 let obs = self.farm_plots[idx].obstacle;
                 if obs == obstacle::STONE {
                     self.farm_plots[idx].obstacle = obstacle::NONE;
@@ -251,7 +266,12 @@ impl Game {
     ///
     /// Ovos e flores usam `add_item` sem conferir o retorno: com a mochila cheia, se perdem.
     pub(super) fn try_harvest_or_pickup(&mut self, tx: i32, ty: i32) -> bool {
-        if self.map == MapId::Coop && tx >= 0 && ty >= 0 && (tx as usize) < INDOOR_W && (ty as usize) < INDOOR_H {
+        if self.map == MapId::Coop
+            && tx >= 0
+            && ty >= 0
+            && (tx as usize) < INDOOR_W
+            && (ty as usize) < INDOOR_H
+        {
             let cidx = (ty as usize) * INDOOR_W + (tx as usize);
             // Conteúdo do ninho: 0 vazio, 1 ovo, 2 ovo dourado.
             let eg = self.coop_eggs[cidx];
@@ -260,13 +280,24 @@ impl Game {
                 let it = if eg == 2 { ITEM_GOLDEN_EGG } else { ITEM_EGG };
                 self.add_item(it, 1);
                 self.push_sfx(SFX_HARVEST);
-                self.spawn_particles((tx * 16 + 8) as f32, (ty * 16 + 8) as f32, 7, hex(0xFFF3B0), 4);
+                self.spawn_particles(
+                    (tx * 16 + 8) as f32,
+                    (ty * 16 + 8) as f32,
+                    7,
+                    hex(0xFFF3B0),
+                    4,
+                );
                 self.show_toast(&format!("{} coletado no Galinheiro! 🥚", item_name(it)));
                 return true;
             }
             return false;
         }
-        if self.map != MapId::Farm || tx < 0 || ty < 0 || (tx as usize) >= FARM_W || (ty as usize) >= FARM_H {
+        if self.map != MapId::Farm
+            || tx < 0
+            || ty < 0
+            || (tx as usize) >= FARM_W
+            || (ty as usize) >= FARM_H
+        {
             return false;
         }
         let idx = (ty as usize) * FARM_W + (tx as usize);
@@ -295,8 +326,10 @@ impl Game {
                 let def = kind.def();
                 // Número de resultados possíveis do sorteio: `harvest_min..=harvest_max`.
                 let span = (def.harvest_max - def.harvest_min + 1) as u32;
-                let qty = def.harvest_min as u16 + (self.rand_u32() % span) as u16
-                    + self.has_node(NODE_HARVEST_HANDS) as u16 + self.scarecrow_near(tx, ty) as u16
+                let qty = def.harvest_min as u16
+                    + (self.rand_u32() % span) as u16
+                    + self.has_node(NODE_HARVEST_HANDS) as u16
+                    + self.scarecrow_near(tx, ty) as u16
                     + self.buff_active(BUFF_HARVEST) as u16;
                 // Os ids das colheitas seguem a ordem de `CropKind` a partir de `ITEM_CROP_BASE`.
                 let item_id = ITEM_CROP_BASE + kind as u16;
@@ -309,7 +342,8 @@ impl Game {
                     // A cultura que rebrota continua plantada: recua `regrow_days` dias no
                     // crescimento e precisa de outras tantas noites regada para amadurecer.
                     self.farm_plots[idx].harvest_ready = false;
-                    self.farm_plots[idx].days_grown = def.days_to_grow.saturating_sub(def.regrow_days);
+                    self.farm_plots[idx].days_grown =
+                        def.days_to_grow.saturating_sub(def.regrow_days);
                 } else {
                     self.farm_plots[idx].has_crop = false;
                     self.farm_plots[idx].harvest_ready = false;
@@ -365,11 +399,19 @@ mod progression_tests {
         let (tx, ty) = (10, 10);
         let idx = ty as usize * FARM_W + tx as usize;
         game.farm_plots[idx] = FarmPlot {
-            tilled: true, watered: true, has_crop: true,
-            crop: CropKind::Turnip as u8, days_grown: 4,
-            harvest_ready: true, obstacle: 0,
+            tilled: true,
+            watered: true,
+            has_crop: true,
+            crop: CropKind::Turnip as u8,
+            days_grown: 4,
+            harvest_ready: true,
+            obstacle: 0,
         };
-        game.structures.push(PlacedStructure { x: 11, y: 10, kind: 0 });
+        game.structures.push(PlacedStructure {
+            x: 11,
+            y: 10,
+            kind: 0,
+        });
         let before = game.item_count(ITEM_CROP_BASE);
         assert!(game.try_harvest_or_pickup(tx, ty));
         assert_eq!(game.item_count(ITEM_CROP_BASE), before + 2);

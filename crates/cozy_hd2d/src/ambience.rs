@@ -135,26 +135,53 @@ fn wrap(v: f32, centre: f32, span: f32) -> f32 {
 /// `NotShadowCaster` (partículas não projetam sombra: o passe de sombra fica mais barato e não
 /// aparecem sombras piscando). Insere o recurso `AmbienceAssets` via `Commands` (aplicado no fim
 /// do sistema). O tamanho do pool depende do perfil gráfico (`GraphicsProfile`).
-pub fn setup_ambience(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, profile: Res<GraphicsProfile>) {
+pub fn setup_ambience(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    profile: Res<GraphicsProfile>,
+) {
     let leaf_mesh = {
         // Uma folha pontuda (losango) deitada no plano XZ: 4 vértices, 2 triângulos. A ordem
         // dos índices (0,2,1) e (0,3,2) faz a face apontar para +Y (anti-horário visto de cima),
         // e a normal declarada também é +Y.
-        let mut m = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default());
-        let p = vec![[0.0, 0.0, -0.085], [0.05, 0.0, 0.0], [0.0, 0.0, 0.07], [-0.05, 0.0, 0.0]];
+        let mut m = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        let p = vec![
+            [0.0, 0.0, -0.085],
+            [0.05, 0.0, 0.0],
+            [0.0, 0.0, 0.07],
+            [-0.05, 0.0, 0.0],
+        ];
         m.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
         m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4]);
-        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.5, 0.0], [1.0, 0.5], [0.5, 1.0], [0.0, 0.5]]);
+        m.insert_attribute(
+            Mesh::ATTRIBUTE_UV_0,
+            vec![[0.5, 0.0], [1.0, 0.5], [0.5, 1.0], [0.0, 0.5]],
+        );
         m.insert_indices(bevy::mesh::Indices::U32(vec![0, 2, 1, 0, 3, 2]));
         m
     };
     let petal_mesh = {
         // Mesmo losango da folha, menor e mais arredondado.
-        let mut m = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default());
-        let p = vec![[0.0, 0.0, -0.045], [0.035, 0.0, 0.0], [0.0, 0.0, 0.04], [-0.035, 0.0, 0.0]];
+        let mut m = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        let p = vec![
+            [0.0, 0.0, -0.045],
+            [0.035, 0.0, 0.0],
+            [0.0, 0.0, 0.04],
+            [-0.035, 0.0, 0.0],
+        ];
         m.insert_attribute(Mesh::ATTRIBUTE_POSITION, p);
         m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4]);
-        m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.5, 0.0], [1.0, 0.5], [0.5, 1.0], [0.0, 0.5]]);
+        m.insert_attribute(
+            Mesh::ATTRIBUTE_UV_0,
+            vec![[0.5, 0.0], [1.0, 0.5], [0.5, 1.0], [0.0, 0.5]],
+        );
         m.insert_indices(bevy::mesh::Indices::U32(vec![0, 2, 1, 0, 3, 2]));
         m
     };
@@ -164,17 +191,38 @@ pub fn setup_ambience(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
     let flake = meshes.add(Sphere::new(0.05).mesh().ico(1).unwrap());
     // `Annulus` nasce no plano XY olhando para +Z; girar -90° em X o deita no chão com a face
     // para +Y: (x, y, z) → (x, z, -y).
-    let ring = meshes.add(Mesh::from(Annulus::new(0.11, 0.15)).rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)));
+    let ring = meshes.add(
+        Mesh::from(Annulus::new(0.11, 0.15))
+            .rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+    );
     // Material visível dos dois lados (folhas e pétalas giram e mostram o verso).
-    let two_sided = |c: Color| StandardMaterial { base_color: c, double_sided: true, cull_mode: None, perceptual_roughness: 0.8, ..Default::default() };
+    let two_sided = |c: Color| StandardMaterial {
+        base_color: c,
+        double_sided: true,
+        cull_mode: None,
+        perceptual_roughness: 0.8,
+        ..Default::default()
+    };
     let leaf_mats = [
         mats.add(two_sided(Color::srgb(0.88, 0.42, 0.14))),
         mats.add(two_sided(Color::srgb(0.78, 0.22, 0.12))),
         mats.add(two_sided(Color::srgb(0.95, 0.70, 0.22))),
     ];
-    let petal_mats = [mats.add(two_sided(Color::srgb(1.0, 0.78, 0.86))), mats.add(two_sided(Color::srgb(1.0, 0.92, 0.95)))];
-    let fluff_mat = mats.add(StandardMaterial { base_color: Color::srgba(1.0, 1.0, 0.96, 0.85), alpha_mode: AlphaMode::Blend, unlit: true, ..Default::default() });
-    let snow_mat = mats.add(StandardMaterial { base_color: Color::srgb(0.97, 0.98, 1.0), emissive: LinearRgba::rgb(0.25, 0.27, 0.32), ..Default::default() });
+    let petal_mats = [
+        mats.add(two_sided(Color::srgb(1.0, 0.78, 0.86))),
+        mats.add(two_sided(Color::srgb(1.0, 0.92, 0.95))),
+    ];
+    let fluff_mat = mats.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 1.0, 0.96, 0.85),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..Default::default()
+    });
+    let snow_mat = mats.add(StandardMaterial {
+        base_color: Color::srgb(0.97, 0.98, 1.0),
+        emissive: LinearRgba::rgb(0.25, 0.27, 0.32),
+        ..Default::default()
+    });
     let splash_mat = mats.add(StandardMaterial {
         base_color: Color::srgba(0.86, 0.93, 1.0, 0.55),
         alpha_mode: AlphaMode::Blend,
@@ -182,7 +230,11 @@ pub fn setup_ambience(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
         cull_mode: Some(Face::Back),
         ..Default::default()
     });
-    let pool = if *profile == GraphicsProfile::Web { 70 } else { 110 };
+    let pool = if *profile == GraphicsProfile::Web {
+        70
+    } else {
+        110
+    };
     for slot in 0..pool {
         commands.spawn((
             Name::new("AmbientMote"),
@@ -194,7 +246,18 @@ pub fn setup_ambience(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
             Visibility::Hidden,
         ));
     }
-    commands.insert_resource(AmbienceAssets { leaf, petal, flake, ring, leaf_mats, petal_mats, fluff_mat, snow_mat, splash_mat, pool });
+    commands.insert_resource(AmbienceAssets {
+        leaf,
+        petal,
+        flake,
+        ring,
+        leaf_mats,
+        petal_mats,
+        fluff_mat,
+        snow_mat,
+        splash_mat,
+        pool,
+    });
 }
 
 /// Escolhe o efeito ambiente a partir da cena, do clima, da estação e da hora.
@@ -258,7 +321,13 @@ pub fn update_ambience(
     mut state: ResMut<AmbienceState>,
     time: Res<Time>,
     cam_q: Query<&MainCamera>,
-    mut q: Query<(&Mote, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut q: Query<(
+        &Mote,
+        &mut Transform,
+        &mut Visibility,
+        &mut Mesh3d,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
 ) {
     let Some(assets) = assets else { return };
     let mode = pick_mode(&sim, &active);
@@ -321,7 +390,8 @@ pub fn update_ambience(
                 let z = bz + (t * 0.9 + seed * 4.0).cos() * sway * 0.6;
                 // Nunca abaixo de 0,02, para não afundar no chão.
                 let y = (top * (1.0 - fall)).max(0.02);
-                tf.translation = Vec3::new(wrap(x, focus.x, span_x), y, wrap(z, focus.z + back, span_z));
+                tf.translation =
+                    Vec3::new(wrap(x, focus.x, span_x), y, wrap(z, focus.z + back, span_z));
                 if mode == Mode::Snow {
                     tf.rotation = Quat::IDENTITY;
                     tf.scale = Vec3::splat(0.8 + hash(seed * 7.0) * 0.6);
@@ -334,7 +404,12 @@ pub fn update_ambience(
                     // Rodopio: ângulos de Euler oscilando com velocidades diferentes por
                     // partícula (1,8 a 3,2 rad/s).
                     let spin = t * (1.8 + hash(seed) * 1.4) + seed * 10.0;
-                    tf.rotation = Quat::from_euler(EulerRot::XYZ, spin.sin() * 1.1, spin * 0.6, (spin * 0.8).cos() * 0.9);
+                    tf.rotation = Quat::from_euler(
+                        EulerRot::XYZ,
+                        spin.sin() * 1.1,
+                        spin * 0.6,
+                        (spin * 0.8).cos() * 0.9,
+                    );
                     tf.scale = Vec3::splat(if mode == Mode::Leaves { 1.6 } else { 1.45 });
                 }
             }
@@ -350,7 +425,8 @@ pub fn update_ambience(
                 let z = bz + (t * 0.5 + seed).cos() * 0.3;
                 // Sobe de 0,4 a 3,0 unidades, com uma ondulação vertical de ±0,15.
                 let y = 0.4 + phase * 2.6 + (t * 1.1 + seed * 3.0).sin() * 0.15;
-                tf.translation = Vec3::new(wrap(x, focus.x, span_x), y, wrap(z, focus.z + back, span_z));
+                tf.translation =
+                    Vec3::new(wrap(x, focus.x, span_x), y, wrap(z, focus.z + back, span_z));
                 // Trapézio 0 → 1 → 0: entra no primeiro sexto do ciclo e sai no último.
                 let fade = (phase * 6.0).min(1.0) * ((1.0 - phase) * 6.0).min(1.0);
                 tf.scale = Vec3::splat(0.55 * fade.max(0.01));
@@ -365,10 +441,18 @@ pub fn update_ambience(
                 let x = hash(seed * 3.1 + n * 1.7) * 200.0;
                 let z = hash(seed * 5.3 + n * 2.3) * 200.0;
                 // Janela 20% menor que a das partículas que caem; logo acima do chão (0,035).
-                tf.translation = Vec3::new(wrap(x, focus.x, span_x * 0.8), 0.035, wrap(z, focus.z + back, span_z * 0.8));
+                tf.translation = Vec3::new(
+                    wrap(x, focus.x, span_x * 0.8),
+                    0.035,
+                    wrap(z, focus.z + back, span_z * 0.8),
+                );
                 tf.rotation = Quat::IDENTITY;
                 let grow = 0.35 + phase * 1.4;
-                tf.scale = if phase < 0.7 { Vec3::new(grow, 1.0, grow * 0.8) } else { Vec3::ZERO };
+                tf.scale = if phase < 0.7 {
+                    Vec3::new(grow, 1.0, grow * 0.8)
+                } else {
+                    Vec3::ZERO
+                };
             }
             Mode::None => {}
         }

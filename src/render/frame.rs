@@ -116,7 +116,11 @@ impl Game {
                 // Consultas ao `Game` antes de criar o `Canvas` (ver a doc da função: empréstimos).
                 let tile = self.get_tile(map, tx, ty);
                 let nmask = self.tile_neighbors(map, tx, ty, tile);
-                let smask = if map == MapId::Farm { self.soil_neighbors(tx, ty) } else { 0 };
+                let smask = if map == MapId::Farm {
+                    self.soil_neighbors(tx, ty)
+                } else {
+                    0
+                };
                 // Canto do tile na tela.
                 let sx = tx * 16 - cam_x;
                 let sy = ty * 16 - cam_y;
@@ -129,7 +133,17 @@ impl Game {
                     // A mina tem paleta e objetos próprios, e o dano acumulado de cada rocha.
                     if map == MapId::Mine {
                         let damage = self.mine_damage[ty as usize * MINE_W + tx as usize];
-                        draw_mine_tile(&mut cv, sx, sy, tx, ty, tile, self.mine_floor, damage, tick);
+                        draw_mine_tile(
+                            &mut cv,
+                            sx,
+                            sy,
+                            tx,
+                            ty,
+                            tile,
+                            self.mine_floor,
+                            damage,
+                            tick,
+                        );
                     } else {
                         draw_tile(&mut cv, sx, sy, tx, ty, tile, nmask, map, season, tick);
                     }
@@ -142,7 +156,11 @@ impl Game {
                         let eg = self.coop_eggs[(ty as usize) * INDOOR_W + (tx as usize)];
                         // `coop_eggs`: 0 nenhum, 1 ovo, 2 ovo de ouro.
                         if eg > 0 {
-                            let col = if eg == 2 { hex(0xFFD23F) } else { hex(0xFFFFFF) };
+                            let col = if eg == 2 {
+                                hex(0xFFD23F)
+                            } else {
+                                hex(0xFFFFFF)
+                            };
                             cv.ellipse_shadow(sx + 8, sy + 13, 4, 2);
                             cv.rect(sx + 5, sy + 6, 6, 7, hex(0xEAE0CE));
                             cv.rect(sx + 6, sy + 5, 4, 7, col);
@@ -154,7 +172,11 @@ impl Game {
 
         // 1b. Fachada da caverna (5×5 tiles a partir de (27, 9)), por cima do chão da montanha.
         if map == MapId::Mountain {
-            let mut cv = Canvas { buf: &mut self.fb, w: SCREEN_W as i32, h: SCREEN_H as i32 };
+            let mut cv = Canvas {
+                buf: &mut self.fb,
+                w: SCREEN_W as i32,
+                h: SCREEN_H as i32,
+            };
             draw_mountain_cave(&mut cv, 27 * 16 - cam_x, 9 * 16 - cam_y);
         }
 
@@ -164,7 +186,8 @@ impl Game {
             let held = self.inv[self.selected_slot].item;
             // Cantoneiras só com ferramenta ou semente na mão (fazenda) ou com a picareta (mina).
             if (map == MapId::Farm && (item_is_tool(held) || item_is_seed(held).is_some()))
-                || (map == MapId::Mine && held == ITEM_PICKAXE) {
+                || (map == MapId::Mine && held == ITEM_PICKAXE)
+            {
                 let (ftx, fty) = self.front_tile();
                 let fsx = ftx * 16 - cam_x;
                 let fsy = fty * 16 - cam_y;
@@ -213,8 +236,16 @@ impl Game {
                     3 * 16 - cam_y,
                     6,
                     4,
-                    match self.house_style { 1 => hex(0x4D789F), 2 => hex(0xB66483), _ => hex(0xC94C42) },
-                    if self.house_level >= 2 { hex(0xFFF0D6) } else { hex(0xF5E6CB) },
+                    match self.house_style {
+                        1 => hex(0x4D789F),
+                        2 => hex(0xB66483),
+                        _ => hex(0xC94C42),
+                    },
+                    if self.house_level >= 2 {
+                        hex(0xFFF0D6)
+                    } else {
+                        hex(0xF5E6CB)
+                    },
                     3,
                     0,
                     is_night,
@@ -235,7 +266,17 @@ impl Game {
                     // Segunda reforma: águas-furtadas, frisos dourados e um degrau largo.
                     for px in [hx + 14, hx + 67] {
                         cv.rect(px, hy + 14, 14, 15, hex(0x68422F));
-                        cv.rect(px + 2, hy + 16, 10, 10, if is_night { hex(0xFFE4A0) } else { hex(0x8DCCDD) });
+                        cv.rect(
+                            px + 2,
+                            hy + 16,
+                            10,
+                            10,
+                            if is_night {
+                                hex(0xFFE4A0)
+                            } else {
+                                hex(0x8DCCDD)
+                            },
+                        );
                         cv.rect(px + 6, hy + 16, 2, 10, hex(0x68422F));
                         cv.rect(px - 2, hy + 12, 18, 3, hex(0xE9C66C));
                     }
@@ -374,7 +415,12 @@ impl Game {
                     );
                     // Coração sobre a cabeça: personagem de romance com 2+ corações (200 pontos)
                     if def.romanceable && n.points >= 200 {
-                        draw_mini_heart(&mut cv, (n.x as i32) - 3 - cam_x, (n.y as i32) - 24 - cam_y, hex(0xFF5C82));
+                        draw_mini_heart(
+                            &mut cv,
+                            (n.x as i32) - 3 - cam_x,
+                            (n.y as i32) - 24 - cam_y,
+                            hex(0xFF5C82),
+                        );
                     }
                 }
             }
@@ -413,7 +459,16 @@ impl Game {
             if self.fishing.mode != FishingMode::Idle {
                 let bx = (self.fishing.bobber_x as i32) - cam_x;
                 let by = (self.fishing.bobber_y as i32) - cam_y;
-                draw_fishing_world(&mut cv, psx, psy, self.pdir, bx, by, self.fishing.mode, tick);
+                draw_fishing_world(
+                    &mut cv,
+                    psx,
+                    psy,
+                    self.pdir,
+                    bx,
+                    by,
+                    self.fishing.mode,
+                    tick,
+                );
             } else if self.swing_timer > 0.0 && item_is_tool(held) {
                 // `swing_timer` desce de 0,32 s até 0: o progresso vai de 0 a 1.
                 let progress = (1.0 - self.swing_timer / 0.32).clamp(0.0, 1.0);
@@ -521,7 +576,14 @@ impl Game {
                     h: SCREEN_H as i32,
                 };
                 // Aura de lampião em volta do jogador (raio 54 px, tom quente)
-                cv.add_light((self.px as i32) - cam_x, (self.py as i32) - cam_y, 54, 68, 48, 18);
+                cv.add_light(
+                    (self.px as i32) - cam_x,
+                    (self.py as i32) - cam_y,
+                    54,
+                    68,
+                    48,
+                    18,
+                );
                 // Postes (raio 58 px), centrados no topo do tile, onde fica a lâmpada
                 for (lx, ly) in lamps {
                     cv.add_light(lx, ly, 58, 95, 70, 22);

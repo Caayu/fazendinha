@@ -29,11 +29,11 @@
 //! Ordem sugerida de leitura: `mix` → `generate_mine_floor` → `enter_mine_floor` → `mine_hit`
 //! → `mine_interact_tile`.
 
-use crate::types::*;
 use crate::cooking::BUFF_MINING;
 use crate::progression::{NODE_LAPIDARY, NODE_MOUNTAIN_ECHO, NODE_PROSPECTOR_EYE, SKILL_MINING};
 use crate::render::hex;
 use crate::tiles;
+use crate::types::*;
 use crate::world::{Game, SFX_COIN, SFX_DOOR, SFX_ERROR, SFX_PICK, SFX_UPGRADE};
 
 /// Largura de um andar, em tiles (inclui a moldura de parede).
@@ -87,7 +87,11 @@ impl Game {
     /// Quantos blocos é preciso quebrar no andar para abrir a escada: 7, ou 4 com o nó Eco da
     /// Montanha. Qualquer bloco minerável conta (rocha, minério, gema, cristal).
     pub fn mine_stairs_needed(&self) -> u8 {
-        if self.has_node(NODE_MOUNTAIN_ECHO) { 4 } else { 7 }
+        if self.has_node(NODE_MOUNTAIN_ECHO) {
+            4
+        } else {
+            7
+        }
     }
 
     /// Gera o andar `mine_floor` a partir de `mine_seed`, reescrevendo `mine_tiles` e zerando
@@ -166,16 +170,26 @@ impl Game {
                     || (x == 18 && (4..=17).contains(&y))
                     || (y == 17 && (18..=32).contains(&x))
                     || (x == 32 && (17..=22).contains(&y));
-                let h = mix(self.mine_seed ^ (self.mine_floor as u32).wrapping_mul(0x9e3779b9)
-                    ^ (x as u32).wrapping_mul(0x85ebca6b) ^ (y as u32).wrapping_mul(0xc2b2ae35));
+                let h = mix(self.mine_seed
+                    ^ (self.mine_floor as u32).wrapping_mul(0x9e3779b9)
+                    ^ (x as u32).wrapping_mul(0x85ebca6b)
+                    ^ (y as u32).wrapping_mul(0xc2b2ae35));
                 // Número de 0 a 99 que escolhe o conteúdo do tile.
                 let roll = h % 100;
                 let cluster_x = (x + self.mine_floor as usize % 5) % 10;
                 let cluster_y = (y + self.mine_floor as usize % 3) % 8;
-                let wall_cluster = cluster_x < 3 && cluster_y < 2
-                    && !mix(self.mine_seed ^ ((x / 10) as u32) ^ ((y / 8) as u32).wrapping_mul(7919)).is_multiple_of(4);
+                let wall_cluster = cluster_x < 3
+                    && cluster_y < 2
+                    && !mix(self.mine_seed
+                        ^ ((x / 10) as u32)
+                        ^ ((y / 8) as u32).wrapping_mul(7919))
+                    .is_multiple_of(4);
                 // Prioridade: área protegida > parede de cluster > tabela da rolagem.
-                self.mine_tiles[idx] = if near_entry || near_stairs || route || (self.mine_floor.is_multiple_of(10) && near_chest) {
+                self.mine_tiles[idx] = if near_entry
+                    || near_stairs
+                    || route
+                    || (self.mine_floor.is_multiple_of(10) && near_chest)
+                {
                     tiles::CAVE_FLOOR
                 } else if wall_cluster {
                     tiles::CAVE_WALL
@@ -197,7 +211,11 @@ impl Game {
         self.mine_tiles[MINE_ENTRY.1 * MINE_W + MINE_ENTRY.0] = tiles::LIFT;
         if self.mine_floor < MINE_FLOORS {
             self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] =
-                if self.mine_broken >= self.mine_stairs_needed() { tiles::STAIRS_OPEN } else { tiles::STAIRS_SEALED };
+                if self.mine_broken >= self.mine_stairs_needed() {
+                    tiles::STAIRS_OPEN
+                } else {
+                    tiles::STAIRS_SEALED
+                };
         }
         if self.mine_floor.is_multiple_of(10) {
             // Bit do baú deste andar em `mine_chests`: andar 10 → bit 0, …, andar 100 → bit 9.
@@ -228,9 +246,16 @@ impl Game {
         self.pdir = 0;
         self.push_sfx(SFX_DOOR);
         if self.mine_floor.is_multiple_of(5) {
-            self.show_toast(&format!("Andar {} descoberto! Elevador liberado.", self.mine_floor));
+            self.show_toast(&format!(
+                "Andar {} descoberto! Elevador liberado.",
+                self.mine_floor
+            ));
         } else {
-            self.show_toast(&format!("Andar {} · {}. Quebre rochas para abrir a escada!", self.mine_floor, mine_biome(self.mine_floor)));
+            self.show_toast(&format!(
+                "Andar {} · {}. Quebre rochas para abrir a escada!",
+                self.mine_floor,
+                mine_biome(self.mine_floor)
+            ));
         }
     }
 
@@ -252,12 +277,20 @@ impl Game {
     /// erro e devolve `false`. `floor == 0` só vale dentro da mina. Chamada pela tela do
     /// elevador dos dois frontends (no 2D, pela exportação `mine_travel`).
     pub fn travel_mine(&mut self, floor: u16) -> bool {
-        if self.map != MapId::Mine && self.map != MapId::Mountain { return false; }
-        if floor == 0 {
-            if self.map == MapId::Mine { self.leave_mine(); return true; }
+        if self.map != MapId::Mine && self.map != MapId::Mountain {
             return false;
         }
-        if floor > self.mine_deepest || floor > MINE_FLOORS || (floor != 1 && !floor.is_multiple_of(5)) {
+        if floor == 0 {
+            if self.map == MapId::Mine {
+                self.leave_mine();
+                return true;
+            }
+            return false;
+        }
+        if floor > self.mine_deepest
+            || floor > MINE_FLOORS
+            || (floor != 1 && !floor.is_multiple_of(5))
+        {
             self.push_sfx(SFX_ERROR);
             return false;
         }
@@ -291,20 +324,41 @@ impl Game {
     /// na primeira condição falsa). Chamada por `Game::interact`, `Game::use_active_item` e pela
     /// cena da mina do HD-2D.
     pub fn mine_hit(&mut self, tx: i32, ty: i32) -> bool {
-        if self.map != MapId::Mine || tx < 1 || ty < 1 || tx >= MINE_W as i32 - 1 || ty >= MINE_H as i32 - 1 {
+        if self.map != MapId::Mine
+            || tx < 1
+            || ty < 1
+            || tx >= MINE_W as i32 - 1
+            || ty >= MINE_H as i32 - 1
+        {
             return false;
         }
         let idx = ty as usize * MINE_W + tx as usize;
         let tile = self.mine_tiles[idx];
-        if !(tiles::ROCK..=tiles::CRYSTAL_VEIN).contains(&tile) { return false; }
+        if !(tiles::ROCK..=tiles::CRYSTAL_VEIN).contains(&tile) {
+            return false;
+        }
         // A guarda `if` no braço do minério escolhe ferro nos andares fundos.
-        let item = match tile { tiles::ROCK => ITEM_STONE, tiles::ORE_VEIN if self.mine_floor >= 26 => ITEM_IRON, tiles::ORE_VEIN => ITEM_ORE, tiles::GEM_VEIN => ITEM_GEM, _ => ITEM_CRYSTAL };
-        if !self.inv.iter().any(|slot| slot.item == item || slot.item == ITEM_NONE) {
+        let item = match tile {
+            tiles::ROCK => ITEM_STONE,
+            tiles::ORE_VEIN if self.mine_floor >= 26 => ITEM_IRON,
+            tiles::ORE_VEIN => ITEM_ORE,
+            tiles::GEM_VEIN => ITEM_GEM,
+            _ => ITEM_CRYSTAL,
+        };
+        if !self
+            .inv
+            .iter()
+            .any(|slot| slot.item == item || slot.item == ITEM_NONE)
+        {
             self.show_toast("Mochila cheia! Guarde ou venda itens antes de minerar.");
             self.push_sfx(SFX_ERROR);
             return true;
         }
-        let cost = if self.buff_active(crate::cooking::BUFF_VIGOR) { 1 } else { 2 };
+        let cost = if self.buff_active(crate::cooking::BUFF_VIGOR) {
+            1
+        } else {
+            2
+        };
         if self.energy < cost {
             self.show_toast("Sem energia para minerar! Coma algo ou descanse.");
             self.push_sfx(SFX_ERROR);
@@ -314,7 +368,11 @@ impl Game {
         // (`tool_levels[3]`) soma 1, sem `if`.
         let strength = 1 + u8::from(self.tool_levels[3] >= 3) + u8::from(self.tool_levels[3] >= 5);
         // Dano total necessário para quebrar o bloco.
-        let toughness = match tile { tiles::ROCK => 1, tiles::ORE_VEIN => 2, _ => 3 };
+        let toughness = match tile {
+            tiles::ROCK => 1,
+            tiles::ORE_VEIN => 2,
+            _ => 3,
+        };
         self.mine_damage[idx] = self.mine_damage[idx].saturating_add(strength);
         self.energy -= cost;
         self.swing_timer = 0.32;
@@ -331,19 +389,42 @@ impl Game {
         self.mine_damage[idx] = 0;
         self.mine_broken = self.mine_broken.saturating_add(1);
         // Peça extra dos nós de Mineração (`tile >= GEM_VEIN` cobre gema e cristal).
-        let extra = if (tile == tiles::ORE_VEIN && self.has_node(NODE_PROSPECTOR_EYE) && self.rand_u32().is_multiple_of(4))
-            || (tile >= tiles::GEM_VEIN && self.has_node(NODE_LAPIDARY) && self.rand_u32().is_multiple_of(3)) { 1 } else { 0 };
-        let amount = 1 + extra + u16::from(tile == tiles::ORE_VEIN && self.buff_active(BUFF_MINING));
+        let extra = if (tile == tiles::ORE_VEIN
+            && self.has_node(NODE_PROSPECTOR_EYE)
+            && self.rand_u32().is_multiple_of(4))
+            || (tile >= tiles::GEM_VEIN
+                && self.has_node(NODE_LAPIDARY)
+                && self.rand_u32().is_multiple_of(3))
+        {
+            1
+        } else {
+            0
+        };
+        let amount =
+            1 + extra + u16::from(tile == tiles::ORE_VEIN && self.buff_active(BUFF_MINING));
         self.add_item(item, amount);
         self.gain_skill_xp(SKILL_MINING, if tile == tiles::ROCK { 6 } else { 12 });
-        if tile >= tiles::GEM_VEIN { self.push_sfx(SFX_COIN); }
-        if self.mine_floor < MINE_FLOORS && self.mine_broken >= self.mine_stairs_needed()
-            && self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] == tiles::STAIRS_SEALED {
+        if tile >= tiles::GEM_VEIN {
+            self.push_sfx(SFX_COIN);
+        }
+        if self.mine_floor < MINE_FLOORS
+            && self.mine_broken >= self.mine_stairs_needed()
+            && self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] == tiles::STAIRS_SEALED
+        {
             self.mine_tiles[MINE_STAIRS.1 * MINE_W + MINE_STAIRS.0] = tiles::STAIRS_OPEN;
             self.push_sfx(SFX_UPGRADE);
-            self.show_toast(&format!("Escada revelada! Vá até o sudeste do andar {}.", self.mine_floor));
+            self.show_toast(&format!(
+                "Escada revelada! Vá até o sudeste do andar {}.",
+                self.mine_floor
+            ));
         } else {
-            self.show_toast(&format!("+{} {} · {}/{} rochas para a escada", amount, item_name(item), self.mine_broken.min(self.mine_stairs_needed()), self.mine_stairs_needed()));
+            self.show_toast(&format!(
+                "+{} {} · {}/{} rochas para a escada",
+                amount,
+                item_name(item),
+                self.mine_broken.min(self.mine_stairs_needed()),
+                self.mine_stairs_needed()
+            ));
         }
         true
     }
@@ -361,14 +442,25 @@ impl Game {
     /// Pré-condição implícita: um `CHEST` só existe em andares múltiplos de 10, como a geração
     /// garante. Num andar abaixo de 10, `mine_floor / 10 - 1` estouraria (pânico em debug).
     pub fn mine_interact_tile(&mut self, tx: i32, ty: i32) -> bool {
-        if self.map != MapId::Mine || tx < 0 || ty < 0 || tx >= MINE_W as i32 || ty >= MINE_H as i32 { return false; }
+        if self.map != MapId::Mine || tx < 0 || ty < 0 || tx >= MINE_W as i32 || ty >= MINE_H as i32
+        {
+            return false;
+        }
         let idx = ty as usize * MINE_W + tx as usize;
         match self.mine_tiles[idx] {
             tiles::CHEST => {
                 // O mesmo bit de `generate_mine_floor`: aceso, o baú não volta a aparecer.
                 let bit = 1 << (self.mine_floor / 10 - 1);
-                let item = if self.mine_floor >= 50 { ITEM_CRYSTAL } else { ITEM_GEM };
-                if !self.inv.iter().any(|slot| slot.item == item || slot.item == ITEM_NONE) {
+                let item = if self.mine_floor >= 50 {
+                    ITEM_CRYSTAL
+                } else {
+                    ITEM_GEM
+                };
+                if !self
+                    .inv
+                    .iter()
+                    .any(|slot| slot.item == item || slot.item == ITEM_NONE)
+                {
                     self.show_toast("Mochila cheia! Volte ao baú depois de liberar espaço.");
                     return true;
                 }
@@ -381,7 +473,12 @@ impl Game {
                 self.energy = (self.energy + 30).min(self.max_energy);
                 self.gain_skill_xp(SKILL_MINING, 40);
                 self.push_sfx(SFX_UPGRADE);
-                self.show_toast(&format!("Baú do andar {}: 2 {} + {}g + 30 energia!", self.mine_floor, item_name(item), bonus));
+                self.show_toast(&format!(
+                    "Baú do andar {}: 2 {} + {}g + 30 energia!",
+                    self.mine_floor,
+                    item_name(item),
+                    bonus
+                ));
                 true
             }
             tiles::MUSHROOM => {
@@ -395,7 +492,11 @@ impl Game {
                 true
             }
             tiles::STAIRS_SEALED => {
-                self.show_toast(&format!("Quebre {}/{} rochas para revelar a escada.", self.mine_stairs_needed() - self.mine_broken.min(self.mine_stairs_needed()), self.mine_stairs_needed()));
+                self.show_toast(&format!(
+                    "Quebre {}/{} rochas para revelar a escada.",
+                    self.mine_stairs_needed() - self.mine_broken.min(self.mine_stairs_needed()),
+                    self.mine_stairs_needed()
+                ));
                 true
             }
             _ => false,

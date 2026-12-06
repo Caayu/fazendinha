@@ -111,8 +111,15 @@ impl Game {
             let rx = (self.rand_u32() as usize) % (FARM_W - 4) + 2;
             let ry = (self.rand_u32() as usize) % (FARM_H - 4) + 2;
             let idx = ry * FARM_W + rx;
-            if self.farm_tiles[idx] == tiles::GRASS && !self.farm_plots[idx].tilled && self.farm_plots[idx].obstacle == obstacle::NONE {
-                self.farm_plots[idx].obstacle = if (self.rand_u32() & 1) == 0 { obstacle::TALL_GRASS } else { obstacle::WILDFLOWER };
+            if self.farm_tiles[idx] == tiles::GRASS
+                && !self.farm_plots[idx].tilled
+                && self.farm_plots[idx].obstacle == obstacle::NONE
+            {
+                self.farm_plots[idx].obstacle = if (self.rand_u32() & 1) == 0 {
+                    obstacle::TALL_GRASS
+                } else {
+                    obstacle::WILDFLOWER
+                };
             }
         }
 
@@ -183,13 +190,20 @@ impl Game {
         if let Some(sid) = self.married_to {
             if self.rand_u32().is_multiple_of(2) {
                 self.add_item(ITEM_OMELET, 1);
-                spouse_note = format!(" • {} preparou um Omelete Dourado para você! ❤️", NPCS[sid].name);
+                spouse_note = format!(
+                    " • {} preparou um Omelete Dourado para você! ❤️",
+                    NPCS[sid].name
+                );
             }
         }
 
         // Acorda às 06:00 na casa da fazenda, perto da cama (tile 4, 4), olhando para baixo.
         self.minutes = 360.0;
-        self.energy = if passed_out { (self.max_energy * 3) / 4 } else { self.max_energy };
+        self.energy = if passed_out {
+            (self.max_energy * 3) / 4
+        } else {
+            self.max_energy
+        };
         self.map = MapId::Farmhouse;
         self.px = 4.2 * 16.0;
         self.py = 4.5 * 16.0;

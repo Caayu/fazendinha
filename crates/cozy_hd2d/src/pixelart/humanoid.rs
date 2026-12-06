@@ -406,7 +406,11 @@ impl View {
 /// Versão pública de `View::p`, usada por `animator.rs` para saber onde, no sprite, ficam a ponta
 /// da vara (início da linha de pesca 3D) e o item erguido acima da cabeça.
 pub fn project(dir: u8, v: Vec3) -> Vec2 {
-    View { dir: dir & 3, cx: CX }.p(v)
+    View {
+        dir: dir & 3,
+        cx: CX,
+    }
+    .p(v)
 }
 
 /// IK de dois ossos: posição da junta (cotovelo/joelho) entre `root` e `target`, para ossos de
@@ -552,7 +556,11 @@ struct Skeleton {
 fn solve(pose: &Pose, look: &Look) -> Skeleton {
     let crouch = pose.crouch.clamp(0.0, 1.0);
     let squash = pose.squash.clamp(-1.0, 1.0);
-    let hip = Vec3::new(0.0, HIP_U + look.height * 0.45 - crouch * 4.6 + pose.bob - squash * 0.5, pose.lean * 0.15 + crouch * 0.6);
+    let hip = Vec3::new(
+        0.0,
+        HIP_U + look.height * 0.45 - crouch * 4.6 + pose.bob - squash * 0.5,
+        pose.lean * 0.15 + crouch * 0.6,
+    );
     let torso_len = SHOULDER_U - HIP_U + look.height * 0.35 - squash * 0.9;
     let chest = hip + Vec3::new(0.0, torso_len, pose.lean);
     // Meia distância entre os ombros (px).
@@ -560,18 +568,65 @@ fn solve(pose: &Pose, look: &Look) -> Skeleton {
     let sh_r = chest + Vec3::new(sw, -0.6, 0.0);
     let sh_l = chest + Vec3::new(-sw, -0.6, 0.0);
     let neck = chest + Vec3::new(0.0, 1.6, pose.lean * 0.1);
-    let head = chest + Vec3::new(0.0, HEAD_U - SHOULDER_U + look.height * 0.2 - squash * 0.6, pose.lean * 0.25) + pose.head;
+    let head = chest
+        + Vec3::new(
+            0.0,
+            HEAD_U - SHOULDER_U + look.height * 0.2 - squash * 0.6,
+            pose.lean * 0.25,
+        )
+        + pose.head;
     let hip_r = hip + Vec3::new(3.0, 0.0, 0.0);
     let hip_l = hip + Vec3::new(-3.0, 0.0, 0.0);
     // Joelhos dobram para a frente, com uma leve abertura para fora (±0,15 em x).
     let knee_pole = Vec3::new(0.0, 0.0, 1.0);
     let leg_scale = (HIP_U + look.height * 0.45) / HIP_U;
-    let (knee_r, foot_r) = ik(hip_r, pose.foot_r + Vec3::Y * 1.2, THIGH * leg_scale, SHIN * leg_scale, knee_pole + Vec3::X * 0.15);
-    let (knee_l, foot_l) = ik(hip_l, pose.foot_l + Vec3::Y * 1.2, THIGH * leg_scale, SHIN * leg_scale, knee_pole - Vec3::X * 0.15);
+    let (knee_r, foot_r) = ik(
+        hip_r,
+        pose.foot_r + Vec3::Y * 1.2,
+        THIGH * leg_scale,
+        SHIN * leg_scale,
+        knee_pole + Vec3::X * 0.15,
+    );
+    let (knee_l, foot_l) = ik(
+        hip_l,
+        pose.foot_l + Vec3::Y * 1.2,
+        THIGH * leg_scale,
+        SHIN * leg_scale,
+        knee_pole - Vec3::X * 0.15,
+    );
     // Cotovelos dobram para trás e para fora.
-    let (elbow_r, hand_r) = ik(sh_r, pose.hand_r, UPPER_ARM, FOREARM, Vec3::new(0.7, -0.3, -1.0));
-    let (elbow_l, hand_l) = ik(sh_l, pose.hand_l, UPPER_ARM, FOREARM, Vec3::new(-0.7, -0.3, -1.0));
-    Skeleton { hip, hip_r, hip_l, chest, sh_r, sh_l, neck, head, knee_r, knee_l, foot_r: foot_r - Vec3::Y * 1.2, foot_l: foot_l - Vec3::Y * 1.2, elbow_r, elbow_l, hand_r, hand_l }
+    let (elbow_r, hand_r) = ik(
+        sh_r,
+        pose.hand_r,
+        UPPER_ARM,
+        FOREARM,
+        Vec3::new(0.7, -0.3, -1.0),
+    );
+    let (elbow_l, hand_l) = ik(
+        sh_l,
+        pose.hand_l,
+        UPPER_ARM,
+        FOREARM,
+        Vec3::new(-0.7, -0.3, -1.0),
+    );
+    Skeleton {
+        hip,
+        hip_r,
+        hip_l,
+        chest,
+        sh_r,
+        sh_l,
+        neck,
+        head,
+        knee_r,
+        knee_l,
+        foot_r: foot_r - Vec3::Y * 1.2,
+        foot_l: foot_l - Vec3::Y * 1.2,
+        elbow_r,
+        elbow_l,
+        hand_r,
+        hand_l,
+    }
 }
 
 /// Desenha um quadro completo: RGBA `CELL_W` × `CELL_H`, com os pés na linha `FEET_Y`.
@@ -590,7 +645,10 @@ fn solve(pose: &Pose, look: &Look) -> Skeleton {
 /// chapéu) alocadas e varridas por quadro; por isso os chamadores guardam o resultado em cache.
 /// Função pura (sem efeitos colaterais).
 pub fn render(look: &Look, pose: &Pose) -> Layer {
-    let view = View { dir: pose.dir & 3, cx: CX };
+    let view = View {
+        dir: pose.dir & 3,
+        cx: CX,
+    };
     let pal = Palette::of(look);
     let sk = solve(pose, look);
     let mut canvas = Layer::new(CELL_W, CELL_H);
@@ -604,7 +662,13 @@ pub fn render(look: &Look, pose: &Pose) -> Layer {
 
     let mut back: Vec<(f32, Part)> = Vec::new();
     let mut front: Vec<(f32, Part)> = Vec::new();
-    let mut place = |d: f32, p: Part| if d < -1.2 { back.push((d, p)) } else { front.push((d, p)) };
+    let mut place = |d: f32, p: Part| {
+        if d < -1.2 {
+            back.push((d, p))
+        } else {
+            front.push((d, p))
+        }
+    };
     place(r_depth, Part::ArmR);
     place(l_depth, Part::ArmL);
     if let Some(d) = tool_depth {
@@ -619,7 +683,11 @@ pub fn render(look: &Look, pose: &Pose) -> Layer {
         draw_part(&mut canvas, *part, look, &pal, pose, &sk, view);
     }
     // Pernas: a mais distante da câmera primeiro, para a mais próxima cobri-la.
-    let (far, near) = if view.depth(sk.hip_r) >= view.depth(sk.hip_l) { (false, true) } else { (true, false) };
+    let (far, near) = if view.depth(sk.hip_r) >= view.depth(sk.hip_l) {
+        (false, true)
+    } else {
+        (true, false)
+    };
     for right in [far, near] {
         let mut l = Layer::new(CELL_W, CELL_H);
         draw_leg(&mut l, look, &pal, &sk, view, right, pose);
@@ -684,7 +752,15 @@ enum Part {
 ///
 /// Braços usam o contorno da camisa; a ferramenta usa um contorno escuro neutro (`0x2A1D26`). O
 /// borrão de movimento é pintado direto no canvas, antes (atrás) da ferramenta.
-fn draw_part(canvas: &mut Layer, part: Part, look: &Look, pal: &Palette, pose: &Pose, sk: &Skeleton, view: View) {
+fn draw_part(
+    canvas: &mut Layer,
+    part: Part,
+    look: &Look,
+    pal: &Palette,
+    pose: &Pose,
+    sk: &Skeleton,
+    view: View,
+) {
     let mut l = Layer::new(CELL_W, CELL_H);
     match part {
         Part::ArmR | Part::ArmL => {
@@ -697,7 +773,13 @@ fn draw_part(canvas: &mut Layer, part: Part, look: &Look, pal: &Palette, pose: &
                 if let Some(smear_from) = t.smear_from {
                     draw_smear(canvas, view, &t, smear_from);
                 }
-                super::tools::draw_tool(&mut l, &t, &|v| view.p(v), &|v| view.depth(v), view.side());
+                super::tools::draw_tool(
+                    &mut l,
+                    &t,
+                    &|v| view.p(v),
+                    &|v| view.depth(v),
+                    view.side(),
+                );
                 l.sel_outline(rgb(0x2A1D26));
             }
         }
@@ -732,10 +814,26 @@ fn draw_smear(canvas: &mut Layer, view: View, t: &ToolPose, from: Vec3) {
 /// mudar a luz. Com saia ou vestido as pernas viram meia-calça (pele misturada 55% com
 /// off-white). A bota é um `cylinder` arredondado com a ponta 1,6 px para a frente de perfil, uma
 /// linha de sola (`deep`) e um friso claro no cano. `pose` não é usado.
-fn draw_leg(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View, right: bool, pose: &Pose) {
-    let (hip, knee, foot) = if right { (sk.hip_r, sk.knee_r, sk.foot_r) } else { (sk.hip_l, sk.knee_l, sk.foot_l) };
+fn draw_leg(
+    l: &mut Layer,
+    look: &Look,
+    pal: &Palette,
+    sk: &Skeleton,
+    view: View,
+    right: bool,
+    pose: &Pose,
+) {
+    let (hip, knee, foot) = if right {
+        (sk.hip_r, sk.knee_r, sk.foot_r)
+    } else {
+        (sk.hip_l, sk.knee_l, sk.foot_l)
+    };
     let dim = view.depth(hip) < -0.5;
-    let pants = if matches!(look.bottom, Bottom::Skirt | Bottom::Dress) { Ramp::from_px(mix(rgb(look.skin), rgb(0xF4F0EA), 0.55)) } else { pal.bottom };
+    let pants = if matches!(look.bottom, Bottom::Skirt | Bottom::Dress) {
+        Ramp::from_px(mix(rgb(look.skin), rgb(0xF4F0EA), 0.55))
+    } else {
+        pal.bottom
+    };
     let pants = if dim { darker(&pants) } else { pants };
     // A canela termina 2 px acima do pé, onde começa o cano da bota.
     let (h2, k2, f2) = (view.p(hip), view.p(knee), view.p(foot + Vec3::Y * 2.0));
@@ -746,9 +844,20 @@ fn draw_leg(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View
     let fp = view.p(foot);
     // De perfil a bota fica mais comprida (3,6 px de meia largura) e a ponta avança 1,6 px para o
     // lado em que o personagem olha.
-    let toe = if view.side() { view.facing() * 1.6 } else { 0.0 };
+    let toe = if view.side() {
+        view.facing() * 1.6
+    } else {
+        0.0
+    };
     let w = if view.side() { 3.6 } else { 2.6 };
-    l.cylinder(fp.x - w + toe.min(0.0), fp.y - 3.6, fp.x + w + toe.max(0.0), fp.y + 0.2, 1.4, &boots);
+    l.cylinder(
+        fp.x - w + toe.min(0.0),
+        fp.y - 3.6,
+        fp.x + w + toe.max(0.0),
+        fp.y + 0.2,
+        1.4,
+        &boots,
+    );
     // Sola e friso do cano da bota.
     for x in (fp.x - w + toe.min(0.0)).ceil() as i32..(fp.x + w + toe.max(0.0)).floor() as i32 {
         l.paint(x, (fp.y - 0.3).floor() as i32, boots.deep());
@@ -767,11 +876,23 @@ fn draw_leg(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View
 /// perfil. Acima de `t = 0,86` tira até 1,6 px para arredondar os ombros. `build` só alarga a
 /// vista frontal/de costas (de perfil se vê a espessura do corpo, não a largura dos ombros).
 fn torso_half(t: f32, look: &Look, side: bool) -> f32 {
-    let (hips, waist, chest) = if side { (3.7, 3.5, 4.1) } else { (5.0, 4.9, 6.1) };
+    let (hips, waist, chest) = if side {
+        (3.7, 3.5, 4.1)
+    } else {
+        (5.0, 4.9, 6.1)
+    };
     let b = if side { 1.0 } else { look.build };
-    let w = if t < 0.45 { hips + (waist - hips) * (t / 0.45) } else { waist + (chest - waist) * ((t - 0.45) / 0.55) };
+    let w = if t < 0.45 {
+        hips + (waist - hips) * (t / 0.45)
+    } else {
+        waist + (chest - waist) * ((t - 0.45) / 0.55)
+    };
     // Ombros arredondados.
-    let shoulder_round = if t > 0.86 { (t - 0.86) / 0.14 * 1.6 } else { 0.0 };
+    let shoulder_round = if t > 0.86 {
+        (t - 0.86) / 0.14 * 1.6
+    } else {
+        0.0
+    };
     (w - shoulder_round) * b
 }
 
@@ -811,7 +932,13 @@ fn draw_torso(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: Vi
             if dx.abs() > 1.0 {
                 continue;
             }
-            let ny = if t > 0.9 { -(t - 0.9) * 6.0 } else if t < 0.08 { 0.4 } else { 0.0 };
+            let ny = if t > 0.9 {
+                -(t - 0.9) * 6.0
+            } else if t < 0.08 {
+                0.4
+            } else {
+                0.0
+            };
             let n = Vec3::new(dx, ny, (1.0 - dx * dx).max(0.0).sqrt());
             // Que tecido cobre este pixel? De perfil, a "frente" é a metade do lado para onde o
             // personagem olha (com 0,25 de folga).
@@ -820,8 +947,15 @@ fn draw_torso(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: Vi
                 1 => false,
                 _ => dx * view.facing() > -0.25,
             };
-            let under_bib = overalls && t < bib_top && (front_face || t < 0.30) && (side || dx.abs() < 0.70 || t < 0.30);
-            let ramp = if dress || under_bib || (!overalls && t < 0.16) { &pal.bottom } else { &pal.shirt };
+            let under_bib = overalls
+                && t < bib_top
+                && (front_face || t < 0.30)
+                && (side || dx.abs() < 0.70 || t < 0.30);
+            let ramp = if dress || under_bib || (!overalls && t < 0.16) {
+                &pal.bottom
+            } else {
+                &pal.shirt
+            };
             l.set(x, y, ramp.lit(n));
         }
     }
@@ -861,9 +995,21 @@ fn draw_torso_details(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, 
                     let a = Vec2::new(bx + s * 3.0, by);
                     let b = Vec2::new(top.0 + s * 3.6, top.1);
                     c.line(a, b, pal.bottom.base());
-                    c.line(a + Vec2::new(s, 0.0), b + Vec2::new(s, 0.0), pal.bottom.shadow());
-                    c.paint((bx + s * 3.0).floor() as i32, by.floor() as i32, gold.light());
-                    c.paint((bx + s * 3.0).floor() as i32, by.floor() as i32 + 1, gold.shadow());
+                    c.line(
+                        a + Vec2::new(s, 0.0),
+                        b + Vec2::new(s, 0.0),
+                        pal.bottom.shadow(),
+                    );
+                    c.paint(
+                        (bx + s * 3.0).floor() as i32,
+                        by.floor() as i32,
+                        gold.light(),
+                    );
+                    c.paint(
+                        (bx + s * 3.0).floor() as i32,
+                        by.floor() as i32 + 1,
+                        gold.shadow(),
+                    );
                 }
                 // Bolso: borda de cima de 4 px e dois cantinhos descendo (um "U" invertido).
                 let (px, py) = at(0.44);
@@ -883,13 +1029,21 @@ fn draw_torso_details(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, 
                 // Alças cruzando nas costas.
                 let top = at(0.97);
                 for s in [-1.0f32, 1.0] {
-                    c.line(Vec2::new(bx - s * 2.5, by + 1.0), Vec2::new(top.0 + s * 3.8, top.1), pal.bottom.base());
+                    c.line(
+                        Vec2::new(bx - s * 2.5, by + 1.0),
+                        Vec2::new(top.0 + s * 3.8, top.1),
+                        pal.bottom.base(),
+                    );
                 }
                 c.paint(bx as i32, (by - 0.5) as i32, pal.bottom.shadow());
             } else {
                 let top = at(0.97);
                 let f = view.facing();
-                c.line(Vec2::new(bx + f * 1.6, by), Vec2::new(top.0 - f * 0.4, top.1), pal.bottom.base());
+                c.line(
+                    Vec2::new(bx + f * 1.6, by),
+                    Vec2::new(top.0 - f * 0.4, top.1),
+                    pal.bottom.base(),
+                );
                 c.paint((bx + f * 2.0) as i32, by as i32, gold.light());
             }
         }
@@ -903,7 +1057,11 @@ fn draw_torso_details(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, 
             if view.dir == 0 {
                 c.paint(wx as i32, wy as i32, gold.light());
             } else if side {
-                c.paint((wx + view.facing() * (hw - 1.0)) as i32, wy as i32, gold.base());
+                c.paint(
+                    (wx + view.facing() * (hw - 1.0)) as i32,
+                    wy as i32,
+                    gold.base(),
+                );
             }
         }
         _ => {}
@@ -912,15 +1070,40 @@ fn draw_torso_details(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, 
         // Nó do lenço sob o queixo.
         let (nx, ny) = at(0.98);
         if view.dir == 0 {
-            c.poly(&[Vec2::new(nx - 3.5, ny - 0.5), Vec2::new(nx + 3.5, ny - 0.5), Vec2::new(nx, ny + 3.5)], sr.base());
-            c.line(Vec2::new(nx - 3.0, ny - 0.5), Vec2::new(nx + 2.0, ny - 0.5), sr.light());
+            c.poly(
+                &[
+                    Vec2::new(nx - 3.5, ny - 0.5),
+                    Vec2::new(nx + 3.5, ny - 0.5),
+                    Vec2::new(nx, ny + 3.5),
+                ],
+                sr.base(),
+            );
+            c.line(
+                Vec2::new(nx - 3.0, ny - 0.5),
+                Vec2::new(nx + 2.0, ny - 0.5),
+                sr.light(),
+            );
             c.set(nx as i32, (ny + 2.5) as i32, sr.shadow());
         } else if view.dir == 1 {
             c.hline((nx - 3.5) as i32, (nx + 3.5) as i32, ny as i32, sr.base());
-            c.poly(&[Vec2::new(nx - 2.0, ny), Vec2::new(nx + 2.0, ny), Vec2::new(nx, ny + 2.5)], sr.shadow());
+            c.poly(
+                &[
+                    Vec2::new(nx - 2.0, ny),
+                    Vec2::new(nx + 2.0, ny),
+                    Vec2::new(nx, ny + 2.5),
+                ],
+                sr.shadow(),
+            );
         } else {
             let f = view.facing();
-            c.poly(&[Vec2::new(nx - f * 2.5, ny - 0.5), Vec2::new(nx + f * 3.5, ny - 0.5), Vec2::new(nx + f * 2.0, ny + 3.0)], sr.base());
+            c.poly(
+                &[
+                    Vec2::new(nx - f * 2.5, ny - 0.5),
+                    Vec2::new(nx + f * 3.5, ny - 0.5),
+                    Vec2::new(nx + f * 2.0, ny + 3.0),
+                ],
+                sr.base(),
+            );
         }
     }
     if let (Some(col), true) = (look.bag_strap, view.dir != 1) {
@@ -928,7 +1111,11 @@ fn draw_torso_details(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, 
         let a = at(0.98);
         let b = at(0.18);
         let f = if side { view.facing() } else { 1.0 };
-        c.line(Vec2::new(a.0 - 4.5 * f, a.1), Vec2::new(b.0 + 4.0 * f, b.1), s.base());
+        c.line(
+            Vec2::new(a.0 - 4.5 * f, a.1),
+            Vec2::new(b.0 + 4.0 * f, b.1),
+            s.base(),
+        );
     }
 }
 
@@ -977,11 +1164,21 @@ fn draw_apron(l: &mut Layer, ar: &Ramp, sk: &Skeleton, view: View) {
     let hip = view.p(sk.hip);
     let top = view.p(sk.chest).y + 2.5;
     let hem = hip.y + 6.5;
-    let cx = if side { hip.x + view.facing() * 2.6 } else { hip.x };
+    let cx = if side {
+        hip.x + view.facing() * 2.6
+    } else {
+        hip.x
+    };
     for y in top as i32..=hem as i32 {
         let t = (y as f32 - top) / (hem - top);
         // Peitilho mais estreito que a saia do avental.
-        let hw = if side { 1.8 + t * 0.6 } else if t < 0.42 { 3.0 } else { 4.4 + (t - 0.42) * 1.6 };
+        let hw = if side {
+            1.8 + t * 0.6
+        } else if t < 0.42 {
+            3.0
+        } else {
+            4.4 + (t - 0.42) * 1.6
+        };
         for x in (cx - hw).round() as i32..=(cx + hw).round() as i32 {
             let dx = (x as f32 + 0.5 - cx) / (hw + 0.5);
             l.set(x, y, ar.lit(Vec3::new(dx * 0.7, 0.1, 1.0)));
@@ -1010,20 +1207,37 @@ fn draw_apron(l: &mut Layer, ar: &Ramp, sk: &Skeleton, view: View) {
 /// A mão é um elipsoide de pele com um pixel de sombra marcando os nós dos dedos. Braços mais de
 /// 1,2 px atrás do corpo ficam mais escuros (`darker`).
 fn draw_arm(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View, right: bool) {
-    let (sh, el, hand) = if right { (sk.sh_r, sk.elbow_r, sk.hand_r) } else { (sk.sh_l, sk.elbow_l, sk.hand_l) };
+    let (sh, el, hand) = if right {
+        (sk.sh_r, sk.elbow_r, sk.hand_r)
+    } else {
+        (sk.sh_l, sk.elbow_l, sk.hand_l)
+    };
     let dim = view.depth((el + hand) * 0.5) < -1.2;
     let shirt = if dim { darker(&pal.shirt) } else { pal.shirt };
     let skin = if dim { darker(&pal.skin) } else { pal.skin };
     let (s2, e2, h2) = (view.p(sh), view.p(el), view.p(hand));
     l.capsule2(s2, e2, 2.4, 2.1, &shirt);
     let fore = if look.rolled_sleeves { &skin } else { &shirt };
-    let cuff_at = if look.rolled_sleeves { e2 + (h2 - e2) * 0.12 } else { e2 + (h2 - e2) * 0.82 };
+    let cuff_at = if look.rolled_sleeves {
+        e2 + (h2 - e2) * 0.12
+    } else {
+        e2 + (h2 - e2) * 0.82
+    };
     l.capsule2(e2, h2, 2.0, 1.8, fore);
     // Dobra da manga arregaçada ou punho da manga.
-    l.capsule(cuff_at, cuff_at + (h2 - e2).normalize_or_zero() * 0.6, 2.2, &shirt);
+    l.capsule(
+        cuff_at,
+        cuff_at + (h2 - e2).normalize_or_zero() * 0.6,
+        2.2,
+        &shirt,
+    );
     l.ellipsoid(h2 + Vec2::new(0.0, 0.3), Vec2::new(2.1, 2.0), &skin);
     // Linha dos nós dos dedos.
-    l.paint(h2.x.floor() as i32, (h2.y + 1.3).floor() as i32, skin.shadow());
+    l.paint(
+        h2.x.floor() as i32,
+        (h2.y + 1.3).floor() as i32,
+        skin.shadow(),
+    );
 }
 
 /// Versão mais escura de uma rampa, para membros atrás do corpo.
@@ -1053,15 +1267,28 @@ fn draw_head(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: Vie
     let r = Vec2::new(if side { 6.9 } else { 7.3 }, 6.9);
     // Pescoço.
     let nk = view.p(sk.neck);
-    l.capsule(nk + Vec2::new(0.0, 1.0), Vec2::new(c.x, c.y + 4.0), 2.2, &pal.skin);
+    l.capsule(
+        nk + Vec2::new(0.0, 1.0),
+        Vec2::new(c.x, c.y + 4.0),
+        2.2,
+        &pal.skin,
+    );
     // Volume do rosto (mais chapado na frente).
     l.ellipsoid_tilt(c, r, &pal.skin, Vec3::new(0.0, 0.0, 0.25));
     // Orelhas.
     if side {
-        l.ellipsoid(Vec2::new(c.x - f * 1.2, c.y + 0.8), Vec2::new(1.4, 1.9), &pal.skin);
+        l.ellipsoid(
+            Vec2::new(c.x - f * 1.2, c.y + 0.8),
+            Vec2::new(1.4, 1.9),
+            &pal.skin,
+        );
     } else if !matches!(look.hair_style, HairStyle::Long | HairStyle::Bob) {
         for s in [-1.0f32, 1.0] {
-            l.ellipsoid(Vec2::new(c.x + s * 7.0, c.y + 1.0), Vec2::new(1.3, 1.7), &pal.skin);
+            l.ellipsoid(
+                Vec2::new(c.x + s * 7.0, c.y + 1.0),
+                Vec2::new(1.3, 1.7),
+                &pal.skin,
+            );
         }
     }
     draw_hair(l, look, pal, c, r, view, pose);
@@ -1072,7 +1299,12 @@ fn draw_head(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: Vie
         if view.dir == 0 {
             l.ellipsoid(Vec2::new(c.x, by + 1.2), Vec2::new(5.2, 3.4), br);
             // Fresta da boca.
-            l.hline(c.x as i32 - 1, c.x as i32, (by + 0.6) as i32, pal.skin.shadow());
+            l.hline(
+                c.x as i32 - 1,
+                c.x as i32,
+                (by + 0.6) as i32,
+                pal.skin.shadow(),
+            );
         } else if side {
             l.ellipsoid(Vec2::new(c.x + f * 2.2, by + 1.0), Vec2::new(3.6, 3.0), br);
         }
@@ -1106,7 +1338,10 @@ fn draw_hair(l: &mut Layer, look: &Look, pal: &Palette, c: Vec2, r: Vec2, view: 
     let f = view.facing();
     let hat = look.hat != Hat::None;
     // Volume do cabelo um pouco maior que o crânio, sombreado como um elipsoide próprio.
-    let hc = Vec2::new(c.x - if side { f * 0.8 } else { 0.0 }, c.y - 0.9 + lag * 0.2);
+    let hc = Vec2::new(
+        c.x - if side { f * 0.8 } else { 0.0 },
+        c.y - 0.9 + lag * 0.2,
+    );
     let hrad = Vec2::new(r.x + 0.9, r.y + 0.6);
     let x0 = (hc.x - hrad.x - 4.0).floor() as i32;
     let x1 = (hc.x + hrad.x + 4.0).ceil() as i32;
@@ -1152,7 +1387,11 @@ fn draw_hair(l: &mut Layer, look: &Look, pal: &Palette, c: Vec2, r: Vec2, view: 
         // Três tufos no topo; com chapéu ficam escondidos (exceto de costas, abaixo da aba).
         HairStyle::Tousled if !hat || view.dir == 1 => {
             for (ox, oy, rx) in [(-4.0, -6.0, 2.2), (0.5, -7.0, 2.6), (4.2, -5.6, 2.0)] {
-                l.ellipsoid(Vec2::new(hc.x + ox, hc.y + oy + 0.8), Vec2::new(rx, 1.8), hr);
+                l.ellipsoid(
+                    Vec2::new(hc.x + ox, hc.y + oy + 0.8),
+                    Vec2::new(rx, 1.8),
+                    hr,
+                );
             }
         }
         // Rabo de cavalo: cápsula afinando do alto da cabeça para baixo, balançando com `sway`
@@ -1160,9 +1399,15 @@ fn draw_hair(l: &mut Layer, look: &Look, pal: &Palette, c: Vec2, r: Vec2, view: 
         HairStyle::Ponytail => {
             let swing = pose.sway * 1.5 + lag * 0.4;
             let (a, b) = match view.dir {
-                0 => (Vec2::new(c.x + 4.5, c.y - 3.0), Vec2::new(c.x + 6.5 + swing, c.y + 6.0)),
+                0 => (
+                    Vec2::new(c.x + 4.5, c.y - 3.0),
+                    Vec2::new(c.x + 6.5 + swing, c.y + 6.0),
+                ),
                 1 => (Vec2::new(c.x, c.y - 4.0), Vec2::new(c.x + swing, c.y + 7.5)),
-                _ => (Vec2::new(c.x - f * 5.0, c.y - 3.5), Vec2::new(c.x - f * (8.0 + swing.abs()), c.y + 5.0 + lag)),
+                _ => (
+                    Vec2::new(c.x - f * 5.0, c.y - 3.5),
+                    Vec2::new(c.x - f * (8.0 + swing.abs()), c.y + 5.0 + lag),
+                ),
             };
             l.capsule2(a, b, 2.6, 1.4, hr);
             if view.dir != 0 {
@@ -1173,7 +1418,17 @@ fn draw_hair(l: &mut Layer, look: &Look, pal: &Palette, c: Vec2, r: Vec2, view: 
         // Rabo baixo na nuca: invisível de frente.
         HairStyle::LowTail => {
             if view.dir != 0 {
-                let (a, b) = if view.dir == 1 { (Vec2::new(c.x, c.y + 3.0), Vec2::new(c.x + pose.sway, c.y + 9.0)) } else { (Vec2::new(c.x - f * 5.5, c.y + 3.0), Vec2::new(c.x - f * 6.5, c.y + 8.5 + lag)) };
+                let (a, b) = if view.dir == 1 {
+                    (
+                        Vec2::new(c.x, c.y + 3.0),
+                        Vec2::new(c.x + pose.sway, c.y + 9.0),
+                    )
+                } else {
+                    (
+                        Vec2::new(c.x - f * 5.5, c.y + 3.0),
+                        Vec2::new(c.x - f * 6.5, c.y + 8.5 + lag),
+                    )
+                };
                 l.capsule2(a, b, 1.8, 1.2, hr);
             }
         }
@@ -1195,7 +1450,8 @@ fn draw_hair(l: &mut Layer, look: &Look, pal: &Palette, c: Vec2, r: Vec2, view: 
                     if view.dir == 0 && (x as f32 - c.x).abs() < r.x - 1.2 {
                         continue; // o rosto fica descoberto
                     }
-                    let dx = ((x as f32 + 0.5 - (x0 + x1) * 0.5) / ((x1 - x0) * 0.5 + 0.5)).clamp(-1.0, 1.0);
+                    let dx = ((x as f32 + 0.5 - (x0 + x1) * 0.5) / ((x1 - x0) * 0.5 + 0.5))
+                        .clamp(-1.0, 1.0);
                     let wave = (y as f32 * 0.9 + x as f32).sin() * 0.2;
                     l.set(x, y, hr.lit(Vec3::new(dx + wave, 0.25, 0.8)));
                 }
@@ -1207,7 +1463,13 @@ fn draw_hair(l: &mut Layer, look: &Look, pal: &Palette, c: Vec2, r: Vec2, view: 
             for s in [-1.0f32, 1.0] {
                 if view.dir == 0 || view.dir == 1 || s * f < 0.0 {
                     let x = if side { c.x - f * 4.0 } else { c.x + s * 6.6 };
-                    l.capsule2(Vec2::new(x, c.y - 2.0), Vec2::new(x + s * 0.4, bottom), 2.2, 2.0, hr);
+                    l.capsule2(
+                        Vec2::new(x, c.y - 2.0),
+                        Vec2::new(x + s * 0.4, bottom),
+                        2.2,
+                        2.0,
+                        hr,
+                    );
                 }
             }
         }
@@ -1225,11 +1487,17 @@ fn fringe_front(style: HairStyle, dx: f32) -> f32 {
     // Índice da coluna 0..15 (presa às pontas para colunas fora da cabeça).
     let i = (dx + 8.0).floor() as i32;
     match style {
-        HairStyle::Tousled => [-1.6, -1.6, -2.0, -1.0, -1.8, -2.6, -1.2, -2.0, -2.4, -1.4, -2.2, -1.8, -2.6, -1.6, -1.8, -1.6][i.clamp(0, 15) as usize],
+        HairStyle::Tousled => [
+            -1.6, -1.6, -2.0, -1.0, -1.8, -2.6, -1.2, -2.0, -2.4, -1.4, -2.2, -1.8, -2.6, -1.6,
+            -1.8, -1.6,
+        ][i.clamp(0, 15) as usize],
         HairStyle::Bob => -1.0,
         HairStyle::Neat => -2.6 + (dx + 3.0).max(0.0) * 0.12,
         HairStyle::Balding => -3.0,
-        HairStyle::Ponytail => [-2.0, -2.0, -2.2, -1.6, -1.2, -1.8, -2.6, -3.0, -3.0, -2.6, -2.2, -1.6, -1.4, -1.8, -2.0, -2.0][i.clamp(0, 15) as usize],
+        HairStyle::Ponytail => [
+            -2.0, -2.0, -2.2, -1.6, -1.2, -1.8, -2.6, -3.0, -3.0, -2.6, -2.2, -1.6, -1.4, -1.8,
+            -2.0, -2.0,
+        ][i.clamp(0, 15) as usize],
         _ => -2.2 + (dx * 0.9).sin() * 0.5,
     }
 }
@@ -1292,7 +1560,15 @@ fn draw_face(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: Vie
             let tall = if eyes == Eyes::Wide { 4 } else { 3 };
             for dy in 0..tall {
                 c.paint(x, eye_y - (tall - 3) + dy, eye);
-                c.paint(x + 1, eye_y - (tall - 3) + dy, if dy == 0 { eye } else { mix(eye, rgb(look.eyes | 0x303030), 0.3) });
+                c.paint(
+                    x + 1,
+                    eye_y - (tall - 3) + dy,
+                    if dy == 0 {
+                        eye
+                    } else {
+                        mix(eye, rgb(look.eyes | 0x303030), 0.3)
+                    },
+                );
             }
             c.paint(x, eye_y - (tall - 3), white);
             if look.lashes {
@@ -1323,7 +1599,9 @@ fn draw_face(c: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: Vie
         eye_px(c, rx, pose.eyes);
         // Linha das sobrancelhas: 2 px acima dos olhos; desce até os olhos na concentração e
         // sobe mais 1 px quando arregalados.
-        let by = eye_y - if pose.eyes == Eyes::Focus { 0 } else { 2 } - if pose.eyes == Eyes::Wide { 1 } else { 0 };
+        let by = eye_y
+            - if pose.eyes == Eyes::Focus { 0 } else { 2 }
+            - if pose.eyes == Eyes::Wide { 1 } else { 0 };
         if look.hat == Hat::None || look.hair_style == HairStyle::Balding {
             for (x0, x1) in [(lx - 1, lx + 1), (rx, rx + 2)] {
                 for x in x0..=x1 {
@@ -1440,7 +1718,11 @@ fn draw_hat(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View
         Hat::Straw => {
             // Centro e semi-eixos da aba (px): mais larga e mais "aberta" de frente.
             let brim_c = Vec2::new(h.x + if side { f * 0.6 } else { 0.0 }, h.y - 4.4 + lag);
-            let brim_r = if side { Vec2::new(10.8, 2.4) } else { Vec2::new(11.6, 3.4) };
+            let brim_r = if side {
+                Vec2::new(10.8, 2.4)
+            } else {
+                Vec2::new(11.6, 3.4)
+            };
             // Aba: disco achatado iluminado de cima; o lado de baixo aparece na borda da frente.
             l.ellipsoid_tilt(brim_c, brim_r, &pal.hat, Vec3::new(0.0, -0.9, 0.2));
             let crown_c = Vec2::new(brim_c.x - if side { f * 0.6 } else { 0.0 }, brim_c.y - 3.2);
@@ -1465,7 +1747,11 @@ fn draw_hat(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View
                 for x in (crown_c.x - 6.2) as i32..=(crown_c.x + 6.2) as i32 {
                     let dx = (x as f32 + 0.5 - crown_c.x) / 6.4;
                     if dx.abs() <= 1.0 {
-                        l.set(x, y, pal.band.lit(Vec3::new(dx, 0.0, (1.0 - dx * dx).sqrt())));
+                        l.set(
+                            x,
+                            y,
+                            pal.band.lit(Vec3::new(dx, 0.0, (1.0 - dx * dx).sqrt())),
+                        );
                     }
                 }
             }
@@ -1486,12 +1772,27 @@ fn draw_hat(l: &mut Layer, look: &Look, pal: &Palette, sk: &Skeleton, view: View
             }
             // Viseira para o lado em que o personagem olha.
             match view.dir {
-                0 => l.ellipsoid_tilt(Vec2::new(crown_c.x, band_y + 1.2), Vec2::new(6.0, 1.8), &pal.band, Vec3::new(0.0, -0.6, 0.3)),
+                0 => l.ellipsoid_tilt(
+                    Vec2::new(crown_c.x, band_y + 1.2),
+                    Vec2::new(6.0, 1.8),
+                    &pal.band,
+                    Vec3::new(0.0, -0.6, 0.3),
+                ),
                 1 => {}
-                _ => l.capsule2(Vec2::new(crown_c.x + f * 4.0, band_y + 0.5), Vec2::new(crown_c.x + f * 9.0, band_y + 1.0), 1.4, 1.0, &pal.band),
+                _ => l.capsule2(
+                    Vec2::new(crown_c.x + f * 4.0, band_y + 0.5),
+                    Vec2::new(crown_c.x + f * 9.0, band_y + 1.0),
+                    1.4,
+                    1.0,
+                    &pal.band,
+                ),
             }
             // Botão no topo da copa.
-            l.ellipsoid(Vec2::new(crown_c.x, crown_c.y - 4.0), Vec2::new(1.0, 0.8), &pal.band);
+            l.ellipsoid(
+                Vec2::new(crown_c.x, crown_c.y - 4.0),
+                Vec2::new(1.0, 0.8),
+                &pal.band,
+            );
         }
         Hat::None => {}
     }
@@ -1546,8 +1847,23 @@ mod tests {
     #[test]
     fn tools_stay_in_the_hand_in_every_frame_and_direction() {
         let clips = [
-            Clip::Hoe, Clip::Axe, Clip::Pickaxe, Clip::Scythe, Clip::Water, Clip::Plant, Clip::Harvest, Clip::Interact,
-            Clip::Care, Clip::Shear, Clip::Milk, Clip::Eat, Clip::Cast, Clip::FishWait, Clip::FishBite, Clip::FishReel, Clip::Catch,
+            Clip::Hoe,
+            Clip::Axe,
+            Clip::Pickaxe,
+            Clip::Scythe,
+            Clip::Water,
+            Clip::Plant,
+            Clip::Harvest,
+            Clip::Interact,
+            Clip::Care,
+            Clip::Shear,
+            Clip::Milk,
+            Clip::Eat,
+            Clip::Cast,
+            Clip::FishWait,
+            Clip::FishBite,
+            Clip::FishReel,
+            Clip::Catch,
         ];
         let mut worst = (0.0f32, String::new());
         let mut held = 0;
@@ -1560,7 +1876,10 @@ mod tests {
                         if tool.kind == ToolKind::Bucket {
                             // O balde de leite fica no chão sob o úbere enquanto as duas mãos
                             // ordenham.
-                            assert!(tool.grip.y <= 4.0, "{clip:?} frame {f}: the pail should stand on the ground");
+                            assert!(
+                                tool.grip.y <= 4.0,
+                                "{clip:?} frame {f}: the pail should stand on the ground"
+                            );
                             continue;
                         }
                         held += 1;
@@ -1573,7 +1892,15 @@ mod tests {
                 }
             }
         }
-        assert!(held > 200, "tool clips should hold their tool ({held} poses)");
-        assert!(worst.0 < 0.75, "the hand is {:.2}px from the grip at {}", worst.0, worst.1);
+        assert!(
+            held > 200,
+            "tool clips should hold their tool ({held} poses)"
+        );
+        assert!(
+            worst.0 < 0.75,
+            "the hand is {:.2}px from the grip at {}",
+            worst.0,
+            worst.1
+        );
     }
 }

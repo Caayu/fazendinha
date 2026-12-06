@@ -37,11 +37,46 @@ impl Game {
     /// (`NPC_GRAY`); os lojistas não têm rota.
     pub(super) fn npc_town_route(id: usize) -> &'static [(f32, f32)] {
         match id {
-            NPC_KAREN => &[(21.5, 16.2), (17.5, 16.2), (10.5, 15.5), (10.5, 10.2), (10.5, 15.5), (21.5, 19.5)],
-            NPC_ANN => &[(27.5, 26.5), (24.5, 26.5), (24.5, 20.0), (26.5, 18.5), (20.5, 18.5), (24.5, 20.0)],
-            NPC_POPURI => &[(14.5, 26.5), (10.5, 26.5), (10.5, 19.5), (17.5, 19.5), (18.5, 13.0), (10.5, 19.5)],
-            NPC_CLIFF => &[(42.5, 14.5), (38.5, 14.5), (32.0, 14.5), (27.5, 13.5), (32.0, 14.5), (38.5, 14.5)],
-            _ => &[(31.5, 10.2), (30.5, 14.8), (25.0, 14.2), (19.5, 14.2), (25.0, 14.2), (30.5, 14.8)],
+            NPC_KAREN => &[
+                (21.5, 16.2),
+                (17.5, 16.2),
+                (10.5, 15.5),
+                (10.5, 10.2),
+                (10.5, 15.5),
+                (21.5, 19.5),
+            ],
+            NPC_ANN => &[
+                (27.5, 26.5),
+                (24.5, 26.5),
+                (24.5, 20.0),
+                (26.5, 18.5),
+                (20.5, 18.5),
+                (24.5, 20.0),
+            ],
+            NPC_POPURI => &[
+                (14.5, 26.5),
+                (10.5, 26.5),
+                (10.5, 19.5),
+                (17.5, 19.5),
+                (18.5, 13.0),
+                (10.5, 19.5),
+            ],
+            NPC_CLIFF => &[
+                (42.5, 14.5),
+                (38.5, 14.5),
+                (32.0, 14.5),
+                (27.5, 13.5),
+                (32.0, 14.5),
+                (38.5, 14.5),
+            ],
+            _ => &[
+                (31.5, 10.2),
+                (30.5, 14.8),
+                (25.0, 14.2),
+                (19.5, 14.2),
+                (25.0, 14.2),
+                (30.5, 14.8),
+            ],
         }
     }
 
@@ -159,8 +194,21 @@ impl Game {
                     // Ainda empurrado: mantém a direção e só renova o tempo.
                     self.traffic.npc_yield[i].timer = YIELD_SECS;
                 } else {
-                    let d = self.pick_sidestep(MapId::Town, center, (push_x, push_y), (self.px, self.py), 6.0, body, None, Some(i));
-                    self.traffic.npc_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * YIELD_SPEED_VILLAGER, vy: d.1 * YIELD_SPEED_VILLAGER };
+                    let d = self.pick_sidestep(
+                        MapId::Town,
+                        center,
+                        (push_x, push_y),
+                        (self.px, self.py),
+                        6.0,
+                        body,
+                        None,
+                        Some(i),
+                    );
+                    self.traffic.npc_yield[i] = Yield {
+                        timer: YIELD_SECS,
+                        vx: d.0 * YIELD_SPEED_VILLAGER,
+                        vy: d.1 * YIELD_SPEED_VILLAGER,
+                    };
                 }
             }
         }
@@ -169,13 +217,24 @@ impl Game {
             let y = self.traffic.npc_yield[i];
             self.traffic.npc_yield[i].timer -= dt;
             let to = (center.0 + y.vx * dt, center.1 + y.vy * dt);
-            let moved = self.actor_can_move(MapId::Town, center, to, 6.0, body, None, Some(i), true);
+            let moved =
+                self.actor_can_move(MapId::Town, center, to, 6.0, body, None, Some(i), true);
             let n = &mut self.npcs[i];
             if moved {
                 n.x = to.0;
                 n.y = to.1;
                 n.walk_anim += dt * 6.5;
-                n.dir = if y.vx.abs() > y.vy.abs() { if y.vx > 0.0 { 3 } else { 2 } } else if y.vy > 0.0 { 0 } else { 1 };
+                n.dir = if y.vx.abs() > y.vy.abs() {
+                    if y.vx > 0.0 {
+                        3
+                    } else {
+                        2
+                    }
+                } else if y.vy > 0.0 {
+                    0
+                } else {
+                    1
+                };
             } else {
                 n.walk_anim = 0.0;
                 self.traffic.npc_yield[i].timer = 0.0;
@@ -226,14 +285,16 @@ impl Game {
         let my = (dy / dist) * step;
         let from = (n.x, n.y);
         let to = (n.x + mx, n.y + my);
-        let moved_to = if self.actor_can_move(MapId::Town, from, to, 6.0, body, None, Some(i), true) {
+        let moved_to = if self.actor_can_move(MapId::Town, from, to, 6.0, body, None, Some(i), true)
+        {
             Some(to)
         } else {
             // Contorna outro personagem em vez de travar as duas rotas: `(-my, mx)` e
             // `(my, -mx)` são o vetor do passo girado 90° para um lado ou para o outro.
             let side = if i & 1 == 0 { (-my, mx) } else { (my, -mx) };
             let next = (from.0 + side.0, from.1 + side.1);
-            self.actor_can_move(MapId::Town, from, next, 6.0, body, None, Some(i), true).then_some(next)
+            self.actor_can_move(MapId::Town, from, next, 6.0, body, None, Some(i), true)
+                .then_some(next)
         };
         let n = &mut self.npcs[i];
         if let Some((nx, ny)) = moved_to {
@@ -323,8 +384,13 @@ impl Game {
             self.dialogue_sub.push_str(sub);
         }
         if let Some(recipe) = self.teach_recipe_from_npc(nid) {
-            if !self.dialogue_sub.is_empty() { self.dialogue_sub.push_str(" · "); }
-            self.dialogue_sub.push_str(&format!("📖 Aprendeu: {}! Veja no livro de receitas (C).", item_name(COOKING_RECIPES[recipe].item)));
+            if !self.dialogue_sub.is_empty() {
+                self.dialogue_sub.push_str(" · ");
+            }
+            self.dialogue_sub.push_str(&format!(
+                "📖 Aprendeu: {}! Veja no livro de receitas (C).",
+                item_name(COOKING_RECIPES[recipe].item)
+            ));
             self.push_sfx(SFX_UPGRADE);
         }
     }
@@ -364,7 +430,10 @@ impl Game {
                 return;
             }
             if hearts < 6 {
-                self.show_toast(&format!("{} precisa ter pelo menos 6 ❤️ para aceitar o Buquê!", name));
+                self.show_toast(&format!(
+                    "{} precisa ter pelo menos 6 ❤️ para aceitar o Buquê!",
+                    name
+                ));
                 self.push_sfx(SFX_ERROR);
                 return;
             }
@@ -390,7 +459,10 @@ impl Game {
                 return;
             }
             if hearts < 8 {
-                self.show_toast(&format!("Alcance 8 ❤️ com {} antes de entregar a Pena Azul!", name));
+                self.show_toast(&format!(
+                    "Alcance 8 ❤️ com {} antes de entregar a Pena Azul!",
+                    name
+                ));
                 self.push_sfx(SFX_ERROR);
                 return;
             }
@@ -429,13 +501,27 @@ impl Game {
         self.npcs[nid].points = (self.npcs[nid].points + pts).min(1000);
 
         let msg = match tier {
-            2 => format!("😍 'Uau!! Eu AMO {}! Muito obrigado(a), você lembrou do meu favorito!'", iname),
-            1 => format!("😊 'Que gentileza! Eu gosto bastante de {}! Obrigado(a)!'", iname),
-            _ => format!("🙂 'Obrigado(a) pelo presente ({})! Foi muita consideração sua.'", iname),
+            2 => format!(
+                "😍 'Uau!! Eu AMO {}! Muito obrigado(a), você lembrou do meu favorito!'",
+                iname
+            ),
+            1 => format!(
+                "😊 'Que gentileza! Eu gosto bastante de {}! Obrigado(a)!'",
+                iname
+            ),
+            _ => format!(
+                "🙂 'Obrigado(a) pelo presente ({})! Foi muita consideração sua.'",
+                iname
+            ),
         };
         self.active_dialogue_npc = nid as i32;
         self.dialogue_text = msg;
-        self.dialogue_sub = format!("+{} Afeição com {} ({}/10 ❤️)", pts, name, self.npcs[nid].points / 100);
+        self.dialogue_sub = format!(
+            "+{} Afeição com {} ({}/10 ❤️)",
+            pts,
+            name,
+            self.npcs[nid].points / 100
+        );
         self.push_sfx(SFX_HEART);
         let nx = self.npcs[nid].x;
         let ny = self.npcs[nid].y - 10.0;

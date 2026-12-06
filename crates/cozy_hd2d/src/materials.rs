@@ -70,11 +70,11 @@ use bevy::{
     },
     shader::ShaderRef,
 };
+use fazendinha_wasm::tiles;
 use fazendinha_wasm::{
     types::{MapId, Season},
     world::{Game, FARM_W},
 };
-use fazendinha_wasm::tiles;
 
 /// Handle fixo do shader do terreno (`assets/shaders/terrain.wesl`).
 ///
@@ -89,8 +89,7 @@ pub const WATER_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("9f4a21c8-71d2-4b28-8e51-22a1b43e0102");
 /// Handle fixo do shader de vento (`assets/shaders/wind_foliage.wesl`), usado por
 /// `WindExtension`.
-pub const WIND_SHADER_HANDLE: Handle<Shader> =
-    uuid_handle!("9f4a21c8-71d2-4b28-8e51-22a1b43e0103");
+pub const WIND_SHADER_HANDLE: Handle<Shader> = uuid_handle!("9f4a21c8-71d2-4b28-8e51-22a1b43e0103");
 
 /// Perfil gráfico compartilhado entre o executável nativo (Windows) e o navegador (WebGPU).
 ///
@@ -160,7 +159,6 @@ impl GraphicsProfile {
             Self::Web => 2,
         }
     }
-
 }
 
 /// Parâmetros uniformes do terreno, lidos por `terrain.wesl` como `terrain_params` (binding 100).
@@ -562,7 +560,11 @@ pub fn build_splat_bytes(game: &Game, map: MapId) -> Vec<u8> {
                 tiles::DIRT_PATH | tiles::SIGN => 128u8,
                 // Calçamento, base do chafariz, lajes da praça e o caminho de pedra do jogador
                 // (`DECOR_PATH`, 34).
-                tiles::COBBLESTONE | tiles::FOUNTAIN | tiles::ROSE_INLAY | tiles::RAISED_PLANTER | tiles::DECOR_PATH => 255u8,
+                tiles::COBBLESTONE
+                | tiles::FOUNTAIN
+                | tiles::ROSE_INLAY
+                | tiles::RAISED_PLANTER
+                | tiles::DECOR_PATH => 255u8,
                 tiles::WATER => 235u8,
                 tiles::DOOR_MAT => 140u8,
                 tiles::CAVE_ENTRANCE => 150u8,
@@ -571,10 +573,17 @@ pub fn build_splat_bytes(game: &Game, map: MapId) -> Vec<u8> {
             };
             // `near(dx, dy, ids)`: o vizinho em `(tx + dx, ty + dy)` é um dos `ids`? Fora do mapa
             // `get_tile` devolve `TREE`, então a borda nunca conta como água.
-            let near = |dx: i32, dy: i32, ids: &[u8]| ids.contains(&game.get_tile(map, tx as i32 + dx, ty as i32 + dy));
+            let near = |dx: i32, dy: i32, ids: &[u8]| {
+                ids.contains(&game.get_tile(map, tx as i32 + dx, ty as i32 + dy))
+            };
             // Margem de areia em volta da água (4 vizinhos) e terra batida na frente de cada
             // porta: o tile logo ao sul do capacho, o lado voltado para a câmera.
-            if surface_r == 0 && (near(1, 0, &[tiles::WATER]) || near(-1, 0, &[tiles::WATER]) || near(0, 1, &[tiles::WATER]) || near(0, -1, &[tiles::WATER])) {
+            if surface_r == 0
+                && (near(1, 0, &[tiles::WATER])
+                    || near(-1, 0, &[tiles::WATER])
+                    || near(0, 1, &[tiles::WATER])
+                    || near(0, -1, &[tiles::WATER]))
+            {
                 surface_r = 128;
             }
             if surface_r == 0 && near(0, -1, &[tiles::DOOR_MAT]) {

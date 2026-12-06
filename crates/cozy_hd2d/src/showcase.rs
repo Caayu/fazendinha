@@ -34,7 +34,11 @@ use std::path::PathBuf;
 use bevy::{app::AppExit, platform::time::Instant, prelude::*};
 use fazendinha_wasm::{
     npcs::get_dialogue,
-    types::{Animal, AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, MapId, Season, Weather, HOTBAR_SIZE, ITEM_AXE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_PICKAXE, ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_WATERING_CAN, TILE},
+    types::{
+        Animal, AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, MapId, Season, Weather,
+        HOTBAR_SIZE, ITEM_AXE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_PICKAXE, ITEM_SCYTHE,
+        ITEM_SEED_BASE, ITEM_WATERING_CAN, TILE,
+    },
     world::{Game, FARM_W},
 };
 
@@ -87,7 +91,19 @@ pub fn create_showcase_game() -> Game {
         game.inv[i] = InvSlot { item, count };
     }
     // Mochila (depois da hotbar): (id do item, quantidade).
-    for (i, (item, count)) in [(50u16, 6u16), (52, 3), (30, 8), (31, 5), (60, 24), (61, 18), (62, 6), (80, 1)].into_iter().enumerate() {
+    for (i, (item, count)) in [
+        (50u16, 6u16),
+        (52, 3),
+        (30, 8),
+        (31, 5),
+        (60, 24),
+        (61, 18),
+        (62, 6),
+        (80, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         game.inv[HOTBAR_SIZE + i] = InvSlot { item, count };
     }
     game.selected_slot = 0;
@@ -121,7 +137,11 @@ pub fn create_showcase_game() -> Game {
         (16, 11, None, false),
     ];
     for &(x, y, crop, watered) in beds {
-        let mut plot = FarmPlot { tilled: true, watered, ..Default::default() };
+        let mut plot = FarmPlot {
+            tilled: true,
+            watered,
+            ..Default::default()
+        };
         if let Some((kind, days, ready)) = crop {
             plot.has_crop = true;
             plot.crop = kind as u8;
@@ -234,7 +254,22 @@ pub struct Step {
 /// `tile` em tiles; `minutes` em minutos de jogo. Os métodos de `Step` ajustam o resto no estilo
 /// *builder* (cada um consome e devolve o passo).
 pub(crate) fn step(name: &'static str, map: MapId, tile: (f32, f32), minutes: f32) -> Step {
-    Step { name, map, tile, dir: 0, minutes, season: Season::Primavera, weather: Weather::Sunny, mine_floor: 0, overlay: Overlay::None, zoom: 13.5, hud: true, walk: false, action: None, bobber: None }
+    Step {
+        name,
+        map,
+        tile,
+        dir: 0,
+        minutes,
+        season: Season::Primavera,
+        weather: Weather::Sunny,
+        mine_floor: 0,
+        overlay: Overlay::None,
+        zoom: 13.5,
+        hud: true,
+        walk: false,
+        action: None,
+        bobber: None,
+    }
 }
 
 impl Step {
@@ -307,43 +342,79 @@ pub fn capture_steps() -> Vec<Step> {
         step("02_farm_morning_hud", Farm, (12.5, 12.4), 570.0),
         step("03_farm_dawn", Farm, (10.5, 8.6), 375.0).no_hud(),
         step("04_farm_noon_pasture", Farm, (31.5, 10.0), 750.0).no_hud(),
-        step("05_farm_sunset", Farm, (10.5, 8.6), 1065.0).no_hud().dir(3),
+        step("05_farm_sunset", Farm, (10.5, 8.6), 1065.0)
+            .no_hud()
+            .dir(3),
         step("06_farm_night", Farm, (10.5, 8.8), 1260.0).no_hud(),
-        step("07_farm_rain", Farm, (12.5, 12.0), 660.0).weather(Weather::Rainy).no_hud(),
-        step("08_farm_summer", Farm, (12.5, 12.0), 720.0).season(Season::Verao).no_hud(),
-        step("09_farm_autumn", Farm, (12.5, 12.0), 720.0).season(Season::Outono).no_hud(),
-        step("10_farm_winter", Farm, (12.5, 12.0), 720.0).season(Season::Inverno).no_hud(),
-        step("11_farm_pond", Farm, (9.2, 24.8), 630.0).no_hud().dir(2),
+        step("07_farm_rain", Farm, (12.5, 12.0), 660.0)
+            .weather(Weather::Rainy)
+            .no_hud(),
+        step("08_farm_summer", Farm, (12.5, 12.0), 720.0)
+            .season(Season::Verao)
+            .no_hud(),
+        step("09_farm_autumn", Farm, (12.5, 12.0), 720.0)
+            .season(Season::Outono)
+            .no_hud(),
+        step("10_farm_winter", Farm, (12.5, 12.0), 720.0)
+            .season(Season::Inverno)
+            .no_hud(),
+        step("11_farm_pond", Farm, (9.2, 24.8), 630.0)
+            .no_hud()
+            .dir(2),
         step("12_town_noon", Town, (20.5, 16.5), 720.0),
         step("13_town_shops_north", Town, (11.0, 11.0), 640.0).no_hud(),
         step("14_town_river_bridge", Town, (37.5, 16.0), 820.0).no_hud(),
         step("15_town_south_tavern", Town, (30.5, 27.2), 900.0).no_hud(),
         step("16_town_night", Town, (21.0, 16.0), 1250.0).no_hud(),
-        step("17_town_autumn", Town, (21.0, 16.0), 740.0).season(Season::Outono).no_hud(),
-        step("18_town_winter", Town, (21.0, 16.0), 740.0).season(Season::Inverno).no_hud(),
+        step("17_town_autumn", Town, (21.0, 16.0), 740.0)
+            .season(Season::Outono)
+            .no_hud(),
+        step("18_town_winter", Town, (21.0, 16.0), 740.0)
+            .season(Season::Inverno)
+            .no_hud(),
         step("19_farmhouse_day", Farmhouse, (8.0, 8.5), 600.0).dir(1),
-        step("20_farmhouse_night", Farmhouse, (8.0, 8.5), 1260.0).no_hud().dir(1),
+        step("20_farmhouse_night", Farmhouse, (8.0, 8.5), 1260.0)
+            .no_hud()
+            .dir(1),
         step("21_general_store", GeneralStore, (8.0, 7.5), 640.0).dir(1),
-        step("22_ranch_shop", RanchShop, (8.0, 7.5), 640.0).dir(1).no_hud(),
-        step("23_blacksmith", Blacksmith, (8.0, 7.5), 640.0).dir(1).no_hud(),
-        step("24_tavern", Tavern, (8.0, 7.5), 1150.0).dir(1).no_hud(),
+        step("22_ranch_shop", RanchShop, (8.0, 7.5), 640.0)
+            .dir(1)
+            .no_hud(),
+        step("23_blacksmith", Blacksmith, (8.0, 7.5), 640.0)
+            .dir(1)
+            .no_hud(),
+        step("24_tavern", Tavern, (8.0, 7.5), 1150.0)
+            .dir(1)
+            .no_hud(),
         step("25_barn", Barn, (8.0, 8.0), 640.0).dir(1).no_hud(),
         step("26_coop", Coop, (8.0, 8.0), 640.0).dir(1).no_hud(),
         step("27_mountain_day", Mountain, (18.0, 13.0), 700.0),
-        step("28_mountain_cave", Mountain, (25.5, 12.8), 940.0).no_hud().dir(3),
+        step("28_mountain_cave", Mountain, (25.5, 12.8), 940.0)
+            .no_hud()
+            .dir(3),
         step("29_mountain_spring", Mountain, (6.0, 18.0), 600.0).no_hud(),
-        step("30_mountain_winter", Mountain, (18.0, 13.0), 700.0).season(Season::Inverno).no_hud(),
+        step("30_mountain_winter", Mountain, (18.0, 13.0), 700.0)
+            .season(Season::Inverno)
+            .no_hud(),
         step("31_mine_floor_1_moss", Mine, (0.0, 0.0), 700.0).mine(1),
-        step("32_mine_floor_30_amber", Mine, (0.0, 0.0), 700.0).mine(30).no_hud(),
-        step("33_mine_floor_60_blue", Mine, (0.0, 0.0), 700.0).mine(60).no_hud(),
-        step("34_mine_floor_90_heart", Mine, (0.0, 0.0), 700.0).mine(90).no_hud(),
+        step("32_mine_floor_30_amber", Mine, (0.0, 0.0), 700.0)
+            .mine(30)
+            .no_hud(),
+        step("33_mine_floor_60_blue", Mine, (0.0, 0.0), 700.0)
+            .mine(60)
+            .no_hud(),
+        step("34_mine_floor_90_heart", Mine, (0.0, 0.0), 700.0)
+            .mine(90)
+            .no_hud(),
         step("35_ui_bag", Farm, (12.5, 12.4), 600.0).overlay(Overlay::Panel(Panel::Bag)),
         step("36_ui_skills", Farm, (12.5, 12.4), 600.0).overlay(Overlay::Panel(Panel::Skills)),
         step("37_ui_decor", Farm, (12.5, 12.4), 600.0).overlay(Overlay::Panel(Panel::Decor)),
         step("38_ui_kitchen", Farmhouse, (8.0, 8.5), 600.0).overlay(Overlay::Kitchen),
-        step("39_ui_residents", Town, (20.5, 16.5), 600.0).overlay(Overlay::Panel(Panel::Residents)),
+        step("39_ui_residents", Town, (20.5, 16.5), 600.0)
+            .overlay(Overlay::Panel(Panel::Residents)),
         step("40_ui_atlas", Town, (20.5, 16.5), 600.0).overlay(Overlay::Panel(Panel::Atlas)),
-        step("41_ui_mine_lift", Mountain, (25.5, 12.8), 600.0).overlay(Overlay::Panel(Panel::MineLift)),
+        step("41_ui_mine_lift", Mountain, (25.5, 12.8), 600.0)
+            .overlay(Overlay::Panel(Panel::MineLift)),
         step("42_ui_shop_general", GeneralStore, (8.0, 7.5), 600.0).overlay(Overlay::Shop(1)),
         step("43_ui_shop_ranch", RanchShop, (8.0, 7.5), 600.0).overlay(Overlay::Shop(2)),
         step("44_ui_shop_blacksmith", Blacksmith, (8.0, 7.5), 600.0).overlay(Overlay::Shop(3)),
@@ -351,21 +422,63 @@ pub fn capture_steps() -> Vec<Step> {
         step("46_ui_dialogue", Town, (20.5, 16.5), 600.0).overlay(Overlay::Dialogue(0)),
         step("47_ui_morning", Farmhouse, (8.0, 8.5), 400.0).overlay(Overlay::Morning),
         step("48_ui_pause", Farm, (12.5, 12.4), 600.0).overlay(Overlay::Pause),
-        step("49_ui_fishing", Farm, (9.2, 24.8), 600.0).overlay(Overlay::Fishing).dir(2),
-        step("50_zoomed_out_farm", Farm, (20.0, 14.0), 720.0).zoom(19.0).no_hud(),
+        step("49_ui_fishing", Farm, (9.2, 24.8), 600.0)
+            .overlay(Overlay::Fishing)
+            .dir(2),
+        step("50_zoomed_out_farm", Farm, (20.0, 14.0), 720.0)
+            .zoom(19.0)
+            .no_hud(),
         // Closes para a revisão de arte: o fazendeiro, ferramentas no meio do golpe, pesca,
         // animais, moradores.
-        step("51_closeup_farmer_front", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud(),
-        step("52_closeup_farmer_side", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3),
-        step("53_tool_hoe_strike", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3).act(ITEM_HOE, 0.48),
-        step("54_tool_axe_windup", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(0).act(ITEM_AXE, 0.28),
-        step("55_tool_pickaxe_impact", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(2).act(ITEM_PICKAXE, 0.48),
-        step("56_tool_watering", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(0).act(ITEM_WATERING_CAN, 0.6),
-        step("57_tool_scythe_sweep", Farm, (12.5, 12.3), 600.0).zoom(7.0).no_hud().dir(3).act(ITEM_SCYTHE, 0.41),
-        step("58_fishing_pond", Farm, (10.4, 25.2), 630.0).zoom(7.5).no_hud().dir(2).act(ITEM_FISHING_ROD, 1.0).bobber(7.2, 25.6),
-        step("59_animals_closeup", Farm, (32.0, 10.6), 640.0).zoom(8.0).no_hud(),
-        step("60_town_villagers_closeup", Town, (21.0, 16.0), 700.0).zoom(8.5).no_hud(),
-        step("61_harvest_pose", Farm, (12.5, 10.3), 600.0).zoom(7.0).no_hud().dir(1).act(0, 0.56),
+        step("51_closeup_farmer_front", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud(),
+        step("52_closeup_farmer_side", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(3),
+        step("53_tool_hoe_strike", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(3)
+            .act(ITEM_HOE, 0.48),
+        step("54_tool_axe_windup", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(0)
+            .act(ITEM_AXE, 0.28),
+        step("55_tool_pickaxe_impact", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(2)
+            .act(ITEM_PICKAXE, 0.48),
+        step("56_tool_watering", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(0)
+            .act(ITEM_WATERING_CAN, 0.6),
+        step("57_tool_scythe_sweep", Farm, (12.5, 12.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(3)
+            .act(ITEM_SCYTHE, 0.41),
+        step("58_fishing_pond", Farm, (10.4, 25.2), 630.0)
+            .zoom(7.5)
+            .no_hud()
+            .dir(2)
+            .act(ITEM_FISHING_ROD, 1.0)
+            .bobber(7.2, 25.6),
+        step("59_animals_closeup", Farm, (32.0, 10.6), 640.0)
+            .zoom(8.0)
+            .no_hud(),
+        step("60_town_villagers_closeup", Town, (21.0, 16.0), 700.0)
+            .zoom(8.5)
+            .no_hud(),
+        step("61_harvest_pose", Farm, (12.5, 10.3), 600.0)
+            .zoom(7.0)
+            .no_hud()
+            .dir(1)
+            .act(0, 0.56),
     ]
 }
 
@@ -377,14 +490,20 @@ pub fn benchmark_steps() -> Vec<Step> {
     vec![
         step("farm_day_walk", Farm, (12.5, 12.4), 600.0).walk(),
         step("farm_night_walk", Farm, (12.5, 12.4), 1260.0).walk(),
-        step("farm_rain", Farm, (12.5, 12.4), 660.0).weather(Weather::Rainy).walk(),
+        step("farm_rain", Farm, (12.5, 12.4), 660.0)
+            .weather(Weather::Rainy)
+            .walk(),
         step("town_day_walk", Town, (20.5, 16.5), 720.0).walk(),
         step("town_night", Town, (20.5, 16.5), 1250.0).walk(),
         step("farmhouse", Farmhouse, (8.0, 8.5), 640.0).walk(),
         step("tavern", Tavern, (8.0, 7.5), 1150.0).walk(),
         step("mountain", Mountain, (18.0, 13.0), 700.0).walk(),
-        step("mine_floor_60", Mine, (0.0, 0.0), 700.0).mine(60).walk(),
-        step("farm_zoomed_out", Farm, (20.0, 14.0), 720.0).zoom(19.0).walk(),
+        step("mine_floor_60", Mine, (0.0, 0.0), 700.0)
+            .mine(60)
+            .walk(),
+        step("farm_zoomed_out", Farm, (20.0, 14.0), 720.0)
+            .zoom(19.0)
+            .walk(),
         step("ui_shop_open", GeneralStore, (8.0, 7.5), 600.0).overlay(Overlay::Shop(1)),
     ]
 }
@@ -469,10 +588,21 @@ impl Automation {
     /// ativo, sem captura e com `soak_seconds`; nesse caso `record_seconds` vira a duração do
     /// soak. Passos: captura → `capture_steps`; benchmark (não soak) → `benchmark_steps`; senão
     /// nenhum.
-    pub fn new(capture_dir: Option<PathBuf>, benchmark_out: Option<PathBuf>, browser_bench: bool, record_seconds: f32, resolution: (u32, u32), soak_seconds: Option<f32>) -> Self {
+    pub fn new(
+        capture_dir: Option<PathBuf>,
+        benchmark_out: Option<PathBuf>,
+        browser_bench: bool,
+        record_seconds: f32,
+        resolution: (u32, u32),
+        soak_seconds: Option<f32>,
+    ) -> Self {
         let active = capture_dir.is_some() || benchmark_out.is_some() || browser_bench;
         let soak = active && capture_dir.is_none() && soak_seconds.is_some();
-        let record_seconds = if soak { soak_seconds.unwrap_or(record_seconds) } else { record_seconds };
+        let record_seconds = if soak {
+            soak_seconds.unwrap_or(record_seconds)
+        } else {
+            record_seconds
+        };
         let steps = if capture_dir.is_some() {
             capture_steps()
         } else if active && !soak {
@@ -523,7 +653,13 @@ pub static BENCH_JSON: std::sync::Mutex<String> = std::sync::Mutex::new(String::
 /// clima, some com o aviso (*toast*), ajusta o zoom, congela o relógio e limpa a pose congelada;
 /// por fim abre a tela pedida. Chamada por `drive_automation` no início de cada passo e por
 /// `warmup.rs`.
-pub(crate) fn apply_step(s: &Step, sim: &mut SimResource, ui: &mut UiState, menu: &mut MenuState, cam: &mut MainCamera) {
+pub(crate) fn apply_step(
+    s: &Step,
+    sim: &mut SimResource,
+    ui: &mut UiState,
+    menu: &mut MenuState,
+    cam: &mut MainCamera,
+) {
     let g = &mut sim.game;
     g.close_modals();
     g.fishing.mode = FishingMode::Idle;
@@ -650,12 +786,16 @@ pub fn drive_automation(
     if let Ok(w) = windows.single() {
         auto.surface = (w.physical_width(), w.physical_height());
     }
-    let Ok(mut cam) = cam_q.single_mut() else { return };
+    let Ok(mut cam) = cam_q.single_mut() else {
+        return;
+    };
     if auto.phase_start.is_none() {
         if auto.index >= auto.steps.len() {
             if auto.capturing() {
                 // Dá tempo para a última captura chegar ao disco antes de sair.
-                let until = *auto.drain_until.get_or_insert(now + std::time::Duration::from_millis(1500));
+                let until = *auto
+                    .drain_until
+                    .get_or_insert(now + std::time::Duration::from_millis(1500));
                 if now >= until {
                     finish(&mut auto, &telemetry, &mut exit);
                 }
@@ -691,7 +831,13 @@ pub fn drive_automation(
         Phase::Settle => {
             auto.settle.push(time.delta_secs() * 1000.0);
             // Segundos de assentamento: o primeiro passo espera mais (primeira cena e shaders).
-            let settle = if first { 4.0 } else if auto.capturing() { 1.4 } else { 2.0 };
+            let settle = if first {
+                4.0
+            } else if auto.capturing() {
+                1.4
+            } else {
+                2.0
+            };
             if let Some(s) = auto.steps.get(auto.index) {
                 if s.walk {
                     walk(&mut sim, elapsed);
@@ -706,7 +852,9 @@ pub fn drive_automation(
                 if let Some(dir) = &auto.capture_dir {
                     let path = dir.join(format!("{name}.png"));
                     #[cfg(not(target_arch = "wasm32"))]
-                    commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path));
+                    commands
+                        .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                        .observe(bevy::render::view::screenshot::save_to_disk(path));
                     #[cfg(target_arch = "wasm32")]
                     let _ = (path, &mut commands);
                 }
@@ -730,8 +878,18 @@ pub fn drive_automation(
             }
             sim.scripted_mask = 0;
             // Tempos (ms) das cenas construídas desde o início do passo.
-            let builds: Vec<String> = cache.build_log[auto.builds_seen.min(cache.build_log.len())..].iter().map(|(_, ms)| format!("{ms:.1}")).collect();
-            let line = result_json(s.name, &auto.samples, &auto.settle, entities.iter().count(), &builds);
+            let builds: Vec<String> = cache.build_log
+                [auto.builds_seen.min(cache.build_log.len())..]
+                .iter()
+                .map(|(_, ms)| format!("{ms:.1}"))
+                .collect();
+            let line = result_json(
+                s.name,
+                &auto.samples,
+                &auto.settle,
+                entities.iter().count(),
+                &builds,
+            );
             auto.results.push(line);
             auto.index += 1;
             auto.phase_start = None;
@@ -742,9 +900,25 @@ pub fn drive_automation(
             auto.samples.push(time.delta_secs() * 1000.0);
             // O soak também entra num andar novo da mina uma vez por volta (cada um é uma
             // construção nova).
-            let order = [MapId::Farm, MapId::Town, MapId::Farmhouse, MapId::GeneralStore, MapId::RanchShop, MapId::Blacksmith, MapId::Tavern, MapId::Barn, MapId::Coop, MapId::Mountain, MapId::Mine];
+            let order = [
+                MapId::Farm,
+                MapId::Town,
+                MapId::Farmhouse,
+                MapId::GeneralStore,
+                MapId::RanchShop,
+                MapId::Blacksmith,
+                MapId::Tavern,
+                MapId::Barn,
+                MapId::Coop,
+                MapId::Mountain,
+                MapId::Mine,
+            ];
             // Sem soak, a mina (último da lista) fica de fora.
-            let count = if auto.soak { order.len() } else { order.len() - 1 };
+            let count = if auto.soak {
+                order.len()
+            } else {
+                order.len() - 1
+            };
             if auto.phase_frames.is_multiple_of(12) {
                 // k = número da troca; k / count = número da volta.
                 let k = (auto.phase_frames / 12) as usize;
@@ -766,16 +940,32 @@ pub fn drive_automation(
                 return;
             }
             let new_builds = &cache.build_log[auto.builds_seen.min(cache.build_log.len())..];
-            let builds: Vec<String> = new_builds.iter().map(|(_, ms)| format!("{ms:.1}")).collect();
+            let builds: Vec<String> = new_builds
+                .iter()
+                .map(|(_, ms)| format!("{ms:.1}"))
+                .collect();
             if auto.soak {
                 let max = new_builds.iter().map(|(_, ms)| *ms).fold(0.0f32, f32::max);
-                let avg = new_builds.iter().map(|(_, ms)| *ms).sum::<f32>() / new_builds.len().max(1) as f32;
-                let line = result_json("soak_map_and_mine_transitions", &auto.samples, &[], entities.iter().count(), &[]);
+                let avg = new_builds.iter().map(|(_, ms)| *ms).sum::<f32>()
+                    / new_builds.len().max(1) as f32;
+                let line = result_json(
+                    "soak_map_and_mine_transitions",
+                    &auto.samples,
+                    &[],
+                    entities.iter().count(),
+                    &[],
+                );
                 auto.results.push(line);
                 let summary = format!("{{\"name\":\"soak_summary\",\"transitions\":{},\"scene_builds\":{},\"build_avg_ms\":{avg:.2},\"build_max_ms\":{max:.2},\"cached_scenes_at_end\":{},\"probes\":[{}]}}", auto.phase_frames / 12, new_builds.len(), cache.scenes.len(), auto.probes.join(","));
                 auto.results.push(summary);
             } else {
-                let line = result_json("map_transitions", &auto.samples, &[], entities.iter().count(), &builds);
+                let line = result_json(
+                    "map_transitions",
+                    &auto.samples,
+                    &[],
+                    entities.iter().count(),
+                    &builds,
+                );
                 auto.results.push(line);
             }
             auto.phase = Phase::Done;
@@ -789,7 +979,12 @@ pub fn drive_automation(
 ///
 /// Uma tupla de `Res` vale como um único parâmetro de sistema no Bevy: serve para agrupar
 /// parâmetros (o limite de parâmetros por sistema é finito) e para dar nome ao conjunto.
-type CustomMaterialAssets<'w> = (Res<'w, Assets<TerrainMaterial>>, Res<'w, Assets<WaterMaterial>>, Res<'w, Assets<WindMaterial>>, Res<'w, Assets<XrayMaterial>>);
+type CustomMaterialAssets<'w> = (
+    Res<'w, Assets<TerrainMaterial>>,
+    Res<'w, Assets<WaterMaterial>>,
+    Res<'w, Assets<WindMaterial>>,
+    Res<'w, Assets<XrayMaterial>>,
+);
 
 /// Sonda de vazamento do soak: a cada 30 s, conta as entidades e cada tipo de asset que cenas e
 /// atores criam. Um vazamento por troca de mapa ou por andar da mina aparece aqui como uma
@@ -885,7 +1080,13 @@ fn walk(sim: &mut SimResource, t: f32) {
 /// médio, percentis 50/95/99 e máximo (`ui::stats_of`, posto mais próximo), quadros acima de
 /// 16,7 ms (abaixo de 60 FPS), 33,3 ms (30 FPS) e 50 ms (travada visível), tamanho, máximo e
 /// travadas da janela de troca de cena, entidades vivas e tempos de construção de cena (ms).
-fn result_json(name: &str, samples: &[f32], settle: &[f32], entities: usize, builds: &[String]) -> String {
+fn result_json(
+    name: &str,
+    samples: &[f32],
+    settle: &[f32],
+    entities: usize,
+    builds: &[String],
+) -> String {
     let s = stats_of(samples);
     let over = |ms: f32| samples.iter().filter(|&&x| x > ms).count();
     let total: f32 = samples.iter().sum();
@@ -917,9 +1118,15 @@ fn result_json(name: &str, samples: &[f32], settle: &[f32], entities: usize, bui
 /// continua aberta e lê o JSON.
 fn finish(auto: &mut Automation, telemetry: &FrameTelemetry, exit: &mut MessageWriter<AppExit>) {
     auto.phase = Phase::Done;
-    let total = auto.started.map(|s| s.elapsed().as_secs_f32()).unwrap_or(0.0);
+    let total = auto
+        .started
+        .map(|s| s.elapsed().as_secs_f32())
+        .unwrap_or(0.0);
     if !auto.capturing() {
-        let warmup = crate::warmup::REPORT.lock().map(|r| r.clone()).unwrap_or_default();
+        let warmup = crate::warmup::REPORT
+            .lock()
+            .map(|r| r.clone())
+            .unwrap_or_default();
         let json = format!(
             "{{\n\"platform\":\"{}\",\n\"resolution\":[{},{}],\n\"surface_physical\":[{},{}],\n\"total_seconds\":{:.1},\n\"all_frames_recorded\":{},\n\"session_stutters_over_50ms\":{},\n\"session_worst_frame_ms\":{:.1},\n\"after_warmup_frames\":{},\n\"after_warmup_stutters_over_50ms\":{},\n\"after_warmup_worst_frame_ms\":{:.1},\n\"warmup\":{},\n\"note\":\"Steady-state stats use every frame after each 2 s settle; the settle window right after each scene switch is reported separately as switch_window_*; session_* counters cover every frame of the run (startup, the shader warm-up behind the loading panel and shader compilation included); after_warmup_* cover every frame from the end of the warm-up on. No frame time is discarded.\",\n\"scenes\":[\n{}\n]\n}}\n",
             if cfg!(target_arch = "wasm32") { "web" } else { "desktop" },
@@ -987,14 +1194,41 @@ mod tests {
     #[test]
     fn capture_tour_covers_every_map_and_biome() {
         let steps = capture_steps();
-        for map in [MapId::Farm, MapId::Town, MapId::Farmhouse, MapId::GeneralStore, MapId::RanchShop, MapId::Blacksmith, MapId::Tavern, MapId::Barn, MapId::Coop, MapId::Mountain, MapId::Mine] {
-            assert!(steps.iter().any(|s| s.map == map), "{map:?} missing from the capture tour");
+        for map in [
+            MapId::Farm,
+            MapId::Town,
+            MapId::Farmhouse,
+            MapId::GeneralStore,
+            MapId::RanchShop,
+            MapId::Blacksmith,
+            MapId::Tavern,
+            MapId::Barn,
+            MapId::Coop,
+            MapId::Mountain,
+            MapId::Mine,
+        ] {
+            assert!(
+                steps.iter().any(|s| s.map == map),
+                "{map:?} missing from the capture tour"
+            );
         }
-        let floors: Vec<u16> = steps.iter().filter(|s| s.mine_floor > 0).map(|s| s.mine_floor).collect();
+        let floors: Vec<u16> = steps
+            .iter()
+            .filter(|s| s.mine_floor > 0)
+            .map(|s| s.mine_floor)
+            .collect();
         for range in [1..=25, 26..=50, 51..=75, 76..=100] {
-            assert!(floors.iter().any(|f| range.contains(f)), "biome {range:?} missing");
+            assert!(
+                floors.iter().any(|f| range.contains(f)),
+                "biome {range:?} missing"
+            );
         }
-        for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+        for season in [
+            Season::Primavera,
+            Season::Verao,
+            Season::Outono,
+            Season::Inverno,
+        ] {
             assert!(steps.iter().any(|s| s.season == season));
         }
     }

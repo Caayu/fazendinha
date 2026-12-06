@@ -221,18 +221,18 @@ impl MapId {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum CropKind {
-    Turnip = 0,      // Nabo
-    Potato = 1,      // Batata
-    Strawberry = 2,  // Morango (rebrota)
-    Carrot = 3,      // Cenoura
-    Tomato = 4,      // Tomate (rebrota)
-    Corn = 5,        // Milho (rebrota)
-    Blueberry = 6,   // Mirtilo (rebrota, multi)
-    Melon = 7,       // Melão
-    Eggplant = 8,    // Beringela (rebrota)
-    Pumpkin = 9,     // Abóbora
-    Sunflower = 10,  // Girassol
-    Cauliflower = 11,// Couve-Flor
+    Turnip = 0,       // Nabo
+    Potato = 1,       // Batata
+    Strawberry = 2,   // Morango (rebrota)
+    Carrot = 3,       // Cenoura
+    Tomato = 4,       // Tomate (rebrota)
+    Corn = 5,         // Milho (rebrota)
+    Blueberry = 6,    // Mirtilo (rebrota, multi)
+    Melon = 7,        // Melão
+    Eggplant = 8,     // Beringela (rebrota)
+    Pumpkin = 9,      // Abóbora
+    Sunflower = 10,   // Girassol
+    Cauliflower = 11, // Couve-Flor
 }
 
 /// Número de culturas: tamanho de `CROPS` e largura das faixas de ids de semente e de colheita.
@@ -817,7 +817,9 @@ pub fn item_desc(id: u16) -> &'static str {
         ITEM_MINER_STEW => "Ensopado com cogumelo da mina (+80 Energia; mais minério por rocha).",
         ITEM_BOUQUET => "Entregue a um pretendente com 6+ corações para namorar!",
         ITEM_BLUE_FEATHER => "Tradição da Vila Mineral: peça em casamento com 8+ corações!",
-        ITEM_SCARECROW => "Coloque na grama da fazenda. Colheitas a até 3 espaços rendem +1 unidade.",
+        ITEM_SCARECROW => {
+            "Coloque na grama da fazenda. Colheitas a até 3 espaços rendem +1 unidade."
+        }
         ITEM_SPRINKLER => "Coloque na grama. Rega os 8 espaços ao redor a cada manhã.",
         ITEM_SPRINKLER_PLUS => "Coloque na grama. Rega uma área de 5×5 a cada manhã.",
         ITEM_IRON => "Minério valioso encontrado nos andares profundos da mina.",

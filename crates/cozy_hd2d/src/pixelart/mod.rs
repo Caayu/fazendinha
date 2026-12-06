@@ -97,7 +97,8 @@ fn blit(dst: &mut [u8], dw: usize, src: &Layer, ox: usize, oy: usize, k: usize) 
                     if i + 3 < dst.len() {
                         let a = p[3] as f32 / 255.0;
                         for c in 0..3 {
-                            dst[i + c] = (dst[i + c] as f32 * (1.0 - a) + p[c] as f32 * a).round() as u8;
+                            dst[i + c] =
+                                (dst[i + c] as f32 * (1.0 - a) + p[c] as f32 * a).round() as u8;
                         }
                     }
                 }
@@ -114,8 +115,18 @@ fn blit(dst: &mut [u8], dw: usize, src: &Layer, ox: usize, oy: usize, k: usize) 
 /// `(largura, altura, bytes RGBA)` da imagem inteira.
 pub fn sheet(rows: &[Vec<Layer>], k: usize) -> (u32, u32, Vec<u8>) {
     // Tamanho da célula = maior largura e maior altura entre todos os sprites.
-    let cw = rows.iter().flat_map(|r| r.iter()).map(|l| l.w).max().unwrap_or(1) as usize;
-    let ch = rows.iter().flat_map(|r| r.iter()).map(|l| l.h).max().unwrap_or(1) as usize;
+    let cw = rows
+        .iter()
+        .flat_map(|r| r.iter())
+        .map(|l| l.w)
+        .max()
+        .unwrap_or(1) as usize;
+    let ch = rows
+        .iter()
+        .flat_map(|r| r.iter())
+        .map(|l| l.h)
+        .max()
+        .unwrap_or(1) as usize;
     let cols = rows.iter().map(|r| r.len()).max().unwrap_or(1);
     let (w, h) = (cols * cw * k, rows.len() * ch * k);
     let mut out = vec![0u8; w * h * 4];
@@ -164,16 +175,59 @@ pub fn export_sheets(dir: &Path) -> std::io::Result<Vec<String>> {
     let farmer = Look::farmer();
     // Grupos de clipes: cada um vira uma folha por direção (linhas = clipes, colunas = quadros).
     let groups: [(&str, &[Clip]); 4] = [
-        ("moves", &[Clip::Idle, Clip::Walk, Clip::Interact, Clip::Eat, Clip::Plant, Clip::Harvest]),
-        ("tools", &[Clip::Hoe, Clip::Axe, Clip::Pickaxe, Clip::Scythe, Clip::Water]),
-        ("fishing", &[Clip::Cast, Clip::FishWait, Clip::FishBite, Clip::FishReel, Clip::Catch]),
+        (
+            "moves",
+            &[
+                Clip::Idle,
+                Clip::Walk,
+                Clip::Interact,
+                Clip::Eat,
+                Clip::Plant,
+                Clip::Harvest,
+            ],
+        ),
+        (
+            "tools",
+            &[
+                Clip::Hoe,
+                Clip::Axe,
+                Clip::Pickaxe,
+                Clip::Scythe,
+                Clip::Water,
+            ],
+        ),
+        (
+            "fishing",
+            &[
+                Clip::Cast,
+                Clip::FishWait,
+                Clip::FishBite,
+                Clip::FishReel,
+                Clip::Catch,
+            ],
+        ),
         ("care", &[Clip::Care, Clip::Shear, Clip::Milk]),
     ];
     for (name, clips) in groups {
         for dir_i in 0..4u8 {
             let rows: Vec<Vec<Layer>> = clips
                 .iter()
-                .map(|&clip| (0..clip.frames().len() as u8).map(|f| render_humanoid(&farmer, clip, f, dir_i, Extra { tier: 1, blink: false })).collect())
+                .map(|&clip| {
+                    (0..clip.frames().len() as u8)
+                        .map(|f| {
+                            render_humanoid(
+                                &farmer,
+                                clip,
+                                f,
+                                dir_i,
+                                Extra {
+                                    tier: 1,
+                                    blink: false,
+                                },
+                            )
+                        })
+                        .collect()
+                })
                 .collect();
             let (w, h, px) = sheet(&rows, 3);
             let file = format!("farmer_{name}_dir{dir_i}.png");
@@ -186,7 +240,10 @@ pub fn export_sheets(dir: &Path) -> std::io::Result<Vec<String>> {
     let npcs: Vec<Vec<Layer>> = (0..fazendinha_wasm::npcs::NPC_COUNT)
         .map(|id| {
             let look = looks::npc_look(id);
-            let mut row: Vec<Layer> = [0u8, 3, 1, 2].iter().map(|&d| render_humanoid(&look, Clip::Idle, 0, d, Extra::default())).collect();
+            let mut row: Vec<Layer> = [0u8, 3, 1, 2]
+                .iter()
+                .map(|&d| render_humanoid(&look, Clip::Idle, 0, d, Extra::default()))
+                .collect();
             row.push(render_humanoid(&look, Clip::Walk, 2, 3, Extra::default()));
             row.push(render_humanoid(&look, Clip::Walk, 6, 0, Extra::default()));
             row
@@ -197,7 +254,12 @@ pub fn export_sheets(dir: &Path) -> std::io::Result<Vec<String>> {
     written.push("villagers.png".into());
     // Animais: todos os comportamentos e quadros, nas duas orientações (ovelha com e sem lã).
     let mut beasts: Vec<Vec<Layer>> = Vec::new();
-    for (sp, wool) in [(creatures::Species::Cow, true), (creatures::Species::Sheep, true), (creatures::Species::Sheep, false), (creatures::Species::Chicken, true)] {
+    for (sp, wool) in [
+        (creatures::Species::Cow, true),
+        (creatures::Species::Sheep, true),
+        (creatures::Species::Sheep, false),
+        (creatures::Species::Chicken, true),
+    ] {
         for right in [false, true] {
             let mut row = Vec::new();
             for act in creatures::Act::ALL {
@@ -213,19 +275,41 @@ pub fn export_sheets(dir: &Path) -> std::io::Result<Vec<String>> {
     written.push("animals.png".into());
     // Plantações: uma linha por tipo, quatro estágios; depois os obstáculos, uma linha por
     // estação.
-    let mut field: Vec<Vec<Layer>> = (0..12u8).map(|k| (0..4u8).map(|s| crops::render_crop(k, s)).collect()).collect();
-    for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
-        field.push((1..=7u8).map(|o| crops::render_obstacle(o, season)).collect());
+    let mut field: Vec<Vec<Layer>> = (0..12u8)
+        .map(|k| (0..4u8).map(|s| crops::render_crop(k, s)).collect())
+        .collect();
+    for season in [
+        Season::Primavera,
+        Season::Verao,
+        Season::Outono,
+        Season::Inverno,
+    ] {
+        field.push(
+            (1..=7u8)
+                .map(|o| crops::render_obstacle(o, season))
+                .collect(),
+        );
     }
     let (w, h, px) = sheet(&field, 3);
     write_png(&dir.join("crops.png"), w, h, &px)?;
     written.push("crops.png".into());
     // Closes a 6× para julgar o trabalho de pixel em si: parado (frente, direita, costas) e o
     // golpe de enxada (antecipação e impacto).
-    let e = Extra { tier: 1, blink: false };
+    let e = Extra {
+        tier: 1,
+        blink: false,
+    };
     let close = vec![
-        vec![render_humanoid(&farmer, Clip::Idle, 0, 0, e), render_humanoid(&farmer, Clip::Idle, 0, 3, e), render_humanoid(&farmer, Clip::Idle, 0, 1, e)],
-        vec![render_humanoid(&farmer, Clip::Hoe, 2, 0, e), render_humanoid(&farmer, Clip::Hoe, 4, 0, e), render_humanoid(&farmer, Clip::Hoe, 4, 3, e)],
+        vec![
+            render_humanoid(&farmer, Clip::Idle, 0, 0, e),
+            render_humanoid(&farmer, Clip::Idle, 0, 3, e),
+            render_humanoid(&farmer, Clip::Idle, 0, 1, e),
+        ],
+        vec![
+            render_humanoid(&farmer, Clip::Hoe, 2, 0, e),
+            render_humanoid(&farmer, Clip::Hoe, 4, 0, e),
+            render_humanoid(&farmer, Clip::Hoe, 4, 3, e),
+        ],
     ];
     let (w, h, px) = sheet(&close, 6);
     write_png(&dir.join("farmer_closeup.png"), w, h, &px)?;
@@ -246,8 +330,20 @@ mod tests {
         for clip in Clip::ALL {
             for dir in 0..4u8 {
                 for f in 0..clip.frames().len() as u8 {
-                    let l = render_humanoid(&look, clip, f, dir, Extra { tier: 3, blink: false });
-                    assert!(l.opaque_count() > 500, "{clip:?} dir {dir} frame {f} is nearly empty");
+                    let l = render_humanoid(
+                        &look,
+                        clip,
+                        f,
+                        dir,
+                        Extra {
+                            tier: 3,
+                            blink: false,
+                        },
+                    );
+                    assert!(
+                        l.opaque_count() > 500,
+                        "{clip:?} dir {dir} frame {f} is nearly empty"
+                    );
                 }
             }
         }
@@ -271,7 +367,14 @@ mod tests {
     #[test]
     fn arms_follow_the_tool_through_the_swing() {
         // A mão direita fica no cabo em todo quadro de todo clipe de ferramenta.
-        for clip in [Clip::Hoe, Clip::Axe, Clip::Pickaxe, Clip::Scythe, Clip::Cast, Clip::FishReel] {
+        for clip in [
+            Clip::Hoe,
+            Clip::Axe,
+            Clip::Pickaxe,
+            Clip::Scythe,
+            Clip::Cast,
+            Clip::FishReel,
+        ] {
             for f in 0..clip.frames().len() as u8 {
                 let p = anim::pose(clip, f, 0, Extra::default());
                 let t = p.tool.expect("tool clip without a tool");

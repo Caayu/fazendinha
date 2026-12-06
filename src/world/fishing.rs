@@ -42,7 +42,9 @@
 //! `start_fishing_minigame` e `tick_fishing`.
 
 use super::*;
-use crate::progression::{NODE_GENEROUS_ANGLER, NODE_STEADY_HAND, NODE_TREASURE_HUNTER, SKILL_FISHING};
+use crate::progression::{
+    NODE_GENEROUS_ANGLER, NODE_STEADY_HAND, NODE_TREASURE_HUNTER, SKILL_FISHING,
+};
 use crate::tiles;
 
 impl Game {
@@ -63,7 +65,11 @@ impl Game {
         // Tile do jogador (pixels da simulação ÷ 16).
         let ptx = (self.px as i32) >> 4;
         let pty = (self.py as i32) >> 4;
-        if target_tx >= 0 && target_ty >= 0 && (target_tx - ptx).abs() <= 4 && (target_ty - pty).abs() <= 4 {
+        if target_tx >= 0
+            && target_ty >= 0
+            && (target_tx - ptx).abs() <= 4
+            && (target_ty - pty).abs() <= 4
+        {
             let t = self.get_tile(self.map, target_tx, target_ty);
             if matches!(t, tiles::WATER | tiles::FOUNTAIN) {
                 return Some((target_tx, target_ty, t));
@@ -136,7 +142,11 @@ impl Game {
             } else if night_or_rain && r < 48 {
                 6 // Enguia da Chuva
             } else if wtile == tiles::FOUNTAIN {
-                if r < 65 { 3 } else { 0 } // Carpa Rosada na fonte; senão Lambari
+                if r < 65 {
+                    3
+                } else {
+                    0
+                } // Carpa Rosada na fonte; senão Lambari
             } else if self.map == MapId::Town {
                 if r < 42 {
                     2 // Truta Arco-Íris
@@ -176,15 +186,27 @@ impl Game {
                 bar_vel: 0.0,
                 // Altura da barra: 30% da coluna, 39% com o nó "Mão Firme", e +10 pontos com o
                 // bônus de pesca. Barra maior = mais fácil manter o peixe dentro.
-                bar_size: if self.has_node(NODE_STEADY_HAND) { 0.39 } else { 0.30 }
-                    + if self.buff_active(BUFF_FISHING) { 0.10 } else { 0.0 },
+                bar_size: if self.has_node(NODE_STEADY_HAND) {
+                    0.39
+                } else {
+                    0.30
+                } + if self.buff_active(BUFF_FISHING) {
+                    0.10
+                } else {
+                    0.0
+                },
                 fish_pos: 0.22,
                 fish_vel: 0.0,
                 fish_target: 0.55,
                 fish_ai_timer: 0.6,
                 progress: 0.36,
                 // Chance de haver baú: 35%, ou 60% com o nó "Caçador de Tesouros".
-                has_treasure: (self.rand_u32() % 100) < if self.has_node(NODE_TREASURE_HUNTER) { 60 } else { 35 },
+                has_treasure: (self.rand_u32() % 100)
+                    < if self.has_node(NODE_TREASURE_HUNTER) {
+                        60
+                    } else {
+                        35
+                    },
                 // Posição fixa do baú na coluna: 0,20 a 0,79.
                 treasure_pos: 0.20 + ((self.rand_u32() % 60) as f32) * 0.01,
                 treasure_prog: 0.0,
@@ -314,8 +336,8 @@ impl Game {
                     // Alvo novo em 0,08..0,89 (o `clamp` a 0,06..0,92 nunca corta).
                     let span = ((self.rand_u32() % 82) as f32) * 0.01 + 0.08;
                     self.fishing.fish_target = span.clamp(0.06, 0.92);
-                    self.fishing.fish_ai_timer = (1.25 - diff * 0.65).max(0.38)
-                        + ((self.rand_u32() % 40) as f32) * 0.01;
+                    self.fishing.fish_ai_timer =
+                        (1.25 - diff * 0.65).max(0.38) + ((self.rand_u32() % 40) as f32) * 0.01;
                 }
                 // `delta`: distância até o alvo; `max_spd`: teto de velocidade (colunas/s);
                 // `desired_v`: velocidade do controlador proporcional, com ganho `2,2 + 2·diff`.
@@ -324,7 +346,8 @@ impl Game {
                 let desired_v = (delta * (2.2 + diff * 2.0)).clamp(-max_spd, max_spd);
                 // Filtro de primeira ordem: a velocidade real persegue a desejada (inércia).
                 self.fishing.fish_vel += (desired_v - self.fishing.fish_vel) * (5.5 * dt).min(1.0);
-                self.fishing.fish_pos = (self.fishing.fish_pos + self.fishing.fish_vel * dt).clamp(0.04, 0.95);
+                self.fishing.fish_pos =
+                    (self.fishing.fish_pos + self.fishing.fish_vel * dt).clamp(0.04, 0.95);
 
                 // Zona de contato: a barra com 0,03 de folga embaixo (`b0`) e em cima (`b1`).
                 let fpos = self.fishing.fish_pos;
@@ -346,7 +369,8 @@ impl Game {
                             self.push_sfx(SFX_COIN);
                         }
                     } else {
-                        self.fishing.treasure_prog = (self.fishing.treasure_prog - 0.20 * dt).max(0.0);
+                        self.fishing.treasure_prog =
+                            (self.fishing.treasure_prog - 0.20 * dt).max(0.0);
                     }
                 }
 
@@ -364,7 +388,9 @@ impl Game {
                     self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
                     self.add_item(item_id, 1);
                     // Peixe extra (nó "Pescador Generoso", 20%): só conta se coube na mochila.
-                    let bonus_fish = self.has_node(NODE_GENEROUS_ANGLER) && self.rand_u32() % 100 < 20 && self.add_item(item_id, 1);
+                    let bonus_fish = self.has_node(NODE_GENEROUS_ANGLER)
+                        && self.rand_u32() % 100 < 20
+                        && self.add_item(item_id, 1);
                     if bonus_fish {
                         self.fish_caught[fidx] = self.fish_caught[fidx].saturating_add(1);
                     }
@@ -380,7 +406,10 @@ impl Game {
                             FISHES[fidx].name, cm, bonus, xp
                         ));
                     } else {
-                        self.show_toast(&format!("🐟 Pescou {} ({}cm){} · +{} XP", FISHES[fidx].name, cm, bonus, xp));
+                        self.show_toast(&format!(
+                            "🐟 Pescou {} ({}cm){} · +{} XP",
+                            FISHES[fidx].name, cm, bonus, xp
+                        ));
                     }
                     self.gain_skill_xp(SKILL_FISHING, xp);
                     self.push_sfx(SFX_UPGRADE);
@@ -389,7 +418,9 @@ impl Game {
                 } else if self.fishing.progress <= 0.0 {
                     self.fishing.mode = FishingMode::Idle;
                     self.push_sfx(SFX_ERROR);
-                    self.show_toast("💨 O peixe escapou! Segure Espaço ou Clique para controlar a barra verde.");
+                    self.show_toast(
+                        "💨 O peixe escapou! Segure Espaço ou Clique para controlar a barra verde.",
+                    );
                 }
             }
             FishingMode::Idle => {}

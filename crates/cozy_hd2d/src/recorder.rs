@@ -42,7 +42,10 @@ use std::{fmt::Write as _, path::PathBuf, time::Duration};
 
 use bevy::{platform::time::Instant, prelude::*};
 use fazendinha_wasm::{
-    types::{AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, MapId, Season, Weather, ITEM_MILKER, TILE},
+    types::{
+        AnimalKind, CropKind, FarmPlot, FishingMode, InvSlot, MapId, Season, Weather, ITEM_MILKER,
+        TILE,
+    },
     world::{Game, FARM_H, FARM_W},
 };
 
@@ -77,7 +80,13 @@ const D: u8 = 8;
 /// Bit extra (fora de `input_mask`) para segurar o Espaço, usado para recolher o peixe.
 const SPACE: u8 = 16;
 /// Teclas que o roteiro pode segurar, com o bit de `Keys::hold` de cada uma.
-const HELD: [(u8, KeyCode); 5] = [(W, KeyCode::KeyW), (S, KeyCode::KeyS), (A, KeyCode::KeyA), (D, KeyCode::KeyD), (SPACE, KeyCode::Space)];
+const HELD: [(u8, KeyCode); 5] = [
+    (W, KeyCode::KeyW),
+    (S, KeyCode::KeyS),
+    (A, KeyCode::KeyA),
+    (D, KeyCode::KeyD),
+    (SPACE, KeyCode::Space),
+];
 /// Teclas numéricas na ordem dos espaços da hotbar: o índice 0 é a tecla 1 e o índice 9 é a 0.
 const DIGITS: [KeyCode; 10] = [
     KeyCode::Digit1,
@@ -149,8 +158,26 @@ struct Clip {
 /// 2 pedra, 3 galho, 4 rocha de minério, 6 capim alto.
 fn clips() -> Vec<Clip> {
     type Setup = fn(&mut Game) -> Result<(), String>;
-    let tool = |name: &'static str, slot: usize, setup: Setup| Clip { name, zoom: 7.5, hud: true, season: Season::Primavera, minutes: 600.0, slot: Some(slot), setup, script: four_swings };
-    let walk_in = |name: &'static str, season: Season, setup: Setup| Clip { name, zoom: 13.5, hud: false, season, minutes: 720.0, slot: None, setup, script: stroll };
+    let tool = |name: &'static str, slot: usize, setup: Setup| Clip {
+        name,
+        zoom: 7.5,
+        hud: true,
+        season: Season::Primavera,
+        minutes: 600.0,
+        slot: Some(slot),
+        setup,
+        script: four_swings,
+    };
+    let walk_in = |name: &'static str, season: Season, setup: Setup| Clip {
+        name,
+        zoom: 13.5,
+        hud: false,
+        season,
+        minutes: 720.0,
+        slot: None,
+        setup,
+        script: stroll,
+    };
     vec![
         tool("01_enxada", 0, |g| open_ground(g, |_, _| {})),
         tool("02_regador", 1, |g| {
@@ -165,14 +192,72 @@ fn clips() -> Vec<Clip> {
             })
         }),
         tool("03_machado", 7, |g| open_ground(g, |p, _| p.obstacle = 3)),
-        tool("04_picareta", 8, |g| open_ground(g, |p, i| p.obstacle = if i % 2 == 0 { 2 } else { 4 })),
-        tool("05_foice", 6, |g| open_ground(g, |p, i| p.obstacle = [6, 1, 6, 1][i])),
-        Clip { name: "06_pesca", zoom: 7.5, hud: true, season: Season::Primavera, minutes: 630.0, slot: Some(9), setup: by_the_pond, script: angler },
-        Clip { name: "07_colheita", zoom: 7.5, hud: true, season: Season::Primavera, minutes: 600.0, slot: Some(2), setup: at_the_beds, script: harvest_three },
-        Clip { name: "08_ordenha", zoom: 7.5, hud: true, season: Season::Primavera, minutes: 640.0, slot: Some(0), setup: beside_the_cow, script: twice_space },
-        Clip { name: "09_carinho", zoom: 7.5, hud: true, season: Season::Primavera, minutes: 640.0, slot: None, setup: beside_the_cow, script: twice_e },
-        Clip { name: "10_porta_galinheiro_com_galinhas", zoom: 9.0, hud: false, season: Season::Primavera, minutes: 640.0, slot: None, setup: coop_crowd, script: in_and_out },
-        Clip { name: "11_porta_celeiro_com_vaca_e_ovelha", zoom: 9.0, hud: false, season: Season::Primavera, minutes: 640.0, slot: None, setup: barn_crowd, script: in_and_out },
+        tool("04_picareta", 8, |g| {
+            open_ground(g, |p, i| p.obstacle = if i % 2 == 0 { 2 } else { 4 })
+        }),
+        tool("05_foice", 6, |g| {
+            open_ground(g, |p, i| p.obstacle = [6, 1, 6, 1][i])
+        }),
+        Clip {
+            name: "06_pesca",
+            zoom: 7.5,
+            hud: true,
+            season: Season::Primavera,
+            minutes: 630.0,
+            slot: Some(9),
+            setup: by_the_pond,
+            script: angler,
+        },
+        Clip {
+            name: "07_colheita",
+            zoom: 7.5,
+            hud: true,
+            season: Season::Primavera,
+            minutes: 600.0,
+            slot: Some(2),
+            setup: at_the_beds,
+            script: harvest_three,
+        },
+        Clip {
+            name: "08_ordenha",
+            zoom: 7.5,
+            hud: true,
+            season: Season::Primavera,
+            minutes: 640.0,
+            slot: Some(0),
+            setup: beside_the_cow,
+            script: twice_space,
+        },
+        Clip {
+            name: "09_carinho",
+            zoom: 7.5,
+            hud: true,
+            season: Season::Primavera,
+            minutes: 640.0,
+            slot: None,
+            setup: beside_the_cow,
+            script: twice_e,
+        },
+        Clip {
+            name: "10_porta_galinheiro_com_galinhas",
+            zoom: 9.0,
+            hud: false,
+            season: Season::Primavera,
+            minutes: 640.0,
+            slot: None,
+            setup: coop_crowd,
+            script: in_and_out,
+        },
+        Clip {
+            name: "11_porta_celeiro_com_vaca_e_ovelha",
+            zoom: 9.0,
+            hud: false,
+            season: Season::Primavera,
+            minutes: 640.0,
+            slot: None,
+            setup: barn_crowd,
+            script: in_and_out,
+        },
         walk_in("12_estacao_primavera", Season::Primavera, by_the_road),
         walk_in("13_estacao_verao", Season::Verao, by_the_road),
         walk_in("14_estacao_outono", Season::Outono, by_the_road),
@@ -203,7 +288,11 @@ fn open_tile(g: &Game, x: i32, y: i32) -> bool {
     }
     let i = y as usize * FARM_W + x as usize;
     let p = g.farm_plots[i];
-    g.farm_tiles[i] == 0 && !g.is_solid(MapId::Farm, x, y) && !p.tilled && !p.has_crop && p.obstacle == 0
+    g.farm_tiles[i] == 0
+        && !g.is_solid(MapId::Farm, x, y)
+        && !p.tilled
+        && !p.has_crop
+        && p.obstacle == 0
 }
 
 /// Põe o fazendeiro em grama aberta cujos quatro vizinhos também são abertos (a mais perto da
@@ -217,7 +306,12 @@ fn open_ground(g: &mut Game, prepare: fn(&mut FarmPlot, usize)) -> Result<(), St
     let near = (8, 12);
     let spot = (0..FARM_H as i32)
         .flat_map(|y| (0..FARM_W as i32).map(move |x| (x, y)))
-        .filter(|&(x, y)| open_tile(g, x, y) && [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().all(|(dx, dy)| open_tile(g, x + dx, y + dy)))
+        .filter(|&(x, y)| {
+            open_tile(g, x, y)
+                && [(1, 0), (0, 1), (-1, 0), (0, -1)]
+                    .iter()
+                    .all(|(dx, dy)| open_tile(g, x + dx, y + dy))
+        })
         .min_by_key(|&(x, y)| (x - near.0).abs() + (y - near.1).abs())
         .ok_or("no open ground for the tool clip")?;
     for (i, (dx, dy)) in [(1, 0), (0, 1), (-1, 0), (0, -1)].into_iter().enumerate() {
@@ -258,7 +352,11 @@ fn at_the_beds(g: &mut Game) -> Result<(), String> {
 /// nunca decide passear), com leite pronto e sem carinho hoje. O jogador fica 20 px a oeste do
 /// centro dela, virado para o leste.
 fn beside_the_cow(g: &mut Game) -> Result<(), String> {
-    let cow = g.animals.iter().position(|a| a.kind == AnimalKind::Cow && a.map == MapId::Farm).ok_or("no cow on the farm")?;
+    let cow = g
+        .animals
+        .iter()
+        .position(|a| a.kind == AnimalKind::Cow && a.map == MapId::Farm)
+        .ok_or("no cow on the farm")?;
     let a = &mut g.animals[cow];
     a.x = 31.0 * 16.0;
     a.y = 10.5 * 16.0;
@@ -270,7 +368,10 @@ fn beside_the_cow(g: &mut Game) -> Result<(), String> {
     a.petted_today = false;
     // Centro da vaca em pixels: `x`, `y` são o canto do sprite de 16 px.
     let (cx, cy) = (a.x + 8.0, a.y + 8.0);
-    g.inv[0] = InvSlot { item: ITEM_MILKER, count: 1 };
+    g.inv[0] = InvSlot {
+        item: ITEM_MILKER,
+        count: 1,
+    };
     g.map = MapId::Farm;
     g.px = cx - 20.0;
     g.py = cy;
@@ -284,7 +385,12 @@ fn beside_the_cow(g: &mut Game) -> Result<(), String> {
 /// É uma cópia (`clone`) do primeiro animal da espécie, acrescentada a `game.animals`: herda
 /// nome, afeição e estados diários do original. Erro se não houver animal da espécie para copiar.
 fn park(g: &mut Game, kind: AnimalKind, map: MapId, cx: f32, cy: f32) -> Result<(), String> {
-    let mut a = g.animals.iter().find(|a| a.kind == kind).cloned().ok_or(format!("no {kind:?} to copy"))?;
+    let mut a = g
+        .animals
+        .iter()
+        .find(|a| a.kind == kind)
+        .cloned()
+        .ok_or(format!("no {kind:?} to copy"))?;
     a.map = map;
     a.x = cx * 16.0 - 8.0;
     a.y = cy * 16.0 - 8.0;
@@ -330,7 +436,10 @@ fn by_the_road(g: &mut Game) -> Result<(), String> {
 
 /// Um quadro que só toca a tecla `k` (aperta agora, solta no próximo).
 fn tap(k: KeyCode) -> Keys {
-    Keys { tap: Some(k), ..Default::default() }
+    Keys {
+        tap: Some(k),
+        ..Default::default()
+    }
 }
 
 /// Quatro golpes: leste (como montado) e, antes de cada um dos outros três, um toque curto de S,
@@ -371,14 +480,22 @@ fn harvest_three(f: u32, _: &Game, _: &mut Cue) -> Keys {
 
 /// Espaço duas vezes (quadros 20 e 80): o segundo toque mostra que não há mais nada a tirar hoje.
 fn twice_space(f: u32, _: &Game, _: &mut Cue) -> Keys {
-    let mut k = if f == 20 || f == 80 { tap(KeyCode::Space) } else { Keys::default() };
+    let mut k = if f == 20 || f == 80 {
+        tap(KeyCode::Space)
+    } else {
+        Keys::default()
+    };
     k.done = f >= 130;
     k
 }
 
 /// E duas vezes (quadros 20 e 80): uma reação feliz a cada vez (a afeição é dada uma vez por dia).
 fn twice_e(f: u32, _: &Game, _: &mut Cue) -> Keys {
-    let mut k = if f == 20 || f == 80 { tap(KeyCode::KeyE) } else { Keys::default() };
+    let mut k = if f == 20 || f == 80 {
+        tap(KeyCode::KeyE)
+    } else {
+        Keys::default()
+    };
     k.done = f >= 140;
     k
 }
@@ -478,7 +595,11 @@ fn in_and_out(f: u32, g: &Game, cue: &mut Cue) -> Keys {
 /// Um passeio lento para o leste pela estrada da fazenda: D segurado dos quadros 15 a 109, fim
 /// em 135.
 fn stroll(f: u32, _: &Game, _: &mut Cue) -> Keys {
-    Keys { hold: if (15..110).contains(&f) { D } else { 0 }, tap: None, done: f >= 135 }
+    Keys {
+        hold: if (15..110).contains(&f) { D } else { 0 },
+        tap: None,
+        done: f >= 135,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -563,7 +684,11 @@ fn snapshot(g: &Game) -> Snapshot {
             None => items.push((s.item, s.count as u32)),
         }
     }
-    Snapshot { energy: g.energy, water: g.water_charges, items }
+    Snapshot {
+        energy: g.energy,
+        water: g.water_charges,
+        items,
+    }
 }
 
 impl Recorder {
@@ -649,7 +774,11 @@ pub fn drive_recorder(
             }
         }
         Phase::Settle(n) => {
-            rec.phase = if n + 1 >= SETTLE_FRAMES { Phase::Play(0) } else { Phase::Settle(n + 1) };
+            rec.phase = if n + 1 >= SETTLE_FRAMES {
+                Phase::Play(0)
+            } else {
+                Phase::Settle(n + 1)
+            };
             if let Phase::Play(_) = rec.phase {
                 rec.start = Some(snapshot(&sim.game));
             }
@@ -711,7 +840,9 @@ pub fn drive_recorder(
             }
         }
         Phase::Drain => {
-            let until = *rec.drain_until.get_or_insert(Instant::now() + Duration::from_millis(2500));
+            let until = *rec
+                .drain_until
+                .get_or_insert(Instant::now() + Duration::from_millis(2500));
             if Instant::now() >= until {
                 exit.write(AppExit::Success);
                 rec.dir = None;
@@ -741,7 +872,13 @@ fn release_all(rec: &mut Recorder, keys: &mut ButtonInput<KeyCode>) {
 /// resumo); troca `sim.game` e incrementa `sim.epoch` (o que faz `manage_scene` reconstruir a
 /// cena); congela o relógio e limpa movimento injetado e pose congelada; fecha painéis; zera o
 /// log (com o cabeçalho do CSV) e os contadores; entra em `Settle(0)` e cria a pasta do clipe.
-fn stage(rec: &mut Recorder, sim: &mut SimResource, ui: &mut UiState, keys: &mut ButtonInput<KeyCode>, cam_q: &mut Query<&mut MainCamera>) {
+fn stage(
+    rec: &mut Recorder,
+    sim: &mut SimResource,
+    ui: &mut UiState,
+    keys: &mut ButtonInput<KeyCode>,
+    cam_q: &mut Query<&mut MainCamera>,
+) {
     release_all(rec, keys);
     let clip = &rec.clips[rec.index];
     let mut g = create_showcase_game();
@@ -768,7 +905,9 @@ fn stage(rec: &mut Recorder, sim: &mut SimResource, ui: &mut UiState, keys: &mut
         cam.viewport_height = clip.zoom;
     }
     rec.cue = Cue::default();
-    rec.log = String::from("frame,keys,map,x,y,dir,energy,water,anim_clip,anim_frame,world_held,fishing_mode\n");
+    rec.log = String::from(
+        "frame,keys,map,x,y,dir,energy,water,anim_clip,anim_frame,world_held,fishing_mode\n",
+    );
     rec.swings = 0;
     rec.last_shown = None;
     rec.phase = Phase::Settle(0);
@@ -788,11 +927,17 @@ fn finish_clip(rec: &mut Recorder, g: &Game) {
     let Some(dir) = rec.clip_dir() else { return };
     let _ = std::fs::write(dir.join("events.csv"), &rec.log);
     let name = rec.clips[rec.index].name;
-    let Some(start) = rec.start.take() else { return };
+    let Some(start) = rec.start.take() else {
+        return;
+    };
     let end = snapshot(g);
     let mut changes: Vec<String> = Vec::new();
     for (item, n) in &end.items {
-        let before = start.items.iter().find(|(i, _)| i == item).map_or(0, |e| e.1);
+        let before = start
+            .items
+            .iter()
+            .find(|(i, _)| i == item)
+            .map_or(0, |e| e.1);
         if *n != before {
             changes.push(format!("item {item}: {before} -> {n}"));
         }
@@ -832,18 +977,31 @@ fn finish_clip(rec: &mut Recorder, g: &Game) {
 /// registra um observador que grava o PNG quando ela fica pronta (alguns quadros depois, daí a
 /// fase `Drain`). `Commands` só aplica a criação no fim do sistema. No navegador não há disco:
 /// nada é salvo.
-pub fn capture_recorder(mut commands: Commands, mut rec: ResMut<Recorder>, sim: Res<SimResource>, anim: Res<PlayerAnim>, gate: Res<ImpactGate>, time: Res<Time>) {
+pub fn capture_recorder(
+    mut commands: Commands,
+    mut rec: ResMut<Recorder>,
+    sim: Res<SimResource>,
+    anim: Res<PlayerAnim>,
+    gate: Res<ImpactGate>,
+    time: Res<Time>,
+) {
     let rec = &mut *rec;
     let Phase::Play(f) = rec.phase else { return };
     let Some(dir) = rec.clip_dir() else { return };
     let g = &sim.game;
-    let (clip, frame) = anim.key.map_or((String::from("-"), 0), |k| (format!("{:?}", k.clip), k.frame));
+    let (clip, frame) = anim.key.map_or((String::from("-"), 0), |k| {
+        (format!("{:?}", k.clip), k.frame)
+    });
     // Um clipe de ação começando (não um laço: parado, andando, espera/mordida/recolhimento da
     // pesca): um clipe novo, ou o mesmo clipe de volta a um quadro anterior (dois golpes
     // seguidos da mesma ferramenta). Conta os golpes que o vídeo mostra.
     if let Some(k) = anim.key {
         let looping = k.clip.looping();
-        if !looping && rec.last_shown.is_none_or(|(c, fr)| c != k.clip || k.frame < fr) {
+        if !looping
+            && rec
+                .last_shown
+                .is_none_or(|(c, fr)| c != k.clip || k.frame < fr)
+        {
             rec.swings += 1;
         }
         rec.last_shown = (!looping).then_some((k.clip, k.frame));
@@ -865,7 +1023,9 @@ pub fn capture_recorder(mut commands: Commands, mut rec: ResMut<Recorder>, sim: 
     #[cfg(not(target_arch = "wasm32"))]
     commands
         .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
-        .observe(bevy::render::view::screenshot::save_to_disk(dir.join(format!("{f:04}.png"))));
+        .observe(bevy::render::view::screenshot::save_to_disk(
+            dir.join(format!("{f:04}.png")),
+        ));
     #[cfg(target_arch = "wasm32")]
     let _ = (&mut commands, dir);
     rec.phase = Phase::Play(f + 1);

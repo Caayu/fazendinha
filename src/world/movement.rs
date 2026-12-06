@@ -43,8 +43,11 @@ impl Game {
     /// pode andar para fora (a área diminui), mas não para dentro; a folga de 0,001 absorve o
     /// erro de ponto flutuante quando a área fica igual. Encostar (área 0) é permitido. O(1).
     fn deepens_overlap(
-        from: (f32, f32), to: (f32, f32), other: (f32, f32),
-        half_width: f32, half_height: f32,
+        from: (f32, f32),
+        to: (f32, f32),
+        other: (f32, f32),
+        half_width: f32,
+        half_height: f32,
     ) -> bool {
         let area = |p: (f32, f32)| {
             (half_width - (p.0 - other.0).abs()).max(0.0)
@@ -72,7 +75,17 @@ impl Game {
         ignore_npc: Option<usize>,
         collide_player: bool,
     ) -> bool {
-        self.actor_blocker(map, from, to, radius, body, ignore_animal, ignore_npc, collide_player).is_none()
+        self.actor_blocker(
+            map,
+            from,
+            to,
+            radius,
+            body,
+            ignore_animal,
+            ignore_npc,
+            collide_player,
+        )
+        .is_none()
     }
 
     /// O que impediria um personagem de dar o passo de `from` para `to`, se algo impedir.
@@ -114,28 +127,54 @@ impl Game {
     ) -> Option<Blocker> {
         // `as` tem precedência maior que `>>`: cada coordenada vira `i32` e depois tile.
         let corners = [
-            ((to.0 - radius).floor() as i32 >> 4, (to.1 - radius).floor() as i32 >> 4),
-            ((to.0 + radius).floor() as i32 >> 4, (to.1 - radius).floor() as i32 >> 4),
-            ((to.0 - radius).floor() as i32 >> 4, (to.1 + radius).floor() as i32 >> 4),
-            ((to.0 + radius).floor() as i32 >> 4, (to.1 + radius).floor() as i32 >> 4),
+            (
+                (to.0 - radius).floor() as i32 >> 4,
+                (to.1 - radius).floor() as i32 >> 4,
+            ),
+            (
+                (to.0 + radius).floor() as i32 >> 4,
+                (to.1 - radius).floor() as i32 >> 4,
+            ),
+            (
+                (to.0 - radius).floor() as i32 >> 4,
+                (to.1 + radius).floor() as i32 >> 4,
+            ),
+            (
+                (to.0 + radius).floor() as i32 >> 4,
+                (to.1 + radius).floor() as i32 >> 4,
+            ),
         ];
         if corners.iter().any(|&(tx, ty)| self.is_solid(map, tx, ty)) {
             return Some(Blocker::Solid);
         }
         // Meias-medidas somadas: as do personagem (`body`) + as do outro (7 × 6 para jogador e
         // aldeões, `animal_body` para animais).
-        if collide_player && map == self.map && Self::deepens_overlap(from, to, (self.px, self.py), body.0 + 7.0, body.1 + 6.0) {
+        if collide_player
+            && map == self.map
+            && Self::deepens_overlap(from, to, (self.px, self.py), body.0 + 7.0, body.1 + 6.0)
+        {
             return Some(Blocker::Player);
         }
         for (i, n) in self.npcs.iter().enumerate() {
-            if Some(i) != ignore_npc && n.map == map && Self::deepens_overlap(from, to, (n.x, n.y), body.0 + 7.0, body.1 + 6.0) {
+            if Some(i) != ignore_npc
+                && n.map == map
+                && Self::deepens_overlap(from, to, (n.x, n.y), body.0 + 7.0, body.1 + 6.0)
+            {
                 return Some(Blocker::Npc(i));
             }
         }
         for (i, a) in self.animals.iter().enumerate() {
             let animal_body = Self::animal_body(a.kind);
-            if Some(i) != ignore_animal && a.map == map
-                && Self::deepens_overlap(from, to, (a.x + 8.0, a.y + 8.0), body.0 + animal_body.0, body.1 + animal_body.1) {
+            if Some(i) != ignore_animal
+                && a.map == map
+                && Self::deepens_overlap(
+                    from,
+                    to,
+                    (a.x + 8.0, a.y + 8.0),
+                    body.0 + animal_body.0,
+                    body.1 + animal_body.1,
+                )
+            {
                 return Some(Blocker::Animal(i));
             }
         }
@@ -160,7 +199,16 @@ impl Game {
     pub(super) fn try_move_player(&mut self, dx: f32, dy: f32) {
         let nx = self.px + dx;
         let ny = self.py + dy;
-        match self.actor_blocker(self.map, (self.px, self.py), (nx, ny), 5.0, (7.0, 6.0), None, None, false) {
+        match self.actor_blocker(
+            self.map,
+            (self.px, self.py),
+            (nx, ny),
+            5.0,
+            (7.0, 6.0),
+            None,
+            None,
+            false,
+        ) {
             None => {
                 self.px = nx;
                 self.py = ny;
@@ -221,8 +269,14 @@ impl Game {
             let probe = (center.0 + d.0 * 10.0, center.1 + d.1 * 10.0);
             self.actor_can_move(map, center, probe, radius, body, me_animal, me_npc, true)
         };
-        let clear = |d: (f32, f32)| keep_clear_at(map, center.0 + d.0 * 10.0, center.1 + d.1 * 10.0).is_none();
-        [a, b].into_iter().find(|&d| free(d) && clear(d)).or_else(|| [a, b, ahead].into_iter().find(|&d| free(d))).unwrap_or(a)
+        let clear = |d: (f32, f32)| {
+            keep_clear_at(map, center.0 + d.0 * 10.0, center.1 + d.1 * 10.0).is_none()
+        };
+        [a, b]
+            .into_iter()
+            .find(|&d| free(d) && clear(d))
+            .or_else(|| [a, b, ahead].into_iter().find(|&d| free(d)))
+            .unwrap_or(a)
     }
 
     /// O tile imediatamente à frente do jogador, segundo `pdir`.
@@ -256,7 +310,9 @@ mod collision_tests {
         game.px = cow_x - 22.0;
         game.py = cow_y;
         // Meias-larguras somadas: 7 (jogador) + 9 (vaca) = 16 px; deve parar a 16 px.
-        for _ in 0..12 { game.try_move_player(2.0, 0.0); }
+        for _ in 0..12 {
+            game.try_move_player(2.0, 0.0);
+        }
         assert!(game.px <= cow_x - 13.0);
         let stopped_x = game.px;
         game.try_move_player(0.0, 4.0);
@@ -268,7 +324,9 @@ mod collision_tests {
         let (npc_x, npc_y) = (game.npcs[NPC_KAREN].x, game.npcs[NPC_KAREN].y);
         game.px = npc_x - 20.0;
         game.py = npc_y;
-        for _ in 0..12 { game.try_move_player(2.0, 0.0); }
+        for _ in 0..12 {
+            game.try_move_player(2.0, 0.0);
+        }
         assert!(game.px <= npc_x - 11.0);
         assert_eq!(game.find_nearby_npc(28.0), Some(NPC_KAREN));
 
@@ -310,7 +368,9 @@ mod collision_tests {
         game.animals[0].vx = 14.0;
         game.animals[0].vy = 0.0;
         game.animals[0].move_timer = 100.0;
-        for _ in 0..40 { game.tick(0.05); }
+        for _ in 0..40 {
+            game.tick(0.05);
+        }
         assert!(game.px - (game.animals[0].x + 8.0) >= 13.0 - 0.01);
 
         // Vaca andando contra a galinha parada.
@@ -325,16 +385,33 @@ mod collision_tests {
         game.animals[1].vx = 0.0;
         game.animals[1].vy = 0.0;
         game.animals[1].move_timer = 100.0;
-        for _ in 0..40 { game.tick(0.05); }
+        for _ in 0..40 {
+            game.tick(0.05);
+        }
         let dx = game.animals[1].x - game.animals[0].x;
         let dy = game.animals[1].y - game.animals[0].y;
-        assert!(dx * dx + dy * dy >= 13.0 * 13.0 - 0.1,
-            "cow=({}, {}) chicken=({}, {})", game.animals[0].x, game.animals[0].y, game.animals[1].x, game.animals[1].y);
+        assert!(
+            dx * dx + dy * dy >= 13.0 * 13.0 - 0.1,
+            "cow=({}, {}) chicken=({}, {})",
+            game.animals[0].x,
+            game.animals[0].y,
+            game.animals[1].x,
+            game.animals[1].y
+        );
 
         // A cerca oeste do pasto fica na coluna 26.
         let from = (27.5 * 16.0, 10.0 * 16.0);
         let into_fence = (26.5 * 16.0, 10.0 * 16.0);
-        assert!(!game.actor_can_move(MapId::Farm, from, into_fence, 8.0, (9.0, 8.0), Some(0), None, true));
+        assert!(!game.actor_can_move(
+            MapId::Farm,
+            from,
+            into_fence,
+            8.0,
+            (9.0, 8.0),
+            Some(0),
+            None,
+            true
+        ));
     }
 
     /// Em 60 s de jogo, aldeões seguem as rotas sem entrar em paredes nem se sobrepor.
@@ -346,25 +423,43 @@ mod collision_tests {
             game.tick(0.05);
             for i in 0..ROMANCE_COUNT {
                 let npc = &game.npcs[i];
-                if npc.map != MapId::Town { continue; }
+                if npc.map != MapId::Town {
+                    continue;
+                }
                 let corners = [
-                    (npc.x - 6.0, npc.y - 6.0), (npc.x + 6.0, npc.y - 6.0),
-                    (npc.x - 6.0, npc.y + 6.0), (npc.x + 6.0, npc.y + 6.0),
+                    (npc.x - 6.0, npc.y - 6.0),
+                    (npc.x + 6.0, npc.y - 6.0),
+                    (npc.x - 6.0, npc.y + 6.0),
+                    (npc.x + 6.0, npc.y + 6.0),
                 ];
                 for (x, y) in corners {
-                    assert!(!game.is_solid(MapId::Town, x.floor() as i32 >> 4, y.floor() as i32 >> 4), "NPC {i} crossed a wall");
+                    assert!(
+                        !game.is_solid(MapId::Town, x.floor() as i32 >> 4, y.floor() as i32 >> 4),
+                        "NPC {i} crossed a wall"
+                    );
                 }
                 // Caixas 14 × 12 (somadas) sem sobreposição implicam distância ≥ 12 px.
                 for other in game.npcs.iter().take(i) {
-                    if other.map != MapId::Town { continue; }
+                    if other.map != MapId::Town {
+                        continue;
+                    }
                     let d2 = (npc.x - other.x).powi(2) + (npc.y - other.y).powi(2);
-                    assert!(d2 >= 12.0 * 12.0 - 0.1,
+                    assert!(
+                        d2 >= 12.0 * 12.0 - 0.1,
                         "villagers {i} and {} overlapped at frame {frame}: ({}, {}) and ({}, {})",
-                        other.id, npc.x, npc.y, other.x, other.y);
+                        other.id,
+                        npc.x,
+                        npc.y,
+                        other.x,
+                        other.y
+                    );
                 }
             }
         }
-        assert!(game.npcs[NPC_ANN].y < 25.0 * 16.0, "Ann should leave the shop avenue");
+        assert!(
+            game.npcs[NPC_ANN].y < 25.0 * 16.0,
+            "Ann should leave the shop avenue"
+        );
     }
 
     /// A estrada leste da fazenda e a ponte da vila levam a pé até a montanha e à mina.
@@ -372,10 +467,16 @@ mod collision_tests {
     fn east_road_and_bridge_reach_the_mountain_on_foot() {
         let mut game = Game::new();
         for x in 8..FARM_W {
-            assert!(!game.is_solid(MapId::Farm, x as i32, 15), "farm road blocked at {x}");
+            assert!(
+                !game.is_solid(MapId::Farm, x as i32, 15),
+                "farm road blocked at {x}"
+            );
         }
         for x in 1..TOWN_W {
-            assert!(!game.is_solid(MapId::Town, x as i32, 15), "town road blocked at {x}");
+            assert!(
+                !game.is_solid(MapId::Town, x as i32, 15),
+                "town road blocked at {x}"
+            );
         }
 
         game.map = MapId::Town;
@@ -384,9 +485,15 @@ mod collision_tests {
         for _ in 0..48 {
             game.try_move_player(2.0, 0.0);
             game.check_warps();
-            if game.map == MapId::Mountain { break; }
+            if game.map == MapId::Mountain {
+                break;
+            }
         }
-        assert_eq!(game.map, MapId::Mountain, "the town road should lead to the mountain");
+        assert_eq!(
+            game.map,
+            MapId::Mountain,
+            "the town road should lead to the mountain"
+        );
         // 40 = `tiles::CAVE_ENTRANCE`.
         assert_eq!(game.get_tile(MapId::Mountain, 28, 12), 40);
         game.px = 27.5 * 16.0;
@@ -394,9 +501,15 @@ mod collision_tests {
         for _ in 0..8 {
             game.try_move_player(2.0, 0.0);
             game.check_warps();
-            if game.map == MapId::Mine { break; }
+            if game.map == MapId::Mine {
+                break;
+            }
         }
-        assert_eq!(game.map, MapId::Mine, "walking into the cave should enter the mine");
+        assert_eq!(
+            game.map,
+            MapId::Mine,
+            "walking into the cave should enter the mine"
+        );
         assert_eq!(game.mine_floor, 1);
     }
 }

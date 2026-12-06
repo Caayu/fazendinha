@@ -172,10 +172,18 @@ impl SceneKey {
         let mine = game.map == MapId::Mine;
         Self {
             map: game.map as u8,
-            season: if game.map.is_indoor() { 0 } else { game.season as u8 },
+            season: if game.map.is_indoor() {
+                0
+            } else {
+                game.season as u8
+            },
             mine_floor: if mine { game.mine_floor } else { 0 },
             mine_seed: if mine { game.mine_seed } else { 0 },
-            variant: if game.map == MapId::Farm { game.house_level as u16 * 4 + game.house_style as u16 } else { 0 },
+            variant: if game.map == MapId::Farm {
+                game.house_level as u16 * 4 + game.house_style as u16
+            } else {
+                0
+            },
         }
     }
 
@@ -334,14 +342,33 @@ impl SceneBuild {
 
     /// Acrescenta uma malha já pronta (terreno, água, um lote montado à mão), sem grupo de
     /// oclusão. `name` vira o `Name` da entidade.
-    pub fn push(&mut self, name: impl Into<String>, mesh: Handle<Mesh>, mat: SceneMat, cast_shadows: bool) {
-        self.meshes.push(SceneMesh { name: name.into(), mesh, mat, group: None, cast_shadows });
+    pub fn push(
+        &mut self,
+        name: impl Into<String>,
+        mesh: Handle<Mesh>,
+        mat: SceneMat,
+        cast_shadows: bool,
+    ) {
+        self.meshes.push(SceneMesh {
+            name: name.into(),
+            mesh,
+            mat,
+            group: None,
+            cast_shadows,
+        });
     }
 
     /// Acrescenta uma luz pontual sem sombra. `pos` em unidades de mundo, `intensity` em
     /// lúmens, `range` em tiles; `night_only` = só acende à noite (ver `SceneLight`).
     pub fn light(&mut self, pos: Vec3, color: Color, intensity: f32, range: f32, night_only: bool) {
-        self.lights.push(SceneLight { pos, color, intensity, range, night_only, shadows: false });
+        self.lights.push(SceneLight {
+            pos,
+            color,
+            intensity,
+            range,
+            night_only,
+            shadows: false,
+        });
     }
 }
 
@@ -378,7 +405,12 @@ impl Batches {
 
     /// Igual a `Batches::get`, para geometria que não deve projetar sombra (brilhos, vidros,
     /// decalques, grama).
-    pub fn get_unshadowed(&mut self, name: &str, mat: &SceneMat, group: Option<u16>) -> &mut MeshBuilder {
+    pub fn get_unshadowed(
+        &mut self,
+        name: &str,
+        mat: &SceneMat,
+        group: Option<u16>,
+    ) -> &mut MeshBuilder {
         self.get_with(name, mat, group, false)
     }
 
@@ -386,7 +418,13 @@ impl Batches {
     ///
     /// Basta um pedido "sem sombra" para o lote inteiro deixar de projetar sombra: a flag só
     /// passa de `true` para `false`, nunca volta.
-    fn get_with(&mut self, name: &str, mat: &SceneMat, group: Option<u16>, shadows: bool) -> &mut MeshBuilder {
+    fn get_with(
+        &mut self,
+        name: &str,
+        mat: &SceneMat,
+        group: Option<u16>,
+        shadows: bool,
+    ) -> &mut MeshBuilder {
         let pos = self
             .list
             .iter()
@@ -399,7 +437,13 @@ impl Batches {
                 i
             }
             None => {
-                self.list.push((name.to_string(), mat.clone(), group, shadows, MeshBuilder::default()));
+                self.list.push((
+                    name.to_string(),
+                    mat.clone(),
+                    group,
+                    shadows,
+                    MeshBuilder::default(),
+                ));
                 self.list.len() - 1
             }
         };
@@ -568,7 +612,8 @@ pub fn manage_scene(
         // a versão antiga de um mapa cuja variante mudou (casa reformada ou repintada).
         cache.scenes.retain(|k, _| {
             let other_mine = k.map == MapId::Mine as u8 && key.map == MapId::Mine as u8;
-            let stale_season = k.season != key.season && !k.map().is_indoor() && !key.map().is_indoor();
+            let stale_season =
+                k.season != key.season && !k.map().is_indoor() && !key.map().is_indoor();
             let stale_variant = k.map == key.map && k.variant != key.variant;
             !other_mine && !stale_season && !stale_variant
         });
@@ -653,7 +698,9 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
             Transform::from_translation(l.pos),
         ));
         if l.night_only {
-            e.insert(CozyNightPointLight { max_intensity: l.intensity });
+            e.insert(CozyNightPointLight {
+                max_intensity: l.intensity,
+            });
         }
     }
     let puff = shared.smoke_puff.clone();
@@ -661,7 +708,10 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
         for i in 0..6 {
             commands.spawn((
                 SceneEntity,
-                SmokePuff { vent: *vent, phase: i as f32 / 6.0 + vi as f32 * 0.37 },
+                SmokePuff {
+                    vent: *vent,
+                    phase: i as f32 / 6.0 + vi as f32 * 0.37,
+                },
                 Mesh3d(crate::actors::shared_puff_mesh()),
                 MeshMaterial3d(puff.clone()),
                 NotShadowCaster,
@@ -672,7 +722,10 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
     for (i, home) in scene.drifters.iter().enumerate() {
         commands.spawn((
             SceneEntity,
-            AmbientDrifter { home: *home, seed: i as f32 * 2.37 },
+            AmbientDrifter {
+                home: *home,
+                seed: i as f32 * 2.37,
+            },
             Mesh3d(crate::actors::shared_mote_mesh()),
             MeshMaterial3d(shared.firefly_glow.clone()),
             NotShadowCaster,
@@ -683,7 +736,10 @@ fn spawn_scene(commands: &mut Commands, scene: &SceneBuild, shared: &SharedMater
         for i in 0..10 {
             commands.spawn((
                 SceneEntity,
-                FountainJet { base, phase: i as f32 / 10.0 },
+                FountainJet {
+                    base,
+                    phase: i as f32 / 10.0,
+                },
                 Mesh3d(crate::actors::shared_droplet_mesh()),
                 MeshMaterial3d(shared.droplet.clone()),
                 NotShadowCaster,
@@ -732,9 +788,18 @@ pub fn animate_scene_fx(
     shared: Res<SharedMaterials>,
     active: Res<ActiveScene>,
     mut std_mats: ResMut<Assets<StandardMaterial>>,
-    mut smoke_q: Query<(&mut Transform, &mut SmokePuff), (Without<AmbientDrifter>, Without<FountainJet>)>,
-    mut drifter_q: Query<(&mut Transform, &AmbientDrifter), (Without<SmokePuff>, Without<FountainJet>)>,
-    mut jet_q: Query<(&mut Transform, &mut FountainJet), (Without<SmokePuff>, Without<AmbientDrifter>)>,
+    mut smoke_q: Query<
+        (&mut Transform, &mut SmokePuff),
+        (Without<AmbientDrifter>, Without<FountainJet>),
+    >,
+    mut drifter_q: Query<
+        (&mut Transform, &AmbientDrifter),
+        (Without<SmokePuff>, Without<FountainJet>),
+    >,
+    mut jet_q: Query<
+        (&mut Transform, &mut FountainJet),
+        (Without<SmokePuff>, Without<AmbientDrifter>),
+    >,
     mut last_mode: Local<Option<u8>>,
 ) {
     let dt = time.delta_secs();
@@ -742,7 +807,11 @@ pub fn animate_scene_fx(
     for (mut tf, mut puff) in &mut smoke_q {
         puff.phase = (puff.phase + dt * 0.24).fract();
         let p = puff.phase;
-        let drift = Vec3::new(p * 0.85 + (t * 1.4 + p * 6.0).sin() * 0.12, p * 2.4, -p * 0.25);
+        let drift = Vec3::new(
+            p * 0.85 + (t * 1.4 + p * 6.0).sin() * 0.12,
+            p * 2.4,
+            -p * 0.25,
+        );
         tf.translation = puff.vent + drift;
         tf.scale = Vec3::splat(((0.45 + p * 1.15) * (1.0 - p * 0.65)).max(0.05));
     }
@@ -751,25 +820,36 @@ pub fn animate_scene_fx(
     // "Interior" aqui inclui a mina (tudo que não é `Outdoor`).
     let indoor = active.lighting != Some(LightingKind::Outdoor);
     // 0 = poeira de interior, 1 = vaga-lumes, 2 = pólen de dia.
-    let mode = if indoor { 0 } else if night { 1 } else { 2 };
+    let mode = if indoor {
+        0
+    } else if night {
+        1
+    } else {
+        2
+    };
     if *last_mode != Some(mode) {
         *last_mode = Some(mode);
         if let Some(mut m) = std_mats.get_mut(&shared.firefly_glow) {
-        if indoor {
-            m.base_color = Color::srgba(1.0, 0.95, 0.82, 0.55);
-            m.emissive = LinearRgba::rgb(0.35, 0.30, 0.22);
-        } else if night {
-            m.base_color = Color::srgba(0.98, 0.92, 0.42, 0.92);
-            m.emissive = LinearRgba::rgb(3.2, 2.5, 0.45);
-        } else {
-            m.base_color = Color::srgba(1.0, 0.88, 0.92, 0.72);
-            m.emissive = LinearRgba::rgb(0.45, 0.36, 0.38);
+            if indoor {
+                m.base_color = Color::srgba(1.0, 0.95, 0.82, 0.55);
+                m.emissive = LinearRgba::rgb(0.35, 0.30, 0.22);
+            } else if night {
+                m.base_color = Color::srgba(0.98, 0.92, 0.42, 0.92);
+                m.emissive = LinearRgba::rgb(3.2, 2.5, 0.45);
+            } else {
+                m.base_color = Color::srgba(1.0, 0.88, 0.92, 0.72);
+                m.emissive = LinearRgba::rgb(0.45, 0.36, 0.38);
+            }
         }
-    }
     }
     for (mut tf, d) in &mut drifter_q {
         let k = t * 0.9 + d.seed;
-        tf.translation = d.home + Vec3::new((k * 0.8).sin() * 0.85, (k * 1.3).cos() * 0.28 + 0.15, (k * 0.65).cos() * 0.75);
+        tf.translation = d.home
+            + Vec3::new(
+                (k * 0.8).sin() * 0.85,
+                (k * 1.3).cos() * 0.28 + 0.15,
+                (k * 0.65).cos() * 0.75,
+            );
         tf.scale = Vec3::splat(0.75 + (k * 3.2).sin() * 0.30);
     }
     for (mut tf, mut jet) in &mut jet_q {
@@ -777,7 +857,8 @@ pub fn animate_scene_fx(
         let p = jet.phase;
         let ang = jet.phase * 37.0;
         let r = p * 0.55;
-        tf.translation = jet.base + Vec3::new(ang.cos() * r, 1.35 + p * 0.9 - p * p * 1.9, ang.sin() * r);
+        tf.translation =
+            jet.base + Vec3::new(ang.cos() * r, 1.35 + p * 0.9 - p * p * 1.9, ang.sin() * r);
         tf.scale = Vec3::splat(1.0 - p * 0.5);
     }
 }
@@ -796,7 +877,10 @@ pub(crate) mod testing {
     };
 
     use super::{build_scene, kit::Kit, Batches, BuildCtx, LightingKind, SceneBuild, SceneKey};
-    use crate::materials::{create_shared_materials, GraphicsProfile, SharedMaterials, TerrainMaterial, WaterMaterial, WindMaterial};
+    use crate::materials::{
+        create_shared_materials, GraphicsProfile, SharedMaterials, TerrainMaterial, WaterMaterial,
+        WindMaterial,
+    };
 
     /// Bancada de testes: as coleções de assets que um `App` teria, criadas à mão.
     pub struct Rig {
@@ -814,13 +898,29 @@ pub(crate) mod testing {
         /// Cria a bancada com coleções vazias e os materiais compartilhados do jogo.
         pub fn new() -> Self {
             let mut images = Assets::<Image>::default();
-            let shared = create_shared_materials(&mut images, &mut Assets::<StandardMaterial>::default(), &mut Assets::<WaterMaterial>::default(), &mut Assets::<WindMaterial>::default());
-            Self { meshes: Assets::default(), images, terrain: Assets::default(), shared }
+            let shared = create_shared_materials(
+                &mut images,
+                &mut Assets::<StandardMaterial>::default(),
+                &mut Assets::<WaterMaterial>::default(),
+                &mut Assets::<WindMaterial>::default(),
+            );
+            Self {
+                meshes: Assets::default(),
+                images,
+                terrain: Assets::default(),
+                shared,
+            }
         }
 
         /// Constrói a cena que `game` pede agora (perfil desktop), como `manage_scene` faria.
         pub fn scene(&mut self, game: &Game) -> SceneBuild {
-            let mut ctx = BuildCtx { meshes: &mut self.meshes, images: &mut self.images, terrain_mats: &mut self.terrain, shared: &self.shared, profile: GraphicsProfile::Desktop };
+            let mut ctx = BuildCtx {
+                meshes: &mut self.meshes,
+                images: &mut self.images,
+                terrain_mats: &mut self.terrain,
+                shared: &self.shared,
+                profile: GraphicsProfile::Desktop,
+            };
             build_scene(&mut ctx, game, SceneKey::of(game))
         }
 
@@ -833,7 +933,15 @@ pub(crate) mod testing {
             for i in 0..MINE_W * MINE_H {
                 let t = game.mine_tiles[i];
                 if (43..=51).contains(&t) && t != 47 {
-                    super::mine::push_mine_prop(&mut kit, t, (i % MINE_W) as i32, (i / MINE_W) as i32, game.mine_damage[i], &pal, game.mine_floor);
+                    super::mine::push_mine_prop(
+                        &mut kit,
+                        t,
+                        (i % MINE_W) as i32,
+                        (i / MINE_W) as i32,
+                        game.mine_damage[i],
+                        &pal,
+                        game.mine_floor,
+                    );
                 }
             }
             self.flush(kit)
@@ -844,7 +952,17 @@ pub(crate) mod testing {
         pub fn flush(&mut self, kit: Kit) -> usize {
             let mut b = Batches::default();
             kit.flush("MineProps", &mut b, &self.shared, None);
-            let mut out = SceneBuild::new(SceneKey { map: MapId::Mine as u8, season: 0, mine_floor: 0, mine_seed: 0, variant: 0 }, Vec2::ZERO, LightingKind::Mine);
+            let mut out = SceneBuild::new(
+                SceneKey {
+                    map: MapId::Mine as u8,
+                    season: 0,
+                    mine_floor: 0,
+                    mine_seed: 0,
+                    variant: 0,
+                },
+                Vec2::ZERO,
+                LightingKind::Mine,
+            );
             b.finish(&mut self.meshes, &mut out);
             self.vertices(&out)
         }
@@ -856,17 +974,26 @@ pub(crate) mod testing {
         pub fn vertices(&self, out: &SceneBuild) -> usize {
             out.meshes
                 .iter()
-                .map(|m| match self.meshes.get(&m.mesh).and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION)) {
-                    Some(VertexAttributeValues::Float32x3(v)) => {
-                        assert!(v.iter().flatten().all(|c| c.is_finite()), "{}: non-finite vertex", m.name);
-                        v.len()
+                .map(|m| {
+                    match self
+                        .meshes
+                        .get(&m.mesh)
+                        .and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION))
+                    {
+                        Some(VertexAttributeValues::Float32x3(v)) => {
+                            assert!(
+                                v.iter().flatten().all(|c| c.is_finite()),
+                                "{}: non-finite vertex",
+                                m.name
+                            );
+                            v.len()
+                        }
+                        _ => panic!("{}: mesh without positions", m.name),
                     }
-                    _ => panic!("{}: mesh without positions", m.name),
                 })
                 .sum()
         }
     }
-
 }
 
 /// Testes da construção de cenas de todos os mapas (a mina tem os seus em `scene::mine`).
@@ -889,7 +1016,12 @@ mod tests {
             if map == MapId::Mine {
                 continue; // os 100 andares têm teste próprio em scene::mine
             }
-            for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+            for season in [
+                Season::Primavera,
+                Season::Verao,
+                Season::Outono,
+                Season::Inverno,
+            ] {
                 game.map = map;
                 game.season = season;
                 let key = SceneKey::of(&game);
@@ -899,7 +1031,13 @@ mod tests {
                 assert_eq!(scene.size, Vec2::new(w as f32, h as f32), "{map:?}");
                 let verts = rig.vertices(&scene);
                 assert!(verts > 2_000, "{map:?} {season:?}: only {verts} vertices");
-                assert!(scene.lights.iter().all(|l| l.pos.is_finite() && l.range > 0.0), "{map:?}");
+                assert!(
+                    scene
+                        .lights
+                        .iter()
+                        .all(|l| l.pos.is_finite() && l.range > 0.0),
+                    "{map:?}"
+                );
                 keys.insert(key);
             }
         }

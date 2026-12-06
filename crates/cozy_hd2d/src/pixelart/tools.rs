@@ -95,7 +95,15 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             // Quadrilátero da lâmina: começa 1,2 px depois do encaixe, termina a 6,4 px e alarga
             // de 2,4 para 2,9 px de meia largura (lâmina levemente trapezoidal).
             let plate = |off: Vec3| -> Vec<Vec2> {
-                [end + edge * 1.2 - w * 2.4, end + edge * 1.2 + w * 2.4, end + edge * 6.4 + w * 2.9, end + edge * 6.4 - w * 2.9].iter().map(|&v| p(v + off)).collect()
+                [
+                    end + edge * 1.2 - w * 2.4,
+                    end + edge * 1.2 + w * 2.4,
+                    end + edge * 6.4 + w * 2.9,
+                    end + edge * 6.4 - w * 2.9,
+                ]
+                .iter()
+                .map(|&v| p(v + off))
+                .collect()
             };
             let back = plate(axis * 1.4);
             let front = plate(Vec3::ZERO);
@@ -115,10 +123,17 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             // na frente (ao longo de `edge`); duas faces deslocadas ±1,1 px na lateral dão
             // espessura.
             let head = |off: Vec3| -> Vec<Vec2> {
-                [c - edge * 2.2 - axis * 1.6, c - edge * 2.2 + axis * 1.6, c + edge * 3.4 + axis * 1.8, c + edge * 5.8 + axis * 3.6, c + edge * 6.4 - axis * 3.4, c + edge * 3.4 - axis * 1.8]
-                    .iter()
-                    .map(|&v| p(v + off))
-                    .collect()
+                [
+                    c - edge * 2.2 - axis * 1.6,
+                    c - edge * 2.2 + axis * 1.6,
+                    c + edge * 3.4 + axis * 1.8,
+                    c + edge * 5.8 + axis * 3.6,
+                    c + edge * 6.4 - axis * 3.4,
+                    c + edge * 3.4 - axis * 1.8,
+                ]
+                .iter()
+                .map(|&v| p(v + off))
+                .collect()
             };
             l.poly(&head(-w * 1.1), metal.shadow());
             let pts = head(w * 1.1);
@@ -126,7 +141,11 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             // Gume brilhante (vértices 3–4), traseira em sombra e um reflexo claro na face.
             l.line(pts[3], pts[4], metal.hi());
             l.line(pts[0], pts[1], metal.shadow());
-            l.line(p(c - axis * 1.2 + w * 1.1), p(c + edge * 3.0 - axis * 1.4 + w * 1.1), metal.light());
+            l.line(
+                p(c - axis * 1.2 + w * 1.1),
+                p(c + edge * 3.0 - axis * 1.4 + w * 1.1),
+                metal.light(),
+            );
         }
         ToolKind::Pickaxe => {
             let end = g + axis * head_distance(t.kind);
@@ -148,7 +167,12 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             let end = g + axis * head_distance(t.kind);
             l.capsule(p(g - axis * 4.0), p(end), 1.05, &wood);
             // Manopla lateral, a 6 px do punho.
-            l.capsule(p(g + axis * 6.0), p(g + axis * 6.0 + edge * 2.6), 0.9, &wood);
+            l.capsule(
+                p(g + axis * 6.0),
+                p(g + axis * 6.0 + edge * 2.6),
+                0.9,
+                &wood,
+            );
             // Lâmina em crescente: sai da cabeça na direção de `edge` e curva de volta para o
             // cabo. Curva paramétrica em k = 0..1 (9 segmentos):
             //   ponto(k) = fim + edge * 10.5k - eixo * 3.6k² + eixo * 0.6
@@ -166,7 +190,8 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             let mut prev = end + axis * 0.6;
             for i in 1..=9 {
                 let k = i as f32 / 9.0;
-                let pt = end + edge * (10.0 * k) - axis * (3.6 * k * k) + axis * 1.4 - axis * k * 0.6;
+                let pt =
+                    end + edge * (10.0 * k) - axis * (3.6 * k * k) + axis * 1.4 - axis * k * 0.6;
                 l.line(p(prev), p(pt), metal.hi());
                 prev = pt;
             }
@@ -200,7 +225,12 @@ pub fn draw_tool(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, side: bool)
             let sack = Ramp::new(0xB98C55);
             let c = p(g + Vec3::new(0.0, -1.5, 0.6));
             l.ellipsoid(c, Vec2::new(2.8, 2.4), &sack);
-            l.hline(c.x as i32 - 1, c.x as i32 + 1, (c.y - 2.0) as i32, Ramp::new(0x6E4A2C).base());
+            l.hline(
+                c.x as i32 - 1,
+                c.x as i32 + 1,
+                (c.y - 2.0) as i32,
+                Ramp::new(0x6E4A2C).base(),
+            );
         }
         ToolKind::Shears => {
             // Duas lâminas de prata abertas em V (±0,9 px na direção `edge`) e o cabo vermelho
@@ -247,14 +277,27 @@ fn draw_can(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, metal: &Ramp) {
     }
     l.cylinder(c.x - 4.4, c.y - 3.6, c.x + 4.4, c.y + 3.6, 1.8, metal);
     // Borda de cima e uma faixa pintada.
-    l.hline(c.x as i32 - 3, c.x as i32 + 3, (c.y - 3.1) as i32, metal.hi());
+    l.hline(
+        c.x as i32 - 3,
+        c.x as i32 + 3,
+        (c.y - 3.1) as i32,
+        metal.hi(),
+    );
     let band = Ramp::new(0x4F8FC0);
     for x in (c.x - 4.2) as i32..=(c.x + 4.0) as i32 {
         l.paint(x, (c.y + 0.8) as i32, band.base());
     }
     // Alça: duas linhas do topo do regador até a mão (uma em sombra, outra no tom base).
-    l.line(p(body + Vec3::new(0.0, 3.0, 0.0) - spout_dir * 2.2), p(g), metal.shadow());
-    l.line(p(body + Vec3::new(0.0, 3.0, 0.0) + spout_dir * 1.2), p(g), metal.base());
+    l.line(
+        p(body + Vec3::new(0.0, 3.0, 0.0) - spout_dir * 2.2),
+        p(g),
+        metal.shadow(),
+    );
+    l.line(
+        p(body + Vec3::new(0.0, 3.0, 0.0) + spout_dir * 1.2),
+        p(g),
+        metal.base(),
+    );
     if !behind {
         l.capsule2(p(spout_base), p(spout_tip), 1.1, 0.8, metal);
         l.ellipsoid(p(spout_tip), Vec2::splat(1.5), metal);
@@ -267,7 +310,11 @@ fn draw_can(l: &mut Layer, t: &ToolPose, p: Proj, depth: Depth, metal: &Ramp) {
         // (deslocamento horizontal em px, comprimento do filete em px)
         for (dx, len) in [(-1.0f32, 7.0f32), (0.0, 9.0), (1.0, 6.0)] {
             for k in 0..len as i32 {
-                let col = if (k + dx as i32) % 3 == 0 { light } else { water };
+                let col = if (k + dx as i32) % 3 == 0 {
+                    light
+                } else {
+                    water
+                };
                 l.set((tip.x + dx) as i32, (tip.y + 1.0) as i32 + k, col);
             }
         }

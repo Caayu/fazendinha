@@ -44,8 +44,8 @@ use crate::npcs::*;
 
 // `frame.rs`: a câmera (`Game::camera_pos`) e a montagem do quadro (`Game::render`).
 mod frame;
-use crate::types::*;
 use crate::tiles::{self, obstacle};
+use crate::types::*;
 
 /// Empacota quatro canais (0..=255 cada) num `u32` no formato de cor do renderizador.
 ///
@@ -279,7 +279,9 @@ impl<'a> Canvas<'a> {
 /// para tirar escolhas independentes de outros bits do mesmo hash.
 #[inline(always)]
 fn tile_hash(tx: i32, ty: i32) -> u32 {
-    let mut h = (tx as u32).wrapping_mul(374761393).wrapping_add((ty as u32).wrapping_mul(668265263));
+    let mut h = (tx as u32)
+        .wrapping_mul(374761393)
+        .wrapping_add((ty as u32).wrapping_mul(668265263));
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     h ^ (h >> 16)
 }
@@ -345,7 +347,21 @@ pub fn draw_tile(
     // ---- 1º match: o piso ----
     match tile {
         // Grama, e tudo o que fica sobre grama (o objeto em si vem no 2º match).
-        tiles::GRASS | tiles::FENCE | tiles::FLOWERBED | tiles::SHIPPING_BIN | tiles::WELL | tiles::TROUGH | tiles::STREETLAMP | tiles::TREE | tiles::BERRY_BUSH | tiles::BENCH | tiles::LOG_PILE | tiles::SCARECROW | tiles::SPRINKLER | tiles::SPRINKLER_PLUS | tiles::DECOR_FENCE => {
+        tiles::GRASS
+        | tiles::FENCE
+        | tiles::FLOWERBED
+        | tiles::SHIPPING_BIN
+        | tiles::WELL
+        | tiles::TROUGH
+        | tiles::STREETLAMP
+        | tiles::TREE
+        | tiles::BERRY_BUSH
+        | tiles::BENCH
+        | tiles::LOG_PILE
+        | tiles::SCARECROW
+        | tiles::SPRINKLER
+        | tiles::SPRINKLER_PLUS
+        | tiles::DECOR_FENCE => {
             cv.rect(sx, sy, 16, 16, grass_base);
             // Dois tufos de 2–3 px em posições do hash. `& 11` (0b1011) dá 0..=3 ou 8..=11,
             // então cada tufo cai numa de duas faixas do tile; o `+ 2` afasta da borda.
@@ -394,7 +410,11 @@ pub fn draw_tile(
                 }
                 if h.is_multiple_of(17) && season != Season::Inverno {
                     let x = 3 + ((h >> 7) & 7) as i32;
-                    let flower = if season == Season::Outono { hex(0xEBA45E) } else { hex(0xF4C7DB) };
+                    let flower = if season == Season::Outono {
+                        hex(0xEBA45E)
+                    } else {
+                        hex(0xF4C7DB)
+                    };
                     cv.pset(sx + x, sy + 9, flower);
                     cv.pset(sx + x + 1, sy + 9, hex(0xFFF3C0));
                     cv.pset(sx + x, sy + 10, grass_lo);
@@ -420,8 +440,18 @@ pub fn draw_tile(
             cv.rect(sx, sy, 16, 16, base);
             // Uma mancha clara 2×2 e um pixel escuro em posições do hash; sulco em 1/4 dos tiles e
             // pedrinha clara em 1/16.
-            cv.rect(sx + ((h & 7) as i32) + 2, sy + (((h >> 3) & 7) as i32) + 2, 2, 2, hi);
-            cv.pset(sx + (((h >> 6) & 11) as i32) + 2, sy + (((h >> 9) & 11) as i32) + 2, lo);
+            cv.rect(
+                sx + ((h & 7) as i32) + 2,
+                sy + (((h >> 3) & 7) as i32) + 2,
+                2,
+                2,
+                hi,
+            );
+            cv.pset(
+                sx + (((h >> 6) & 11) as i32) + 2,
+                sy + (((h >> 9) & 11) as i32) + 2,
+                lo,
+            );
             if (h & 3) == 0 {
                 cv.rect(sx + 4, sy + 10, 4, 1, lo);
                 cv.rect(sx + 6, sy + 9, 3, 1, hi);
@@ -437,7 +467,9 @@ pub fn draw_tile(
             if (neighbors & 1) == 0 {
                 cv.rect(sx, sy, 16, 2, grass_base);
                 cv.rect(sx + 1, sy + 2, 14, 1, lo);
-                if (h & 3) == 0 { cv.pset(sx + 6, sy + 2, grass_lo); }
+                if (h & 3) == 0 {
+                    cv.pset(sx + 6, sy + 2, grass_lo);
+                }
             }
             if (neighbors & 4) == 0 {
                 cv.rect(sx, sy + 14, 16, 2, grass_base);
@@ -453,18 +485,34 @@ pub fn draw_tile(
             }
             // Cantos externos arredondados: 9 = N|O, 3 = N|L, 12 = S|O, 6 = L|S. Se nenhum
             // dos dois lados do canto conecta, um quadrado 4×4 de grama "arredonda" a quina.
-            if (neighbors & 9) == 0 { cv.rect(sx, sy, 4, 4, grass_base); }
-            if (neighbors & 3) == 0 { cv.rect(sx + 12, sy, 4, 4, grass_base); }
-            if (neighbors & 12) == 0 { cv.rect(sx, sy + 12, 4, 4, grass_base); }
-            if (neighbors & 6) == 0 { cv.rect(sx + 12, sy + 12, 4, 4, grass_base); }
+            if (neighbors & 9) == 0 {
+                cv.rect(sx, sy, 4, 4, grass_base);
+            }
+            if (neighbors & 3) == 0 {
+                cv.rect(sx + 12, sy, 4, 4, grass_base);
+            }
+            if (neighbors & 12) == 0 {
+                cv.rect(sx, sy + 12, 4, 4, grass_base);
+            }
+            if (neighbors & 6) == 0 {
+                cv.rect(sx + 12, sy + 12, 4, 4, grass_base);
+            }
         }
         tiles::COBBLESTONE | tiles::FOUNTAIN | tiles::ROSE_INLAY | tiles::RAISED_PLANTER => {
             // Calçamento da vila (também sob a fonte, o mosaico e o canteiro elevado):
             // quatro pedras por tile com tons do hash; o meio-fio (auto-tiling) é só do
             // calçamento comum.
             cv.rect(sx, sy, 16, 16, hex(0x828691));
-            let c1 = if (h & 1) == 0 { hex(0xAEB3BF) } else { hex(0xA4ABB8) };
-            let c2 = if (h & 2) == 0 { hex(0x9A9FA9) } else { hex(0x9299A7) };
+            let c1 = if (h & 1) == 0 {
+                hex(0xAEB3BF)
+            } else {
+                hex(0xA4ABB8)
+            };
+            let c2 = if (h & 2) == 0 {
+                hex(0x9A9FA9)
+            } else {
+                hex(0x9299A7)
+            };
             let hi = hex(0xC2C7D4);
             let dark = hex(0x636773);
             cv.rect(sx + 1, sy + 1, 6, 6, c1);
@@ -487,10 +535,22 @@ pub fn draw_tile(
             }
             // Meio-fio escuro com fio de grama por fora, nos lados sem vizinho.
             if tile == tiles::COBBLESTONE {
-                if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, dark); cv.rect(sx, sy, 16, 1, grass_lo); }
-                if (neighbors & 4) == 0 { cv.rect(sx, sy + 14, 16, 2, dark); cv.rect(sx, sy + 15, 16, 1, grass_lo); }
-                if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, dark); cv.rect(sx, sy, 1, 16, grass_lo); }
-                if (neighbors & 2) == 0 { cv.rect(sx + 14, sy, 2, 16, dark); cv.rect(sx + 15, sy, 1, 16, grass_lo); }
+                if (neighbors & 1) == 0 {
+                    cv.rect(sx, sy, 16, 2, dark);
+                    cv.rect(sx, sy, 16, 1, grass_lo);
+                }
+                if (neighbors & 4) == 0 {
+                    cv.rect(sx, sy + 14, 16, 2, dark);
+                    cv.rect(sx, sy + 15, 16, 1, grass_lo);
+                }
+                if (neighbors & 8) == 0 {
+                    cv.rect(sx, sy, 2, 16, dark);
+                    cv.rect(sx, sy, 1, 16, grass_lo);
+                }
+                if (neighbors & 2) == 0 {
+                    cv.rect(sx + 14, sy, 2, 16, dark);
+                    cv.rect(sx + 15, sy, 1, 16, grass_lo);
+                }
             }
         }
         tiles::WATER => {
@@ -499,7 +559,11 @@ pub fn draw_tile(
             let w1 = hex(0x4CA2E6);
             let bank = hex(0x8A633E);
             // A espuma alterna entre dois tons a cada 16 quadros.
-            let foam = if ((tick / 16) & 1) == 0 { hex(0xD4F2FF) } else { hex(0x8FD4FF) };
+            let foam = if ((tick / 16) & 1) == 0 {
+                hex(0xD4F2FF)
+            } else {
+                hex(0x8FD4FF)
+            };
             cv.rect(sx, sy, 16, 16, w0);
             // Deslocamento das duas linhas de onda (0..=7 px): anda 1 px a cada 18 quadros,
             // com fase `tx·3 + ty·2` por tile para as ondas não andarem todas juntas.
@@ -542,10 +606,23 @@ pub fn draw_tile(
                 cv.rect(sx + 6, sy - 1, 1, 4, hex(0x68AE67));
             }
         }
-        tiles::WOOD_FLOOR | tiles::DOOR_MAT | tiles::COUNTER | tiles::BED | tiles::BARREL | tiles::CRATE | tiles::TABLE | tiles::BOOKSHELF | tiles::POTTED_PLANT | tiles::RUG | tiles::DECOR_RUG..=tiles::DECOR_LAMP | tiles::STOVE => {
+        tiles::WOOD_FLOOR
+        | tiles::DOOR_MAT
+        | tiles::COUNTER
+        | tiles::BED
+        | tiles::BARREL
+        | tiles::CRATE
+        | tiles::TABLE
+        | tiles::BOOKSHELF
+        | tiles::POTTED_PLANT
+        | tiles::RUG
+        | tiles::DECOR_RUG..=tiles::DECOR_LAMP
+        | tiles::STOVE => {
             // Assoalho de madeira (e o piso sob a mobília). Na ferraria, piso, barris e
             // caixotes ficam sobre lajes de pedra; os outros móveis de lá ainda usam tábuas.
-            if map == MapId::Blacksmith && matches!(tile, tiles::WOOD_FLOOR | tiles::BARREL | tiles::CRATE) {
+            if map == MapId::Blacksmith
+                && matches!(tile, tiles::WOOD_FLOOR | tiles::BARREL | tiles::CRATE)
+            {
                 cv.rect(sx, sy, 16, 16, hex(0x77767A));
                 cv.rect(sx + 1, sy + 1, 7, 7, hex(0x969397));
                 cv.rect(sx + 9, sy + 1, 6, 7, hex(0x858388));
@@ -554,32 +631,32 @@ pub fn draw_tile(
                 cv.pset(sx + 4, sy + 4, hex(0xB2AA9E));
                 cv.pset(sx + 11, sy + 12, hex(0x56565E));
             } else {
-            // Tons das tábuas por mapa (taverna mais escura, rancho mais clara): p0/p1 alternam as
-            // fileiras e `line` é a junta escura.
-            let (p0, p1, line) = match map {
-                MapId::Tavern => (hex(0x9D6841), hex(0x88552F), hex(0x644027)),
-                MapId::RanchShop => (hex(0xC49355), hex(0xAA7842), hex(0x80552E)),
-                _ => (hex(0xB87D4B), hex(0xA36B3B), hex(0x7D4E27)),
-            };
-            // Quatro tábuas horizontais de 4 px com tons alternados e uma junta no fim de cada.
-            cv.rect(sx, sy, 16, 16, p0);
-            cv.rect(sx, sy + 4, 16, 4, p1);
-            cv.rect(sx, sy + 12, 16, 4, p1);
-            cv.rect(sx, sy + 3, 16, 1, line);
-            cv.rect(sx, sy + 7, 16, 1, line);
-            cv.rect(sx, sy + 11, 16, 1, line);
-            cv.rect(sx, sy + 15, 16, 1, line);
-            // Emendas deslocadas por coluna (`tx·5 mod 16`), para não se alinharem entre tiles.
-            cv.pset(sx + ((tx * 5) & 15), sy + 1, line);
-            cv.pset(sx + ((tx * 5 + 8) & 15), sy + 9, line);
-            // Veios claros na 1ª e na 3ª tábua, em x tirado do hash.
-            for y in [1, 9] {
-                let x = 3 + (((h >> (y + 2)) & 7) as i32);
-                cv.rect(sx + x, sy + y, 4, 1, hex(0xC48C57));
-                cv.pset(sx + x + 2, sy + y + 1, line);
-            }
-            cv.pset(sx + 2, sy + 5, hex(0x73502D));
-            cv.pset(sx + 13, sy + 13, hex(0x73502D));
+                // Tons das tábuas por mapa (taverna mais escura, rancho mais clara): p0/p1 alternam as
+                // fileiras e `line` é a junta escura.
+                let (p0, p1, line) = match map {
+                    MapId::Tavern => (hex(0x9D6841), hex(0x88552F), hex(0x644027)),
+                    MapId::RanchShop => (hex(0xC49355), hex(0xAA7842), hex(0x80552E)),
+                    _ => (hex(0xB87D4B), hex(0xA36B3B), hex(0x7D4E27)),
+                };
+                // Quatro tábuas horizontais de 4 px com tons alternados e uma junta no fim de cada.
+                cv.rect(sx, sy, 16, 16, p0);
+                cv.rect(sx, sy + 4, 16, 4, p1);
+                cv.rect(sx, sy + 12, 16, 4, p1);
+                cv.rect(sx, sy + 3, 16, 1, line);
+                cv.rect(sx, sy + 7, 16, 1, line);
+                cv.rect(sx, sy + 11, 16, 1, line);
+                cv.rect(sx, sy + 15, 16, 1, line);
+                // Emendas deslocadas por coluna (`tx·5 mod 16`), para não se alinharem entre tiles.
+                cv.pset(sx + ((tx * 5) & 15), sy + 1, line);
+                cv.pset(sx + ((tx * 5 + 8) & 15), sy + 9, line);
+                // Veios claros na 1ª e na 3ª tábua, em x tirado do hash.
+                for y in [1, 9] {
+                    let x = 3 + (((h >> (y + 2)) & 7) as i32);
+                    cv.rect(sx + x, sy + y, 4, 1, hex(0xC48C57));
+                    cv.pset(sx + x + 2, sy + y + 1, line);
+                }
+                cv.pset(sx + 2, sy + 5, hex(0x73502D));
+                cv.pset(sx + 13, sy + 13, hex(0x73502D));
             }
         }
         tiles::WALL => {
@@ -596,7 +673,11 @@ pub fn draw_tile(
             // janelas na 2ª fileira de parede (x = 4 e 11; vidro alaranjado na ferraria), um
             // quadro em x = 7 e arandelas nas paredes laterais (y = 4 e 7).
             if map.is_indoor() && ty == 1 && (tx == 4 || tx == 11) {
-                let glass = if map == MapId::Blacksmith { hex(0xF7BF72) } else { hex(0x91C5DD) };
+                let glass = if map == MapId::Blacksmith {
+                    hex(0xF7BF72)
+                } else {
+                    hex(0x91C5DD)
+                };
                 cv.rect(sx + 1, sy + 1, 14, 12, hex(0x5E3C26));
                 cv.rect(sx + 3, sy + 2, 10, 9, glass);
                 cv.rect(sx + 7, sy + 2, 2, 9, hex(0x704729));
@@ -617,8 +698,20 @@ pub fn draw_tile(
             // Piso de palha do celeiro e do galinheiro (também sob ninhos e fardos de feno).
             cv.rect(sx, sy, 16, 16, hex(0xC9984B));
             cv.rect(sx + 1, sy + 1, 14, 14, hex(0xDEC068));
-            cv.rect(sx + ((h & 7) as i32) + 2, sy + (((h >> 3) & 7) as i32) + 3, 5, 1, hex(0xF5DF8B));
-            cv.rect(sx + (((h >> 5) & 7) as i32) + 3, sy + 11, 4, 1, hex(0xB8873D));
+            cv.rect(
+                sx + ((h & 7) as i32) + 2,
+                sy + (((h >> 3) & 7) as i32) + 3,
+                5,
+                1,
+                hex(0xF5DF8B),
+            );
+            cv.rect(
+                sx + (((h >> 5) & 7) as i32) + 3,
+                sy + 11,
+                4,
+                1,
+                hex(0xB8873D),
+            );
             cv.rect(sx + 3, sy + 7, 4, 1, hex(0xEECF76));
             cv.rect(sx + 9, sy + 4, 3, 1, hex(0xA87936));
             cv.pset(sx + 12, sy + 10, hex(0xF5DF8B));
@@ -642,9 +735,21 @@ pub fn draw_tile(
             cv.rect(sx + 3, sy + 7, 10, 4, hex(0x555D5D));
             if tx == 12 {
                 cv.rect(sx + 5, sy + 7, 6, 3, hex(0xA65B34));
-                cv.rect(sx + 6, sy + 8, 4, 2, if tick % 40 < 20 { hex(0xF4AE49) } else { hex(0xE47637) });
+                cv.rect(
+                    sx + 6,
+                    sy + 8,
+                    4,
+                    2,
+                    if tick % 40 < 20 {
+                        hex(0xF4AE49)
+                    } else {
+                        hex(0xE47637)
+                    },
+                );
             } else {
-                for x in [4, 10] { cv.rect(sx + x, sy + 7, 2, 2, hex(0xD8B878)); }
+                for x in [4, 10] {
+                    cv.rect(sx + x, sy + 7, 2, 2, hex(0xD8B878));
+                }
             }
             cv.rect(sx + 2, sy + 13, 3, 2, hex(0x26292A));
             cv.rect(sx + 11, sy + 13, 3, 2, hex(0x26292A));
@@ -659,8 +764,12 @@ pub fn draw_tile(
             cv.rect(sx + 1, sy + 10, 9, 2, hex(0x3B444B));
             cv.rect(sx + 11, sy + 12, 4, 2, hex(0x91948A));
             cv.pset(sx + 3 + ((h & 7) as i32), sy + 9, hex(0xA2A497));
-            if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, hex(0x303942)); }
-            if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, hex(0x9A9B8F)); }
+            if (neighbors & 8) == 0 {
+                cv.rect(sx, sy, 2, 16, hex(0x303942));
+            }
+            if (neighbors & 1) == 0 {
+                cv.rect(sx, sy, 16, 2, hex(0x9A9B8F));
+            }
         }
         tiles::SIGN => {
             // Plaquinha com uma picareta que marca a trilha da mina (na vila, a leste da
@@ -828,7 +937,11 @@ pub fn draw_tile(
             cv.rect(sx + 4, sy + 3, 9, 7, hex(0x55AA48));
             cv.rect(sx + 5, sy + 4, 3, 2, hex(0x80CA5A));
             cv.rect(sx + 9, sy + 6, 3, 2, hex(0x80CA5A));
-            let berry = if season == Season::Outono { hex(0xEAA84B) } else { hex(0xD75067) };
+            let berry = if season == Season::Outono {
+                hex(0xEAA84B)
+            } else {
+                hex(0xD75067)
+            };
             cv.pset(sx + 4, sy + 8, berry);
             cv.pset(sx + 11, sy + 5, berry);
             cv.pset(sx + 8, sy + 10, berry);
@@ -838,7 +951,9 @@ pub fn draw_tile(
             cv.rect(sx + 3, sy + 3, 10, 11, hex(0x57371F));
             cv.rect(sx + 4, sy + 4, 8, 9, hex(0x9C6335));
             cv.rect(sx + 5, sy + 5, 2, 7, hex(0xBB824A));
-            for y in [5, 10] { cv.rect(sx + 3, sy + y, 10, 2, hex(0x656C72)); }
+            for y in [5, 10] {
+                cv.rect(sx + 3, sy + y, 10, 2, hex(0x656C72));
+            }
             cv.rect(sx + 4, sy + 2, 8, 2, hex(0xC38B55));
         }
         tiles::HAY_BALE => {
@@ -871,7 +986,9 @@ pub fn draw_tile(
         tiles::BOOKSHELF => {
             cv.rect(sx + 1, sy, 14, 15, hex(0x5C371D));
             cv.rect(sx + 2, sy + 1, 12, 12, hex(0x9A6237));
-            for y in [5, 10] { cv.rect(sx + 2, sy + y, 12, 2, hex(0x5C371D)); }
+            for y in [5, 10] {
+                cv.rect(sx + 2, sy + y, 12, 2, hex(0x5C371D));
+            }
             for (x, col) in [(3, 0xC75555), (5, 0x6D9CB9), (8, 0xE7C15F), (11, 0x71A561)] {
                 cv.rect(sx + x, sy + 2, 2, 3, hex(col));
                 cv.rect(sx + x, sy + 7, 2, 3, hex(col));
@@ -895,10 +1012,18 @@ pub fn draw_tile(
             cv.rect(sx + 4, sy + 4, 8, 8, hex(0x8E4C59));
             cv.pset(sx + 7, sy + 7, hex(0xEBCB85));
             cv.pset(sx + 9, sy + 9, hex(0xEBCB85));
-            if (neighbors & 1) == 0 { cv.rect(sx, sy, 16, 2, hex(0xE4BD79)); }
-            if (neighbors & 4) == 0 { cv.rect(sx, sy + 14, 16, 2, hex(0xE4BD79)); }
-            if (neighbors & 8) == 0 { cv.rect(sx, sy, 2, 16, hex(0xE4BD79)); }
-            if (neighbors & 2) == 0 { cv.rect(sx + 14, sy, 2, 16, hex(0xE4BD79)); }
+            if (neighbors & 1) == 0 {
+                cv.rect(sx, sy, 16, 2, hex(0xE4BD79));
+            }
+            if (neighbors & 4) == 0 {
+                cv.rect(sx, sy + 14, 16, 2, hex(0xE4BD79));
+            }
+            if (neighbors & 8) == 0 {
+                cv.rect(sx, sy, 2, 16, hex(0xE4BD79));
+            }
+            if (neighbors & 2) == 0 {
+                cv.rect(sx + 14, sy, 2, 16, hex(0xE4BD79));
+            }
         }
         tiles::BENCH => {
             cv.ellipse_shadow(sx + 8, sy + 14, 7, 2);
@@ -959,8 +1084,14 @@ pub fn draw_tile(
             // Cerca de jardim: só trilhos horizontais (O = 8, L = 2), conectando com cercas iguais.
             let rail = hex(0xAB7744);
             let shade = hex(0x6B4429);
-            if neighbors & 8 != 0 { cv.rect(sx, sy + 5, 8, 2, rail); cv.rect(sx, sy + 10, 8, 2, shade); }
-            if neighbors & 2 != 0 { cv.rect(sx + 8, sy + 5, 8, 2, rail); cv.rect(sx + 8, sy + 10, 8, 2, shade); }
+            if neighbors & 8 != 0 {
+                cv.rect(sx, sy + 5, 8, 2, rail);
+                cv.rect(sx, sy + 10, 8, 2, shade);
+            }
+            if neighbors & 2 != 0 {
+                cv.rect(sx + 8, sy + 5, 8, 2, rail);
+                cv.rect(sx + 8, sy + 10, 8, 2, shade);
+            }
             cv.rect(sx + 5, sy + 2, 5, 13, shade);
             cv.rect(sx + 6, sy + 2, 3, 11, hex(0xD5A36A));
             cv.rect(sx + 5, sy + 1, 5, 2, hex(0xE6C18B));
@@ -999,7 +1130,11 @@ pub fn draw_tile(
         tiles::SPRINKLER | tiles::SPRINKLER_PLUS => {
             // Irrigador (o avançado é dourado); os respingos piscam a cada 18 quadros.
             let advanced = tile == tiles::SPRINKLER_PLUS;
-            let metal = if advanced { hex(0xD0B15D) } else { hex(0x9AAEB8) };
+            let metal = if advanced {
+                hex(0xD0B15D)
+            } else {
+                hex(0x9AAEB8)
+            };
             cv.ellipse_shadow(sx + 8, sy + 14, 6, 2);
             cv.rect(sx + 5, sy + 7, 6, 7, hex(0x45556B));
             cv.rect(sx + 6, sy + 8, 4, 5, metal);
@@ -1043,7 +1178,13 @@ pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
     cv.rect(sx + 12, sy + 45, 5, 35, hex(0x808883));
     cv.rect(sx + 47, sy + 45, 5, 35, hex(0x424D53));
     // Estratos de rocha, bordas lascadas e um pouco de musgo deixam a fachada legível.
-    for (x, y, w) in [(9, 22, 18), (34, 16, 21), (58, 27, 14), (6, 36, 12), (54, 55, 19)] {
+    for (x, y, w) in [
+        (9, 22, 18),
+        (34, 16, 21),
+        (58, 27, 14),
+        (6, 36, 12),
+        (54, 55, 19),
+    ] {
         cv.rect(sx + x, sy + y, w, 3, hex(0x414B51));
         cv.rect(sx + x + 2, sy + y - 2, w - 5, 1, light);
     }
@@ -1066,7 +1207,17 @@ pub fn draw_mountain_cave(cv: &mut Canvas, sx: i32, sy: i32) {
 ///   detalhes no chão;
 /// * primeiro pinta o chão (sempre), depois o objeto do tile (parede, rocha, elevador, escada,
 ///   baú, cogumelo).
-pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile: u8, floor: u16, damage: u8, tick: u32) {
+pub fn draw_mine_tile(
+    cv: &mut Canvas,
+    sx: i32,
+    sy: i32,
+    tx: i32,
+    ty: i32,
+    tile: u8,
+    floor: u16,
+    damage: u8,
+    tick: u32,
+) {
     let h = tile_hash(tx + floor as i32 * 3, ty + floor as i32);
     // (chão, realce do chão, parede, realce da parede, brilho), em 0xRRGGBB.
     let (ground, ground_hi, wall, wall_hi, glow) = match floor {
@@ -1080,8 +1231,14 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
     let fx = 2 + (h & 11) as i32;
     let fy = 2 + ((h >> 5) & 11) as i32;
     cv.rect(sx + fx, sy + fy, 3, 1, hex(ground_hi));
-    cv.pset(sx + 3 + ((h >> 10) & 9) as i32, sy + 5 + ((h >> 14) & 7) as i32, hex(wall));
-    if (h & 15) == 0 { cv.rect(sx + 7, sy + 11, 5, 1, hex(ground_hi)); }
+    cv.pset(
+        sx + 3 + ((h >> 10) & 9) as i32,
+        sy + 5 + ((h >> 14) & 7) as i32,
+        hex(wall),
+    );
+    if (h & 15) == 0 {
+        cv.rect(sx + 7, sy + 11, 5, 1, hex(ground_hi));
+    }
     if h.is_multiple_of(7) {
         cv.rect(sx + 2, sy + 9, 5, 2, hex(ground_hi));
         cv.rect(sx + 4, sy + 8, 2, 1, hex(wall));
@@ -1104,12 +1261,19 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
             cv.rect(sx + 3, sy + 8, 13, 6, hex(ground));
             cv.rect(sx + 6, sy + 7, 2, 7, hex(wall_hi));
             cv.rect(sx, sy + 14, 16, 2, hex(ground_hi));
-            if (h & 3) == 0 { cv.pset(sx + 11, sy + 4, hex(glow)); }
+            if (h & 3) == 0 {
+                cv.pset(sx + 11, sy + 4, hex(glow));
+            }
         }
         tiles::ROCK..=tiles::CRYSTAL_VEIN => {
             // Rocha mineável; os veios ganham manchas da cor do minério e um brilho que pisca
             // com fase própria por tile (`tick / 20 + h`).
-            let ore = match tile { tiles::ORE_VEIN => 0xE5A560, tiles::GEM_VEIN => 0xF37AB8, tiles::CRYSTAL_VEIN => 0x75E7F4, _ => wall_hi };
+            let ore = match tile {
+                tiles::ORE_VEIN => 0xE5A560,
+                tiles::GEM_VEIN => 0xF37AB8,
+                tiles::CRYSTAL_VEIN => 0x75E7F4,
+                _ => wall_hi,
+            };
             cv.rect(sx + 2, sy + 12, 13, 3, hex(ground));
             cv.rect(sx + 2, sy + 6, 12, 7, hex(wall));
             cv.rect(sx + 4, sy + 3, 8, 10, hex(wall_hi));
@@ -1119,7 +1283,9 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
                 cv.rect(sx + 5, sy + 6, 3, 3, hex(ore));
                 cv.rect(sx + 10, sy + 9, 3, 2, hex(ore));
                 cv.pset(sx + 7, sy + 5, hex(0xFFF5DA));
-                if ((tick / 20 + h) & 3) == 0 { cv.pset(sx + 12, sy + 3, hex(ore)); }
+                if ((tick / 20 + h) & 3) == 0 {
+                    cv.pset(sx + 12, sy + 3, hex(ore));
+                }
             }
             // Rocha já golpeada: rachadura.
             if damage > 0 {
@@ -1132,15 +1298,39 @@ pub fn draw_mine_tile(cv: &mut Canvas, sx: i32, sy: i32, tx: i32, ty: i32, tile:
             cv.rect_outline(sx + 2, sy + 2, 12, 12, hex(wall_hi));
             cv.rect(sx + 5, sy + 3, 2, 11, hex(0xBFA76E));
             cv.rect(sx + 10, sy + 3, 2, 11, hex(0xBFA76E));
-            for row in [5, 8, 11] { cv.rect(sx + 5, sy + row, 7, 2, hex(0xD7BC7C)); }
+            for row in [5, 8, 11] {
+                cv.rect(sx + 5, sy + row, 7, 2, hex(0xD7BC7C));
+            }
         }
         tiles::STAIRS_OPEN | tiles::STAIRS_SEALED => {
             // Aberta: buraco escuro e borda brilhante. Lacrada: cor de parede, faixa avermelhada.
             let open = tile == tiles::STAIRS_OPEN;
-            cv.rect(sx + 1, sy + 2, 14, 12, hex(if open { 0x171A24 } else { wall }));
-            cv.rect_outline(sx + 1, sy + 2, 14, 12, hex(if open { glow } else { wall_hi }));
-            for i in 0..3 { cv.rect(sx + 4 + i * 2, sy + 5 + i * 3, 9 - i * 2, 2, hex(if open { 0x8C8390 } else { 0x716A72 })); }
-            if !open { cv.rect(sx + 4, sy + 3, 8, 2, hex(0xD1876C)); }
+            cv.rect(
+                sx + 1,
+                sy + 2,
+                14,
+                12,
+                hex(if open { 0x171A24 } else { wall }),
+            );
+            cv.rect_outline(
+                sx + 1,
+                sy + 2,
+                14,
+                12,
+                hex(if open { glow } else { wall_hi }),
+            );
+            for i in 0..3 {
+                cv.rect(
+                    sx + 4 + i * 2,
+                    sy + 5 + i * 3,
+                    9 - i * 2,
+                    2,
+                    hex(if open { 0x8C8390 } else { 0x716A72 }),
+                );
+            }
+            if !open {
+                cv.rect(sx + 4, sy + 3, 8, 2, hex(0xD1876C));
+            }
         }
         tiles::CHEST => {
             cv.rect(sx + 2, sy + 6, 12, 8, hex(0x3A241F));
@@ -1246,13 +1436,36 @@ pub fn draw_tree(cv: &mut Canvas, sx: i32, sy: i32, season: Season, sway: i32) {
 /// days_grown · 2 < days_to_grow → 1 (broto: primeira metade do ciclo)
 /// senão                         → 2 (crescendo)
 /// ```
-pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_neighbors: u8, tick: u32) {
+pub fn draw_farm_plot(
+    cv: &mut Canvas,
+    sx: i32,
+    sy: i32,
+    plot: &FarmPlot,
+    soil_neighbors: u8,
+    tick: u32,
+) {
     if plot.tilled {
         // Paleta seca ou molhada (mais escura).
-        let border = if plot.watered { hex(0x2E180B) } else { hex(0x5E381D) };
-        let soil = if plot.watered { hex(0x4F2D17) } else { hex(0x915E38) };
-        let ridge = if plot.watered { hex(0x381E0E) } else { hex(0x734727) };
-        let hi = if plot.watered { hex(0x694024) } else { hex(0xAD754B) };
+        let border = if plot.watered {
+            hex(0x2E180B)
+        } else {
+            hex(0x5E381D)
+        };
+        let soil = if plot.watered {
+            hex(0x4F2D17)
+        } else {
+            hex(0x915E38)
+        };
+        let ridge = if plot.watered {
+            hex(0x381E0E)
+        } else {
+            hex(0x734727)
+        };
+        let hi = if plot.watered {
+            hex(0x694024)
+        } else {
+            hex(0xAD754B)
+        };
 
         // Limites do retângulo de terra: 0/16 encosta no vizinho arado, 1/15 deixa 1 px de grama.
         let x0 = if (soil_neighbors & 8) != 0 { 0 } else { 1 };
@@ -1262,10 +1475,18 @@ pub fn draw_farm_plot(cv: &mut Canvas, sx: i32, sy: i32, plot: &FarmPlot, soil_n
 
         cv.rect(sx + x0, sy + y0, x1 - x0, y1 - y0, soil);
         // Contorno escuro só nos lados sem vizinho arado.
-        if (soil_neighbors & 1) == 0 { cv.rect(sx + x0, sy + y0, x1 - x0, 1, border); }
-        if (soil_neighbors & 4) == 0 { cv.rect(sx + x0, sy + y1 - 1, x1 - x0, 1, border); }
-        if (soil_neighbors & 8) == 0 { cv.rect(sx + x0, sy + y0, 1, y1 - y0, border); }
-        if (soil_neighbors & 2) == 0 { cv.rect(sx + x1 - 1, sy + y0, 1, y1 - y0, border); }
+        if (soil_neighbors & 1) == 0 {
+            cv.rect(sx + x0, sy + y0, x1 - x0, 1, border);
+        }
+        if (soil_neighbors & 4) == 0 {
+            cv.rect(sx + x0, sy + y1 - 1, x1 - x0, 1, border);
+        }
+        if (soil_neighbors & 8) == 0 {
+            cv.rect(sx + x0, sy + y0, 1, y1 - y0, border);
+        }
+        if (soil_neighbors & 2) == 0 {
+            cv.rect(sx + x1 - 1, sy + y0, 1, y1 - y0, border);
+        }
 
         // Três sulcos: faixa escura de 2 px com uma linha clara logo acima.
         for ry in [4, 8, 12] {
@@ -1551,14 +1772,26 @@ pub fn draw_building(
 
     // Paredes
     cv.rect(sx + 2, sy + roof_h - 4, pw - 4, ph - roof_h + 4, wall_col);
-    cv.rect_outline(sx + 2, sy + roof_h - 4, pw - 4, ph - roof_h + 4, darken(wall_col, 65, 100));
+    cv.rect_outline(
+        sx + 2,
+        sy + roof_h - 4,
+        pw - 4,
+        ph - roof_h + 4,
+        darken(wall_col, 65, 100),
+    );
 
     // Vigas de madeira (nos cantos e a cada 18 px) e, embaixo, um rodapé de pedra
     let beam = hex(0x593A22);
     cv.rect(sx + 2, sy + roof_h - 4, 3, ph - roof_h + 4, beam);
     cv.rect(sx + pw - 5, sy + roof_h - 4, 3, ph - roof_h + 4, beam);
     for wx in (sx + 19..sx + pw - 6).step_by(18) {
-        cv.rect(wx, sy + roof_h + 1, 2, ph - roof_h - 5, darken(wall_col, 82, 100));
+        cv.rect(
+            wx,
+            sy + roof_h + 1,
+            2,
+            ph - roof_h - 5,
+            darken(wall_col, 82, 100),
+        );
         cv.pset(wx + 4, sy + ph - 9, hex(0xE6D2B3));
     }
     cv.rect(sx + 3, sy + ph - 5, pw - 6, 3, hex(0x847D75));
@@ -1597,7 +1830,11 @@ pub fn draw_building(
     cv.rect(dx - 2, dy + 19, 20, 2, hex(0xB2A695));
 
     // Janelas (âmbar com `is_night`), omitidas se ficarem a 14 px ou menos da porta
-    let win_col = if is_night { hex(0xFFE17D) } else { hex(0x8ED2FF) };
+    let win_col = if is_night {
+        hex(0xFFE17D)
+    } else {
+        hex(0x8ED2FF)
+    };
     for wx in [sx + 10, sx + pw - 24] {
         if (wx - dx).abs() > 14 {
             cv.rect(wx, sy + roof_h + 4, 12, 11, hex(0x4F2D18));
@@ -1676,11 +1913,17 @@ pub fn draw_animal(cv: &mut Canvas, sx: i32, sy: i32, a: &Animal, tick: u32) {
             cv.rect(sx + 4, y + 6, 8, 6, hex(0xFFFDF7));
             cv.rect(sx + 5, y + 5, 6, 7, hex(0xFFFFFF));
             cv.rect(sx + 4, y + 10, 8, 2, hex(0xE8DEC8)); // Barriga sombreada
-            // Asa
+                                                          // Asa
             cv.rect(sx + 6, y + 7, 4, 3, hex(0xE0D4BE));
             cv.rect(sx + 7, y + 7, 2, 1, hex(0xFFFFFF));
             cv.pset(sx + 10, y + 9, hex(0xBFB39E));
-            cv.rect(if flip { sx + 2 } else { sx + 12 }, y + 5, 2, 3, hex(0xF2EBDD));
+            cv.rect(
+                if flip { sx + 2 } else { sx + 12 },
+                y + 5,
+                2,
+                3,
+                hex(0xF2EBDD),
+            );
             // Crista, barbela e bico
             let hx = if flip { sx + 9 } else { sx + 4 };
             let bx = if flip { sx + 13 } else { sx + 2 };
@@ -1861,7 +2104,11 @@ pub fn draw_humanoid(
 ) {
     // Pulinho da caminhada: nos quadros 1 e 3 o corpo sobe 1 px. `y` é o topo da cabeça; pés e
     // sombra usam `sy` e ficam parados.
-    let bob = if walk_frame == 1 || walk_frame == 3 { 1 } else { 0 };
+    let bob = if walk_frame == 1 || walk_frame == 3 {
+        1
+    } else {
+        0
+    };
     let y = sy - 6 - bob;
     let out = hex(0x23191E);
     // Tons derivados: realces misturam com branco, sombras com a cor do contorno.
@@ -1878,7 +2125,13 @@ pub fn draw_humanoid(
         // Perfil lateral de verdade para esquerda (2) e direita (3)
         let right = dir == 3;
         // Passada: as botas se afastam ±2 px nos quadros 1 e 3.
-        let stride = if walk_frame == 1 { 2 } else if walk_frame == 3 { -2 } else { 0 };
+        let stride = if walk_frame == 1 {
+            2
+        } else if walk_frame == 3 {
+            -2
+        } else {
+            0
+        };
 
         // Botas em passada, com contorno
         cv.rect(sx + 5 + stride, sy + 9, 3, 5, out);
@@ -2012,7 +2265,15 @@ pub fn tool_tier_color(tier: u8) -> u32 {
 /// * foice e tesoura: um arco de corte na direção do olhar (sem fases);
 /// * as demais (enxada, machado, picareta, ordenhadeira): erguida acima da cabeça enquanto
 ///   `progress < 0,32`, depois o golpe na direção do olhar, com rastro até 0,72.
-pub fn draw_tool_swing(cv: &mut Canvas, sx: i32, sy: i32, dir: u8, item: u16, tier: u8, progress: f32) {
+pub fn draw_tool_swing(
+    cv: &mut Canvas,
+    sx: i32,
+    sy: i32,
+    dir: u8,
+    item: u16,
+    tier: u8,
+    progress: f32,
+) {
     // progress vai de 0,0 (início do golpe) a 1,0 (fim)
     let metal = tool_tier_color(tier);
     let metal_hi = blend(metal, hex(0xFFFFFF), 110);
@@ -2180,7 +2441,12 @@ pub fn draw_fishing_world(
     let steps = 18;
     for s in 0..=steps {
         let t = (s as f32) / (steps as f32);
-        let sag = (t * (1.0 - t)) * if mode == FishingMode::Reeling { 3.0 } else { 14.0 };
+        let sag = (t * (1.0 - t))
+            * if mode == FishingMode::Reeling {
+                3.0
+            } else {
+                14.0
+            };
         let lx = tip_x as f32 + (bx as f32 - tip_x as f32) * t;
         let ly = tip_y as f32 + (bob_y as f32 - tip_y as f32) * t + sag;
         cv.pset(lx as i32, ly as i32, rgba(245, 250, 255, 215));
@@ -2338,19 +2604,31 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.rect(11, 12, 3, 2, hex(0xFFFFFF));
         }
         ITEM_EGG | ITEM_GOLDEN_EGG => {
-            let c = if item == ITEM_GOLDEN_EGG { hex(0xFFD23F) } else { hex(0xFFFBF0) };
+            let c = if item == ITEM_GOLDEN_EGG {
+                hex(0xFFD23F)
+            } else {
+                hex(0xFFFBF0)
+            };
             cv.rect(4, 4, 8, 9, c);
             cv.rect(5, 3, 6, 10, c);
             cv.pset(6, 5, hex(0xFFFFFF));
         }
         ITEM_MILK | ITEM_GOLDEN_MILK => {
-            let c = if item == ITEM_GOLDEN_MILK { hex(0xFFE680) } else { hex(0xFFFFFF) };
+            let c = if item == ITEM_GOLDEN_MILK {
+                hex(0xFFE680)
+            } else {
+                hex(0xFFFFFF)
+            };
             cv.rect(5, 2, 6, 3, hex(0xD94E5A));
             cv.rect(4, 5, 8, 9, c);
             cv.rect_outline(4, 5, 8, 9, hex(0x88AACC));
         }
         ITEM_WOOL | ITEM_FINE_WOOL => {
-            let c = if item == ITEM_FINE_WOOL { hex(0xFFEBA8) } else { hex(0xFFFDF5) };
+            let c = if item == ITEM_FINE_WOOL {
+                hex(0xFFEBA8)
+            } else {
+                hex(0xFFFDF5)
+            };
             cv.rect(3, 4, 10, 8, c);
             cv.rect(5, 3, 6, 10, c);
             cv.rect(6, 4, 4, 8, hex(0xD94E5A)); // Fita em volta do novelo
@@ -2374,7 +2652,11 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.rect(6, 6, 3, 2, hex(0xC8D5CF));
         }
         ITEM_GEM | ITEM_CRYSTAL => {
-            let gem = if item == ITEM_GEM { hex(0xF479BC) } else { hex(0x75E7F4) };
+            let gem = if item == ITEM_GEM {
+                hex(0xF479BC)
+            } else {
+                hex(0x75E7F4)
+            };
             cv.rect(5, 2, 6, 2, hex(0xFFFFFF));
             cv.rect(3, 4, 10, 5, gem);
             cv.rect(5, 9, 6, 3, gem);
@@ -2448,7 +2730,11 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
             cv.pset(6, 5, hex(0x35251B));
         }
         ITEM_SPRINKLER | ITEM_SPRINKLER_PLUS => {
-            let metal = if item == ITEM_SPRINKLER_PLUS { hex(0xD0B15D) } else { hex(0x9AAEB8) };
+            let metal = if item == ITEM_SPRINKLER_PLUS {
+                hex(0xD0B15D)
+            } else {
+                hex(0x9AAEB8)
+            };
             cv.rect(6, 7, 4, 7, hex(0x45556B));
             cv.rect(3, 5, 10, 3, metal);
             cv.rect(7, 2, 2, 3, hex(0x65C5E8));
@@ -2465,7 +2751,9 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
         ITEM_GARDEN_FENCE => {
             cv.rect(2, 5, 12, 2, hex(0xBF8A53));
             cv.rect(2, 10, 12, 2, hex(0x86532F));
-            for x in [3, 11] { cv.rect(x, 2, 3, 12, hex(0xD5A46A)); }
+            for x in [3, 11] {
+                cv.rect(x, 2, 3, 12, hex(0xD5A46A));
+            }
         }
         ITEM_RUG => {
             cv.rect(2, 3, 12, 10, hex(0x69445B));
@@ -2507,7 +2795,11 @@ pub fn render_item_icon_buf(buf: &mut [u32; 256], item: u16, tool_tier: u8) {
 /// do HD-2D (`crates/cozy_hd2d/src/ui`).
 pub fn render_portrait_buf(buf: &mut [u32; 48 * 48], npc_id: usize, mood: u8) {
     let def = &NPCS[npc_id.min(NPC_COUNT - 1)];
-    let bg = if def.romanceable { hex(0x3A2D4D) } else { hex(0x2D3D4A) };
+    let bg = if def.romanceable {
+        hex(0x3A2D4D)
+    } else {
+        hex(0x2D3D4A)
+    };
     buf.fill(bg);
     let mut cv = Canvas { buf, w: 48, h: 48 };
 

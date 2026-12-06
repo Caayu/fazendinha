@@ -40,7 +40,11 @@ const NPC_MAX_STEP: f32 = 30.0 * DT + 1e-3;
 
 /// Uma cópia do primeiro animal inicial do tipo `kind` (criado por `setup_starter_state`).
 fn template(game: &Game, kind: AnimalKind) -> Animal {
-    game.animals.iter().find(|a| a.kind == kind).expect("starting animal of each kind").clone()
+    game.animals
+        .iter()
+        .find(|a| a.kind == kind)
+        .expect("starting animal of each kind")
+        .clone()
 }
 
 /// Um jogo só com os animais pedidos, estacionados nos centros dados (em tiles).
@@ -93,9 +97,14 @@ fn overlaps(a: (f32, f32), b: (f32, f32), half: (f32, f32)) -> bool {
 ///
 /// É o mesmo teste contra o cenário que `actor_blocker` faz.
 fn corners_solid(game: &Game, map: MapId, c: (f32, f32), r: f32) -> bool {
-    [(c.0 - r, c.1 - r), (c.0 + r, c.1 - r), (c.0 - r, c.1 + r), (c.0 + r, c.1 + r)]
-        .iter()
-        .any(|&(x, y)| game.is_solid(map, x.floor() as i32 >> 4, y.floor() as i32 >> 4))
+    [
+        (c.0 - r, c.1 - r),
+        (c.0 + r, c.1 - r),
+        (c.0 - r, c.1 + r),
+        (c.0 + r, c.1 + r),
+    ]
+    .iter()
+    .any(|&(x, y)| game.is_solid(map, x.floor() as i32 >> 4, y.floor() as i32 >> 4))
 }
 
 /// Um passo com as teclas `mask` seguradas, mais a conferência das invariantes do topo.
@@ -103,7 +112,8 @@ fn corners_solid(game: &Game, map: MapId, c: (f32, f32), r: f32) -> bool {
 /// Compara as posições antes e depois do `tick` (só para quem ficou no mesmo mapa: um warp não
 /// conta como salto).
 fn step(game: &mut Game, mask: u32) {
-    let animals_before: Vec<(MapId, f32, f32)> = game.animals.iter().map(|a| (a.map, a.x, a.y)).collect();
+    let animals_before: Vec<(MapId, f32, f32)> =
+        game.animals.iter().map(|a| (a.map, a.x, a.y)).collect();
     let npcs_before: Vec<(MapId, f32, f32)> = game.npcs.iter().map(|n| (n.map, n.x, n.y)).collect();
     game.input_mask = mask as _;
     game.tick(DT);
@@ -111,13 +121,22 @@ fn step(game: &mut Game, mask: u32) {
         let (m, x, y) = animals_before[i];
         if m == a.map {
             let d = ((a.x - x).powi(2) + (a.y - y).powi(2)).sqrt();
-            assert!(d <= ANIMAL_MAX_STEP, "animal {i} jumped {d:.2}px in one tick");
+            assert!(
+                d <= ANIMAL_MAX_STEP,
+                "animal {i} jumped {d:.2}px in one tick"
+            );
         }
         let c = (a.x + 8.0, a.y + 8.0);
-        assert!(!corners_solid(game, a.map, c, Game::animal_radius(a.kind)), "animal {i} inside a solid at {c:?}");
+        assert!(
+            !corners_solid(game, a.map, c, Game::animal_radius(a.kind)),
+            "animal {i} inside a solid at {c:?}"
+        );
         if a.map == game.map {
             let body = Game::animal_body(a.kind);
-            assert!(!overlaps(c, (game.px, game.py), (body.0 + 7.0, body.1 + 6.0)), "player overlaps animal {i}");
+            assert!(
+                !overlaps(c, (game.px, game.py), (body.0 + 7.0, body.1 + 6.0)),
+                "player overlaps animal {i}"
+            );
         }
     }
     for i in 0..ROMANCE_COUNT {
@@ -125,10 +144,19 @@ fn step(game: &mut Game, mask: u32) {
         let (m, x, y) = npcs_before[i];
         if m == n.map && n.map == MapId::Town {
             let d = ((n.x - x).powi(2) + (n.y - y).powi(2)).sqrt();
-            assert!(d <= NPC_MAX_STEP, "villager {i} jumped {d:.2}px in one tick");
-            assert!(!corners_solid(game, MapId::Town, (n.x, n.y), 6.0), "villager {i} inside a solid");
+            assert!(
+                d <= NPC_MAX_STEP,
+                "villager {i} jumped {d:.2}px in one tick"
+            );
+            assert!(
+                !corners_solid(game, MapId::Town, (n.x, n.y), 6.0),
+                "villager {i} inside a solid"
+            );
             if game.map == MapId::Town {
-                assert!(!overlaps((n.x, n.y), (game.px, game.py), (14.0, 12.0)), "player overlaps villager {i}");
+                assert!(
+                    !overlaps((n.x, n.y), (game.px, game.py), (14.0, 12.0)),
+                    "player overlaps villager {i}"
+                );
             }
         }
     }
@@ -150,9 +178,18 @@ fn hold_until(game: &mut Game, mask: u32, secs: f32, done: impl Fn(&Game) -> boo
 #[test]
 fn chicken_parked_in_front_of_the_coop_lets_the_player_in() {
     // Logo fora da faixa livre e parada para sempre: só o desvio pode abrir caminho.
-    let mut game = scene(MapId::Farm, (36.5, 10.6), &[(AnimalKind::Chicken, MapId::Farm, 36.5, 8.7)]);
+    let mut game = scene(
+        MapId::Farm,
+        (36.5, 10.6),
+        &[(AnimalKind::Chicken, MapId::Farm, 36.5, 8.7)],
+    );
     let t = hold_until(&mut game, UP, 3.0, |g| g.map == MapId::Coop);
-    assert!(t.is_some(), "the chicken kept the player out; player at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "the chicken kept the player out; player at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
     // Andando livre leva ~0,8 s; dar passagem deve custar bem menos de um segundo a mais.
     assert!(t.unwrap() < 1.8, "took {:.2}s", t.unwrap());
 }
@@ -163,10 +200,18 @@ fn cow_and_sheep_parked_in_front_of_the_barn_let_the_player_in() {
     let mut game = scene(
         MapId::Farm,
         (30.5, 11.0),
-        &[(AnimalKind::Cow, MapId::Farm, 30.5, 8.9), (AnimalKind::Sheep, MapId::Farm, 31.8, 8.9)],
+        &[
+            (AnimalKind::Cow, MapId::Farm, 30.5, 8.9),
+            (AnimalKind::Sheep, MapId::Farm, 31.8, 8.9),
+        ],
     );
     let t = hold_until(&mut game, UP, 4.0, |g| g.map == MapId::Barn);
-    assert!(t.is_some(), "blocked at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "blocked at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
     assert!(t.unwrap() < 2.5, "took {:.2}s", t.unwrap());
 }
 
@@ -180,10 +225,19 @@ fn a_cow_boxed_in_by_resting_animals_passes_the_push_on() {
     let mut game = scene(
         MapId::Farm,
         (30.5, 11.2),
-        &[(AnimalKind::Cow, MapId::Farm, 31.0, 9.5), (AnimalKind::Cow, MapId::Farm, 30.5, 8.9), (AnimalKind::Sheep, MapId::Farm, 31.8, 8.9)],
+        &[
+            (AnimalKind::Cow, MapId::Farm, 31.0, 9.5),
+            (AnimalKind::Cow, MapId::Farm, 30.5, 8.9),
+            (AnimalKind::Sheep, MapId::Farm, 31.8, 8.9),
+        ],
     );
     let t = hold_until(&mut game, UP, 6.0, |g| g.map == MapId::Barn);
-    assert!(t.is_some(), "jammed at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "jammed at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
     assert!(t.unwrap() < 4.5, "took {:.2}s", t.unwrap());
 }
 
@@ -204,7 +258,12 @@ fn a_hen_boxed_in_by_resting_hens_in_front_of_the_coop_passes_the_push_on() {
         ],
     );
     let t = hold_until(&mut game, UP, 6.0, |g| g.map == MapId::Coop);
-    assert!(t.is_some(), "jammed at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "jammed at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
     assert!(t.unwrap() < 4.0, "took {:.2}s", t.unwrap());
 }
 
@@ -212,7 +271,11 @@ fn a_hen_boxed_in_by_resting_hens_in_front_of_the_coop_passes_the_push_on() {
 #[test]
 fn animal_standing_in_a_doorway_walks_out_by_itself() {
     // Dentro da faixa em frente a cada porta e dentro da porteira do pasto, sem ninguém perto.
-    for (kind, cx, cy) in [(AnimalKind::Chicken, 36.5, 7.8), (AnimalKind::Cow, 30.5, 7.9), (AnimalKind::Sheep, 28.5, 12.3)] {
+    for (kind, cx, cy) in [
+        (AnimalKind::Chicken, 36.5, 7.8),
+        (AnimalKind::Cow, 30.5, 7.9),
+        (AnimalKind::Sheep, 28.5, 12.3),
+    ] {
         let mut game = scene(MapId::Farm, (20.0, 16.0), &[(kind, MapId::Farm, cx, cy)]);
         let out = hold_until(&mut game, 0, 3.0, |g| {
             let a = &g.animals[0];
@@ -223,7 +286,10 @@ fn animal_standing_in_a_doorway_walks_out_by_itself() {
         for _ in 0..(20.0 / DT) as u32 {
             step(&mut game, 0);
             let a = &game.animals[0];
-            assert!(keep_clear_at(MapId::Farm, a.x + 8.0, a.y + 8.0).is_none(), "{kind:?} wandered back into a doorway");
+            assert!(
+                keep_clear_at(MapId::Farm, a.x + 8.0, a.y + 8.0).is_none(),
+                "{kind:?} wandered back into a doorway"
+            );
         }
     }
 }
@@ -243,9 +309,19 @@ fn player_leaves_the_coop_through_a_crowd_of_chickens_and_walks_away() {
         ],
     );
     let t = hold_until(&mut game, DOWN, 4.0, |g| g.map == MapId::Farm);
-    assert!(t.is_some(), "stuck inside the coop at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "stuck inside the coop at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
     let t2 = hold_until(&mut game, DOWN, 3.0, |g| g.py >= 10.0 * 16.0);
-    assert!(t2.is_some(), "stuck outside the coop door at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t2.is_some(),
+        "stuck outside the coop door at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
 }
 
 /// O jogador sai do celeiro passando por uma vaca e uma ovelha perto da saída.
@@ -254,10 +330,18 @@ fn player_leaves_the_barn_past_cows_near_the_exit() {
     let mut game = scene(
         MapId::Barn,
         (8.0, 5.5),
-        &[(AnimalKind::Cow, MapId::Barn, 8.0, 8.0), (AnimalKind::Sheep, MapId::Barn, 6.8, 7.0)],
+        &[
+            (AnimalKind::Cow, MapId::Barn, 8.0, 8.0),
+            (AnimalKind::Sheep, MapId::Barn, 6.8, 7.0),
+        ],
     );
     let t = hold_until(&mut game, DOWN, 4.0, |g| g.map == MapId::Farm);
-    assert!(t.is_some(), "stuck inside the barn at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "stuck inside the barn at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
 }
 
 /// Uma aldeã indo para a porta de uma loja deixa o jogador sair e não fica parada na porta.
@@ -267,10 +351,18 @@ fn villager_walking_into_a_shop_door_lets_the_player_out() {
     let mut game = scene(MapId::Town, (10.5, 9.6), &[]);
     park_villager(&mut game, NPC_KAREN, (10.5, 10.6), 3);
     let t = hold_until(&mut game, DOWN, 3.0, |g| g.py >= 12.0 * 16.0);
-    assert!(t.is_some(), "Karen kept the player at the door; player ({:.1}, {:.1}) Karen ({:.1}, {:.1})",
-        game.px / 16.0, game.py / 16.0, game.npcs[NPC_KAREN].x / 16.0, game.npcs[NPC_KAREN].y / 16.0);
+    assert!(
+        t.is_some(),
+        "Karen kept the player at the door; player ({:.1}, {:.1}) Karen ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0,
+        game.npcs[NPC_KAREN].x / 16.0,
+        game.npcs[NPC_KAREN].y / 16.0
+    );
     // Karen também não para na porta: em poucos segundos ela sai da faixa livre.
-    let clear = hold_until(&mut game, 0, 4.0, |g| keep_clear_at(MapId::Town, g.npcs[NPC_KAREN].x, g.npcs[NPC_KAREN].y).is_none());
+    let clear = hold_until(&mut game, 0, 4.0, |g| {
+        keep_clear_at(MapId::Town, g.npcs[NPC_KAREN].x, g.npcs[NPC_KAREN].y).is_none()
+    });
     assert!(clear.is_some(), "Karen lingered at the door");
 }
 
@@ -280,16 +372,31 @@ fn villager_coming_the_other_way_on_the_bridge_lets_the_player_cross() {
     let mut game = scene(MapId::Town, (37.0, 14.5), &[]);
     park_villager(&mut game, NPC_CLIFF, (40.0, 14.5), 1);
     let t = hold_until(&mut game, RIGHT, 4.0, |g| g.px >= 43.0 * 16.0);
-    assert!(t.is_some(), "Cliff blocked the bridge; player ({:.1}, {:.1}) Cliff ({:.1}, {:.1})",
-        game.px / 16.0, game.py / 16.0, game.npcs[NPC_CLIFF].x / 16.0, game.npcs[NPC_CLIFF].y / 16.0);
+    assert!(
+        t.is_some(),
+        "Cliff blocked the bridge; player ({:.1}, {:.1}) Cliff ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0,
+        game.npcs[NPC_CLIFF].x / 16.0,
+        game.npcs[NPC_CLIFF].y / 16.0
+    );
 }
 
 /// O jogador entra no pasto pela porteira passando por uma vaca.
 #[test]
 fn player_walks_through_the_pasture_gate_past_a_cow() {
-    let mut game = scene(MapId::Farm, (28.5, 15.5), &[(AnimalKind::Cow, MapId::Farm, 28.5, 11.3)]);
+    let mut game = scene(
+        MapId::Farm,
+        (28.5, 15.5),
+        &[(AnimalKind::Cow, MapId::Farm, 28.5, 11.3)],
+    );
     let t = hold_until(&mut game, UP, 4.0, |g| g.py <= 9.5 * 16.0);
-    assert!(t.is_some(), "blocked at the gate at ({:.1}, {:.1})", game.px / 16.0, game.py / 16.0);
+    assert!(
+        t.is_some(),
+        "blocked at the gate at ({:.1}, {:.1})",
+        game.px / 16.0,
+        game.py / 16.0
+    );
 }
 
 /// Em 60 s sem o jogador, nenhum animal de um rebanho cheio fica 1,5 s seguidos numa porta.
@@ -299,7 +406,14 @@ fn herds_left_alone_never_linger_in_doorways() {
     let cow = template(&game, AnimalKind::Cow);
     let chicken = template(&game, AnimalKind::Chicken);
     let sheep = template(&game, AnimalKind::Sheep);
-    let mut herd = vec![cow.clone(), cow, chicken.clone(), chicken.clone(), sheep.clone(), sheep];
+    let mut herd = vec![
+        cow.clone(),
+        cow,
+        chicken.clone(),
+        chicken.clone(),
+        sheep.clone(),
+        sheep,
+    ];
     // Com celeiro e galinheiro ocupados também.
     for (k, base) in [chicken.clone(), chicken].into_iter().enumerate() {
         let mut a = base;
@@ -347,18 +461,34 @@ fn shared_space_is_deterministic_and_ignores_the_frame_counter() {
         game.px = 33.0 * 16.0;
         game.py = 10.0 * 16.0;
         // Anda pelo pasto esbarrando no que houver lá (`DOWN | 4` = baixo + esquerda).
-        let script = [(UP, 1.0), (RIGHT, 1.2), (DOWN, 1.5), (UP | RIGHT, 0.8), (0, 4.0), (DOWN | 4, 1.0), (0, 6.0)];
+        let script = [
+            (UP, 1.0),
+            (RIGHT, 1.2),
+            (DOWN, 1.5),
+            (UP | RIGHT, 0.8),
+            (0, 4.0),
+            (DOWN | 4, 1.0),
+            (0, 6.0),
+        ];
         for (mask, secs) in script {
             for _ in 0..(secs / DT) as u32 {
                 step(&mut game, mask);
             }
         }
-        let mut out: Vec<(u32, u32)> = game.animals.iter().map(|a| (a.x.to_bits(), a.y.to_bits())).collect();
+        let mut out: Vec<(u32, u32)> = game
+            .animals
+            .iter()
+            .map(|a| (a.x.to_bits(), a.y.to_bits()))
+            .collect();
         out.extend(game.npcs.iter().map(|n| (n.x.to_bits(), n.y.to_bits())));
         out.push((game.px.to_bits(), game.py.to_bits()));
         out
     }
     let a = run(0);
     assert_eq!(a, run(0), "same inputs, same paths");
-    assert_eq!(a, run(987_654), "paths must not depend on the frame counter");
+    assert_eq!(
+        a,
+        run(987_654),
+        "paths must not depend on the frame counter"
+    );
 }

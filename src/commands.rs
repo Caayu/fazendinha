@@ -211,7 +211,9 @@ impl Game {
             let dx_click = (n.x - wx).abs();
             let dy_click = ((n.y - NPC_CLICK_LIFT) - wy).abs();
             let dist_player = ((n.x - self.px).powi(2) + (n.y - self.py).powi(2)).sqrt();
-            dx_click <= NPC_CLICK_HALF_W && dy_click <= NPC_CLICK_HALF_H && dist_player <= NPC_CLICK_REACH
+            dx_click <= NPC_CLICK_HALF_W
+                && dy_click <= NPC_CLICK_HALF_H
+                && dist_player <= NPC_CLICK_REACH
         })
     }
 
@@ -234,7 +236,8 @@ impl Game {
             let ay = a.y + 8.0;
             let dist_click = ((ax - wx).powi(2) + (ay - wy).powi(2)).sqrt();
             let dist_player = ((ax - self.px).powi(2) + (ay - self.py).powi(2)).sqrt();
-            (dist_click <= ANIMAL_CLICK_RADIUS && dist_player <= ANIMAL_CLICK_REACH).then_some((i, dist_player))
+            (dist_click <= ANIMAL_CLICK_RADIUS && dist_player <= ANIMAL_CLICK_REACH)
+                .then_some((i, dist_player))
         })
     }
 
@@ -343,7 +346,12 @@ impl Game {
         if self.add_item(item, qty) {
             self.gold -= total;
             self.push_sfx(SFX_COIN);
-            self.show_toast(&format!("Comprou {}x {} (-{}g)!", qty, item_name(item), total));
+            self.show_toast(&format!(
+                "Comprou {}x {} (-{}g)!",
+                qty,
+                item_name(item),
+                total
+            ));
         } else {
             self.show_toast("Mochila cheia!");
             self.push_sfx(SFX_ERROR);
@@ -461,9 +469,17 @@ impl Game {
         }
         let (gold_cost, ore_cost, tier_label) = tool_upgrade_cost(cur + 1);
         // Minério somado em todos os espaços da mochila.
-        let total_ore: u16 = self.inv.iter().filter(|s| s.item == ITEM_ORE).map(|s| s.count).sum();
+        let total_ore: u16 = self
+            .inv
+            .iter()
+            .filter(|s| s.item == ITEM_ORE)
+            .map(|s| s.count)
+            .sum();
         if self.gold < gold_cost || total_ore < ore_cost {
-            self.show_toast(&format!("Precisa de {}g e {}x Minério Brilhante!", gold_cost, ore_cost));
+            self.show_toast(&format!(
+                "Precisa de {}g e {}x Minério Brilhante!",
+                gold_cost, ore_cost
+            ));
             self.push_sfx(SFX_ERROR);
             return false;
         }
@@ -545,7 +561,10 @@ mod tests {
         assert_eq!(g.gold, gold);
         g.press_interact();
         assert!(g.morning_summary.is_empty());
-        assert_eq!(g.active_shop, 1, "the shop stays open until dismissed separately");
+        assert_eq!(
+            g.active_shop, 1,
+            "the shop stays open until dismissed separately"
+        );
         g.press_interact();
         assert!(!g.modal_open());
     }
@@ -557,13 +576,19 @@ mod tests {
         g.map = MapId::Farm;
         g.px = 12.5 * 16.0;
         g.py = 12.5 * 16.0;
-        let free = |g: &Game, x: i32, y: i32| g.get_tile(MapId::Farm, x, y) == 0 && {
-            let p = g.farm_plots[y as usize * FARM_W + x as usize];
-            p.obstacle == 0 && !p.tilled && !p.has_crop
+        let free = |g: &Game, x: i32, y: i32| {
+            g.get_tile(MapId::Farm, x, y) == 0 && {
+                let p = g.farm_plots[y as usize * FARM_W + x as usize];
+                p.obstacle == 0 && !p.tilled && !p.has_crop
+            }
         };
-        let (x, y) = [(13, 12), (12, 13), (13, 13), (11, 12), (12, 11)].into_iter().find(|&(x, y)| free(&g, x, y)).expect("a free grass tile next to the player");
+        let (x, y) = [(13, 12), (12, 13), (13, 13), (11, 12), (12, 11)]
+            .into_iter()
+            .find(|&(x, y)| free(&g, x, y))
+            .expect("a free grass tile next to the player");
         let plot = |g: &Game| g.farm_plots[y as usize * FARM_W + x as usize];
-        let click = |g: &mut Game| g.click_world(x as f32 * 16.0 + 8.0, y as f32 * 16.0 + 8.0, false);
+        let click =
+            |g: &mut Game| g.click_world(x as f32 * 16.0 + 8.0, y as f32 * 16.0 + 8.0, false);
         let slot_of = |g: &Game, item: u16| g.inv.iter().position(|s| s.item == item).unwrap();
 
         g.select_slot(slot_of(&g, ITEM_HOE));
@@ -580,7 +605,11 @@ mod tests {
             g.select_slot(slot_of(&g, ITEM_WATERING_CAN));
             g.water_charges = g.max_water;
             click(&mut g);
-            assert!(plot(&g).watered, "watering can click waters on day {}", g.day);
+            assert!(
+                plot(&g).watered,
+                "watering can click waters on day {}",
+                g.day
+            );
             g.advance_day(false);
             // Fecha o resumo da manhã (um modal bloqueia cliques no mundo, como no jogo).
             g.close_modals();
@@ -588,11 +617,17 @@ mod tests {
             g.px = 12.5 * 16.0;
             g.py = 12.5 * 16.0;
         }
-        assert!(plot(&g).harvest_ready, "a watered turnip is ripe after {days} days");
+        assert!(
+            plot(&g).harvest_ready,
+            "a watered turnip is ripe after {days} days"
+        );
         let before = g.item_count(ITEM_CROP_BASE + CropKind::Turnip as u16);
         let xp = g.skill_xp[0];
         click(&mut g);
-        assert!(g.item_count(ITEM_CROP_BASE + CropKind::Turnip as u16) > before, "click harvests the turnip");
+        assert!(
+            g.item_count(ITEM_CROP_BASE + CropKind::Turnip as u16) > before,
+            "click harvests the turnip"
+        );
         assert!(g.skill_xp[0] > xp, "harvest gives farming XP");
         assert!(!plot(&g).has_crop, "turnips do not regrow");
     }
@@ -601,8 +636,16 @@ mod tests {
     #[test]
     fn care_tools_act_on_the_clicked_animal_not_the_nearest_one() {
         let mut g = Game::new();
-        let sheep = g.animals.iter().position(|a| a.kind == AnimalKind::Sheep).unwrap();
-        let cow = g.animals.iter().position(|a| a.kind == AnimalKind::Cow).unwrap();
+        let sheep = g
+            .animals
+            .iter()
+            .position(|a| a.kind == AnimalKind::Sheep)
+            .unwrap();
+        let cow = g
+            .animals
+            .iter()
+            .position(|a| a.kind == AnimalKind::Cow)
+            .unwrap();
         g.map = MapId::Farm;
         for a in g.animals.iter_mut() {
             a.map = MapId::Barn;
@@ -616,13 +659,23 @@ mod tests {
         g.animals[sheep].map = MapId::Farm;
         g.animals[sheep].x = g.px - 8.0 - 22.0;
         g.animals[sheep].y = g.py - 8.0;
-        g.inv[9] = InvSlot { item: ITEM_FODDER, count: 3 };
+        g.inv[9] = InvSlot {
+            item: ITEM_FODDER,
+            count: 3,
+        };
         g.select_slot(9);
         let (cow_love, sheep_love) = (g.animals[cow].affection, g.animals[sheep].affection);
         let (sx, sy) = (g.animals[sheep].x + 8.0, g.animals[sheep].y + 8.0);
         g.click_world(sx, sy, false);
-        assert_eq!(g.animals[sheep].affection, sheep_love + 25, "the clicked sheep is fed");
-        assert_eq!(g.animals[cow].affection, cow_love, "the nearer cow is left alone");
+        assert_eq!(
+            g.animals[sheep].affection,
+            sheep_love + 25,
+            "the clicked sheep is fed"
+        );
+        assert_eq!(
+            g.animals[cow].affection, cow_love,
+            "the nearer cow is left alone"
+        );
         assert_eq!(g.inv[9].count, 2, "one fodder from the held stack");
     }
 
@@ -644,7 +697,10 @@ mod tests {
         g.animals[0].x = g.px + 12.0;
         g.animals[0].y = g.py - 8.0;
         let (ax, ay) = (g.px + 20.0, g.py);
-        assert_eq!(g.animal_at_click(ax + ANIMAL_CLICK_RADIUS, ay), Some((0, 20.0)));
+        assert_eq!(
+            g.animal_at_click(ax + ANIMAL_CLICK_RADIUS, ay),
+            Some((0, 20.0))
+        );
         assert_eq!(g.animal_at_click(ax + ANIMAL_CLICK_RADIUS + 0.5, ay), None);
         g.animals[0].x = g.px + ANIMAL_CLICK_REACH; // centro além do alcance do jogador
         assert_eq!(g.animal_at_click(g.px + ANIMAL_CLICK_REACH + 8.0, ay), None);
@@ -653,7 +709,10 @@ mod tests {
         g.npcs[0].x = g.px + 30.0;
         g.npcs[0].y = g.py;
         let (nx, ny) = (g.npcs[0].x, g.npcs[0].y - NPC_CLICK_LIFT);
-        assert_eq!(g.npc_at_click(nx + NPC_CLICK_HALF_W, ny + NPC_CLICK_HALF_H), Some(0));
+        assert_eq!(
+            g.npc_at_click(nx + NPC_CLICK_HALF_W, ny + NPC_CLICK_HALF_H),
+            Some(0)
+        );
         assert_eq!(g.npc_at_click(nx + NPC_CLICK_HALF_W + 0.5, ny), None);
         assert_eq!(g.npc_at_click(nx, ny - NPC_CLICK_HALF_H - 0.5), None);
     }

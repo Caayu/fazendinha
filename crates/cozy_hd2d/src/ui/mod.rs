@@ -89,9 +89,7 @@ use bevy::{
     window::PrimaryWindow,
 };
 use fazendinha_wasm::{
-    hd2d_sprites::render_item_icon_rgba,
-    render::render_portrait_buf,
-    types::item_is_tool,
+    hd2d_sprites::render_item_icon_rgba, render::render_portrait_buf, types::item_is_tool,
     world::Game,
 };
 
@@ -300,20 +298,56 @@ impl BtnKind {
         // (fundo, fundo com hover, texto)
         if !enabled {
             return match self {
-                BtnKind::Hud | BtnKind::HudActive => (Color::srgba(0.30, 0.27, 0.24, 0.7), Color::srgba(0.30, 0.27, 0.24, 0.7), HUD_SOFT),
-                _ => (Color::srgb(0.84, 0.81, 0.75), Color::srgb(0.84, 0.81, 0.75), Color::srgb(0.52, 0.48, 0.43)),
+                BtnKind::Hud | BtnKind::HudActive => (
+                    Color::srgba(0.30, 0.27, 0.24, 0.7),
+                    Color::srgba(0.30, 0.27, 0.24, 0.7),
+                    HUD_SOFT,
+                ),
+                _ => (
+                    Color::srgb(0.84, 0.81, 0.75),
+                    Color::srgb(0.84, 0.81, 0.75),
+                    Color::srgb(0.52, 0.48, 0.43),
+                ),
             };
         }
         match self {
-            BtnKind::Primary => (Color::srgb(0.33, 0.60, 0.29), Color::srgb(0.40, 0.70, 0.35), Color::WHITE),
-            BtnKind::Secondary => (Color::srgb(0.93, 0.80, 0.55), Color::srgb(0.98, 0.87, 0.62), INK),
-            BtnKind::Danger => (Color::srgb(0.76, 0.30, 0.25), Color::srgb(0.86, 0.38, 0.31), Color::WHITE),
+            BtnKind::Primary => (
+                Color::srgb(0.33, 0.60, 0.29),
+                Color::srgb(0.40, 0.70, 0.35),
+                Color::WHITE,
+            ),
+            BtnKind::Secondary => (
+                Color::srgb(0.93, 0.80, 0.55),
+                Color::srgb(0.98, 0.87, 0.62),
+                INK,
+            ),
+            BtnKind::Danger => (
+                Color::srgb(0.76, 0.30, 0.25),
+                Color::srgb(0.86, 0.38, 0.31),
+                Color::WHITE,
+            ),
             BtnKind::Tab => (PAPER_DEEP, Color::srgb(0.99, 0.92, 0.78), INK_SOFT),
-            BtnKind::TabActive => (Color::srgb(0.98, 0.76, 0.36), Color::srgb(1.0, 0.82, 0.44), INK),
+            BtnKind::TabActive => (
+                Color::srgb(0.98, 0.76, 0.36),
+                Color::srgb(1.0, 0.82, 0.44),
+                INK,
+            ),
             BtnKind::Hud => (HUD_BG, Color::srgba(0.30, 0.25, 0.19, 0.94), HUD_TEXT),
-            BtnKind::HudActive => (Color::srgba(0.52, 0.38, 0.16, 0.95), Color::srgba(0.60, 0.45, 0.20, 0.95), HUD_TEXT),
-            BtnKind::Slot => (Color::srgba(0.20, 0.17, 0.13, 0.86), Color::srgba(0.30, 0.25, 0.19, 0.92), HUD_TEXT),
-            BtnKind::SlotActive => (Color::srgba(0.45, 0.33, 0.13, 0.95), Color::srgba(0.52, 0.39, 0.16, 0.95), HUD_TEXT),
+            BtnKind::HudActive => (
+                Color::srgba(0.52, 0.38, 0.16, 0.95),
+                Color::srgba(0.60, 0.45, 0.20, 0.95),
+                HUD_TEXT,
+            ),
+            BtnKind::Slot => (
+                Color::srgba(0.20, 0.17, 0.13, 0.86),
+                Color::srgba(0.30, 0.25, 0.19, 0.92),
+                HUD_TEXT,
+            ),
+            BtnKind::SlotActive => (
+                Color::srgba(0.45, 0.33, 0.13, 0.95),
+                Color::srgba(0.52, 0.39, 0.16, 0.95),
+                HUD_TEXT,
+            ),
             BtnKind::Ghost => (Color::NONE, Color::srgba(0.55, 0.38, 0.22, 0.12), INK),
         }
     }
@@ -438,7 +472,11 @@ impl UiFonts {
     /// Componente `TextFont` para texto de `px` pixels lógicos, em negrito ou não.
     pub fn font(&self, px: f32, bold: bool) -> TextFont {
         TextFont {
-            font: FontSource::Handle(if bold { self.bold.clone() } else { self.regular.clone() }),
+            font: FontSource::Handle(if bold {
+                self.bold.clone()
+            } else {
+                self.regular.clone()
+            }),
             font_size: FontSize::Px(px),
             ..Default::default()
         }
@@ -510,7 +548,13 @@ impl UiIcons {
     pub fn item(&mut self, images: &mut Assets<Image>, item: u16, tier: u8) -> Handle<Image> {
         self.items
             .entry((item, tier))
-            .or_insert_with(|| images.add(make_pixel_art_image(16, 16, render_item_icon_rgba(item, tier).to_vec())))
+            .or_insert_with(|| {
+                images.add(make_pixel_art_image(
+                    16,
+                    16,
+                    render_item_icon_rgba(item, tier).to_vec(),
+                ))
+            })
             .clone()
     }
 
@@ -599,13 +643,40 @@ pub fn clean(s: &str) -> String {
 /// componentes inseridos de uma vez na mesma entidade (o Bevy acrescenta os obrigatórios, como
 /// `Node`). `Pickable::IGNORE` deixa o nó fora do picking do Bevy (`bevy_picking`); aqui quem
 /// decide cliques é `ui_pointer_system`.
-pub fn text(p: &mut ChildSpawnerCommands, fonts: &UiFonts, s: &str, px: f32, color: Color, bold: bool) -> Entity {
-    p.spawn((Text::new(clean(s)), fonts.font(px, bold), TextColor(color), Pickable::IGNORE)).id()
+pub fn text(
+    p: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    s: &str,
+    px: f32,
+    color: Color,
+    bold: bool,
+) -> Entity {
+    p.spawn((
+        Text::new(clean(s)),
+        fonts.font(px, bold),
+        TextColor(color),
+        Pickable::IGNORE,
+    ))
+    .id()
 }
 
 /// Como `text`, mas centralizado e com quebra de linha entre palavras.
-pub fn text_centered(p: &mut ChildSpawnerCommands, fonts: &UiFonts, s: &str, px: f32, color: Color, bold: bool) -> Entity {
-    p.spawn((Text::new(clean(s)), fonts.font(px, bold), TextColor(color), TextLayout::new(Justify::Center, LineBreak::WordBoundary), Pickable::IGNORE)).id()
+pub fn text_centered(
+    p: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    s: &str,
+    px: f32,
+    color: Color,
+    bold: bool,
+) -> Entity {
+    p.spawn((
+        Text::new(clean(s)),
+        fonts.font(px, bold),
+        TextColor(color),
+        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+        Pickable::IGNORE,
+    ))
+    .id()
 }
 
 /// Cria um filho com uma imagem quadrada de `size` pixels lógicos.
@@ -613,7 +684,17 @@ pub fn text_centered(p: &mut ChildSpawnerCommands, fonts: &UiFonts, s: &str, px:
 /// `ImageNode` desenha a textura esticada no retângulo do `Node`; `flex_shrink: 0.0` impede o
 /// flexbox de espremer o ícone quando falta espaço na linha.
 pub fn image(p: &mut ChildSpawnerCommands, img: Handle<Image>, size: f32) -> Entity {
-    p.spawn((ImageNode::new(img), Node { width: Val::Px(size), height: Val::Px(size), flex_shrink: 0.0, ..Default::default() }, Pickable::IGNORE)).id()
+    p.spawn((
+        ImageNode::new(img),
+        Node {
+            width: Val::Px(size),
+            height: Val::Px(size),
+            flex_shrink: 0.0,
+            ..Default::default()
+        },
+        Pickable::IGNORE,
+    ))
+    .id()
 }
 
 /// `Node` de linha flexbox: filhos lado a lado, centralizados na vertical, `gap` px entre eles.
@@ -621,17 +702,32 @@ pub fn image(p: &mut ChildSpawnerCommands, img: Handle<Image>, size: f32) -> Ent
 /// No flexbox, `flex_direction` define o eixo principal (aqui o horizontal), `justify_content`
 /// alinha nesse eixo e `align_items` no eixo cruzado; `column_gap` é o espaço entre colunas.
 pub fn row(gap: f32) -> Node {
-    Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(gap), ..Default::default() }
+    Node {
+        flex_direction: FlexDirection::Row,
+        align_items: AlignItems::Center,
+        column_gap: Val::Px(gap),
+        ..Default::default()
+    }
 }
 
 /// `Node` de coluna flexbox: filhos empilhados com `gap` px entre eles.
 pub fn col(gap: f32) -> Node {
-    Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(gap), ..Default::default() }
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(gap),
+        ..Default::default()
+    }
 }
 
 /// Linha flexbox que passa para a linha seguinte quando falta largura (grades de cartões).
 pub fn wrap_row(gap: f32) -> Node {
-    Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(gap), row_gap: Val::Px(gap), ..Default::default() }
+    Node {
+        flex_direction: FlexDirection::Row,
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(gap),
+        row_gap: Val::Px(gap),
+        ..Default::default()
+    }
 }
 
 /// Bundle de um cartão arredondado sobre o papel, com a largura dada.
@@ -663,7 +759,17 @@ pub fn card(width: Val) -> (Node, BackgroundColor, BorderColor) {
 /// `Update`: diz se o ponteiro está no retângulo do nó) e `UiButton`. Quem chama pode trocar o
 /// `Node` depois com `insert` (células da mochila, abas de habilidade).
 #[allow(clippy::too_many_arguments)]
-pub fn button_with(p: &mut ChildSpawnerCommands, fonts: &UiFonts, label: &str, icon: Option<Handle<Image>>, action: Action, kind: BtnKind, enabled: bool, layer: u8, px: f32) -> Entity {
+pub fn button_with(
+    p: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    label: &str,
+    icon: Option<Handle<Image>>,
+    action: Action,
+    kind: BtnKind,
+    enabled: bool,
+    layer: u8,
+    px: f32,
+) -> Entity {
     let (bg, _, fg) = kind.colors(enabled);
     // Borda: dourada no HUD, nenhuma no fantasma, linha de cartão nas abas, sombra leve no resto.
     let border = match kind {
@@ -686,14 +792,24 @@ pub fn button_with(p: &mut ChildSpawnerCommands, fonts: &UiFonts, label: &str, i
         BackgroundColor(bg),
         BorderColor::all(border),
         RelativeCursorPosition::default(),
-        UiButton { action, layer, enabled, kind },
+        UiButton {
+            action,
+            layer,
+            enabled,
+            kind,
+        },
     ))
     .with_children(|b| {
         if let Some(img) = icon {
             image(b, img, px + 4.0);
         }
         if !label.is_empty() {
-            b.spawn((Text::new(clean(label)), fonts.font(px, true), TextColor(fg), Pickable::IGNORE));
+            b.spawn((
+                Text::new(clean(label)),
+                fonts.font(px, true),
+                TextColor(fg),
+                Pickable::IGNORE,
+            ));
         }
     })
     .id()
@@ -703,7 +819,15 @@ pub fn button_with(p: &mut ChildSpawnerCommands, fonts: &UiFonts, label: &str, i
 pub fn hearts(p: &mut ChildSpawnerCommands, icons: &UiIcons, filled: u16, total: u16, size: f32) {
     p.spawn((row(1.0), Pickable::IGNORE)).with_children(|r| {
         for i in 0..total {
-            image(r, icons.glyph(if i < filled { Glyph::Heart } else { Glyph::HeartEmpty }), size);
+            image(
+                r,
+                icons.glyph(if i < filled {
+                    Glyph::Heart
+                } else {
+                    Glyph::HeartEmpty
+                }),
+                size,
+            );
         }
     });
 }
@@ -718,9 +842,17 @@ pub fn hearts(p: &mut ChildSpawnerCommands, icons: &UiIcons, filled: u16, total:
 /// mesmo código funciona no navegador. Parâmetros de sistema: `Commands` (fila de criação de
 /// entidades e recursos, aplicada depois do sistema) e `ResMut<Assets<T>>` (armazéns de assets
 /// onde `add` devolve um `Handle`). Insere os recursos `UiFonts` e `UiIcons`.
-pub fn setup_ui(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>) {
-    let regular = fonts.add(Font::from_bytes(include_bytes!("../../assets/fonts/FiraSans-Regular.ttf").to_vec()));
-    let bold = fonts.add(Font::from_bytes(include_bytes!("../../assets/fonts/FiraSans-Bold.ttf").to_vec()));
+pub fn setup_ui(
+    mut commands: Commands,
+    mut fonts: ResMut<Assets<Font>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let regular = fonts.add(Font::from_bytes(
+        include_bytes!("../../assets/fonts/FiraSans-Regular.ttf").to_vec(),
+    ));
+    let bold = fonts.add(Font::from_bytes(
+        include_bytes!("../../assets/fonts/FiraSans-Bold.ttf").to_vec(),
+    ));
     let ui_fonts = UiFonts { regular, bold };
     let mut icons = UiIcons::default();
     // Todos os glifos são desenhados agora, uma única vez.
@@ -809,8 +941,22 @@ pub fn ui_pointer_system(
     mut ui: ResMut<UiState>,
     mut pending: ResMut<PendingActions>,
     blockers: Query<(&UiBlocker, &RelativeCursorPosition, &InheritedVisibility)>,
-    mut buttons: Query<(Entity, &UiButton, &RelativeCursorPosition, &InheritedVisibility, &mut BackgroundColor)>,
-    mut columns: Query<(Entity, &RelativeCursorPosition, &ComputedNode, &mut ScrollPosition), With<UiScroll>>,
+    mut buttons: Query<(
+        Entity,
+        &UiButton,
+        &RelativeCursorPosition,
+        &InheritedVisibility,
+        &mut BackgroundColor,
+    )>,
+    mut columns: Query<
+        (
+            Entity,
+            &RelativeCursorPosition,
+            &ComputedNode,
+            &mut ScrollPosition,
+        ),
+        With<UiScroll>,
+    >,
 ) {
     // Segundos reais desde o início do app.
     let now = time.elapsed_secs();
@@ -832,7 +978,11 @@ pub fn ui_pointer_system(
     // Passo 3: uma tela de toque também pode mandar um clique de mouse para cada toque; ele é
     // ignorado com um dedo na tela e logo depois de um levantar, aqui e no mundo.
     let mouse_press = mouse.just_pressed(MouseButton::Left);
-    let ghost = mouse_press && (touches.iter().next().is_some() || gesture.last_lift.is_some_and(|t| now - t < GHOST_CLICK_SECS));
+    let ghost = mouse_press
+        && (touches.iter().next().is_some()
+            || gesture
+                .last_lift
+                .is_some_and(|t| now - t < GHOST_CLICK_SECS));
     let mouse_click = mouse_press && !ghost;
     let finger_down = touches.iter_just_pressed().next().map(|t| t.id());
     let dragging = gesture.finger.as_ref().is_some_and(|f| f.dragging);
@@ -842,7 +992,11 @@ pub fn ui_pointer_system(
     for (_, b, rel, vis, mut bg) in &mut buttons {
         let hovered = vis.get() && rel.cursor_over() && Some(b.layer) == top;
         let (base, hover, _) = b.kind.colors(b.enabled);
-        let want = if hovered && b.enabled && !dragging { hover } else { base };
+        let want = if hovered && b.enabled && !dragging {
+            hover
+        } else {
+            base
+        };
         // Compara antes de escrever para não marcar `BackgroundColor` como alterado à toa.
         if bg.0 != want {
             bg.0 = want;
@@ -889,7 +1043,10 @@ pub fn ui_pointer_system(
                 // Ainda na tela e habilitado (um nó reconstruído neste quadro ainda não está
                 // visível, então a visibilidade não é exigida: o dedo pousou num botão visível).
                 if let Some(action) = finger.button {
-                    if buttons.iter().any(|(_, b, _, _, _)| b.enabled && b.action == action) {
+                    if buttons
+                        .iter()
+                        .any(|(_, b, _, _, _)| b.enabled && b.action == action)
+                    {
                         fired = Some(action);
                     }
                 }
@@ -899,8 +1056,16 @@ pub fn ui_pointer_system(
     // Passo 7: dedo novo; lembra onde pousou (dispara ao levantar, a menos que arraste).
     if let Some(id) = finger_down {
         if gesture.finger.is_none() && top.is_some() {
-            let scroll = columns.iter().find(|(_, rel, _, _)| rel.cursor_over()).map(|(e, _, _, pos)| (e, pos.0.y));
-            gesture.finger = Some(FingerOnUi { id, button: pressed_button, scroll, dragging: false });
+            let scroll = columns
+                .iter()
+                .find(|(_, rel, _, _)| rel.cursor_over())
+                .map(|(e, _, _, pos)| (e, pos.0.y));
+            gesture.finger = Some(FingerOnUi {
+                id,
+                button: pressed_button,
+                scroll,
+                dragging: false,
+            });
         }
     }
     // Passo 8: referência do filtro de clique fantasma.
@@ -981,7 +1146,17 @@ const TELEMETRY_WINDOW: usize = 600;
 impl Default for FrameTelemetry {
     /// Telemetria zerada, com a janela já reservada (sem realocação durante o jogo).
     fn default() -> Self {
-        Self { samples_ms: Vec::with_capacity(TELEMETRY_WINDOW), cursor: 0, show_overlay: false, total_frames: 0, stutters_50ms: 0, worst_ms: 0.0, mark_frames: 0, mark_stutters: 0, mark_worst_ms: 0.0 }
+        Self {
+            samples_ms: Vec::with_capacity(TELEMETRY_WINDOW),
+            cursor: 0,
+            show_overlay: false,
+            total_frames: 0,
+            stutters_50ms: 0,
+            worst_ms: 0.0,
+            mark_frames: 0,
+            mark_stutters: 0,
+            mark_worst_ms: 0.0,
+        }
     }
 }
 
@@ -1060,7 +1235,13 @@ pub fn stats_of(samples: &[f32]) -> FrameStats {
     let n = sorted.len();
     let pct = |p: usize| sorted[((n * p).div_ceil(100)).saturating_sub(1).min(n - 1)];
     let mean = sorted.iter().sum::<f32>() / n as f32;
-    FrameStats { fps: if mean > 0.0 { 1000.0 / mean } else { 0.0 }, p50: pct(50), p95: pct(95), p99: pct(99), max: sorted[n - 1] }
+    FrameStats {
+        fps: if mean > 0.0 { 1000.0 / mean } else { 0.0 },
+        p50: pct(50),
+        p95: pct(95),
+        p99: pct(99),
+        max: sorted[n - 1],
+    }
 }
 
 /// Sistema que grava o tempo do quadro anterior em `FrameTelemetry`.
@@ -1128,7 +1309,12 @@ fn draw_glyph(g: Glyph) -> Image {
 
 /// Converte `0xRRGGBB` em `[r, g, b, 1.0]` com componentes de 0 a 1.
 fn rgb(hex: u32) -> [f32; 4] {
-    [((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0, 1.0]
+    [
+        ((hex >> 16) & 255) as f32 / 255.0,
+        ((hex >> 8) & 255) as f32 / 255.0,
+        (hex & 255) as f32 / 255.0,
+        1.0,
+    ]
 }
 
 /// Verdadeiro se `(u, v)` está no disco de centro `(cx, cy)` e raio `r` (compara r², sem raiz).
@@ -1171,7 +1357,13 @@ fn heart(u: f32, v: f32) -> f32 {
 fn glyph_color(g: Glyph, u: f32, v: f32) -> Option<[f32; 4]> {
     match g {
         // Coração com um brilho claro no alto à esquerda.
-        Glyph::Heart => (heart(u, v) <= 0.0).then(|| if circle(u, v, -0.38, -0.38, 0.17) { rgb(0xFFC7D2) } else { rgb(0xE8445A) }),
+        Glyph::Heart => (heart(u, v) <= 0.0).then(|| {
+            if circle(u, v, -0.38, -0.38, 0.17) {
+                rgb(0xFFC7D2)
+            } else {
+                rgb(0xE8445A)
+            }
+        }),
         Glyph::HeartEmpty => {
             let h = heart(u, v);
             if h > 0.0 {
@@ -1202,18 +1394,34 @@ fn glyph_color(g: Glyph, u: f32, v: f32) -> Option<[f32; 4]> {
             ((u * u + v * v).sqrt() <= r).then(|| rgb(0xFFD447))
         }
         Glyph::Bolt => {
-            let pts = [(0.25, -0.95), (-0.55, 0.12), (-0.02, 0.12), (-0.25, 0.95), (0.58, -0.18), (0.05, -0.18)];
+            let pts = [
+                (0.25, -0.95),
+                (-0.55, 0.12),
+                (-0.02, 0.12),
+                (-0.25, 0.95),
+                (0.58, -0.18),
+                (0.05, -0.18),
+            ];
             point_in_poly(u, v, &pts).then(|| rgb(0xFFCF3A))
         }
         Glyph::Drop => {
-            let inside = circle(u, v, 0.0, 0.25, 0.62) || (v < 0.25 && v > -0.95 && u.abs() < (v + 0.95) * 0.5);
-            inside.then(|| if circle(u, v, -0.22, 0.18, 0.15) { rgb(0xDDF4FF) } else { rgb(0x3FA2E8) })
+            let inside = circle(u, v, 0.0, 0.25, 0.62)
+                || (v < 0.25 && v > -0.95 && u.abs() < (v + 0.95) * 0.5);
+            inside.then(|| {
+                if circle(u, v, -0.22, 0.18, 0.15) {
+                    rgb(0xDDF4FF)
+                } else {
+                    rgb(0x3FA2E8)
+                }
+            })
         }
         Glyph::Spring => {
             // Cinco pétalas em volta do centro, a primeira para cima (−1,57 rad ≈ −π/2).
             for i in 0..5 {
                 let a = i as f32 * std::f32::consts::TAU / 5.0 - 1.57;
-                if circle(u, v, a.cos() * 0.48, a.sin() * 0.48, 0.38) && !circle(u, v, 0.0, 0.0, 0.22) {
+                if circle(u, v, a.cos() * 0.48, a.sin() * 0.48, 0.38)
+                    && !circle(u, v, 0.0, 0.0, 0.22)
+                {
                     return Some(rgb(0xF59AC0));
                 }
             }
@@ -1226,16 +1434,29 @@ fn glyph_color(g: Glyph, u: f32, v: f32) -> Option<[f32; 4]> {
             // Oito raios: segmentos do raio 0,64 ao 0,92.
             for i in 0..8 {
                 let a = i as f32 * std::f32::consts::TAU / 8.0;
-                if seg_dist(u, v, (a.cos() * 0.64, a.sin() * 0.64), (a.cos() * 0.92, a.sin() * 0.92)) < 0.09 {
+                if seg_dist(
+                    u,
+                    v,
+                    (a.cos() * 0.64, a.sin() * 0.64),
+                    (a.cos() * 0.92, a.sin() * 0.92),
+                ) < 0.09
+                {
                     return Some(rgb(0xFFA928));
                 }
             }
             None
         }
         Glyph::Autumn => {
-            let (x, y) = ((u + v) * std::f32::consts::FRAC_1_SQRT_2, (v - u) * std::f32::consts::FRAC_1_SQRT_2);
+            let (x, y) = (
+                (u + v) * std::f32::consts::FRAC_1_SQRT_2,
+                (v - u) * std::f32::consts::FRAC_1_SQRT_2,
+            );
             if (x / 0.92).powi(2) + (y / 0.52).powi(2) <= 1.0 {
-                return Some(if y.abs() < 0.05 { rgb(0x9A3E12) } else { rgb(0xE0722A) });
+                return Some(if y.abs() < 0.05 {
+                    rgb(0x9A3E12)
+                } else {
+                    rgb(0xE0722A)
+                });
             }
             (seg_dist(u, v, (0.5, 0.5), (0.85, 0.85)) < 0.07).then(|| rgb(0x7A4A22))
         }
@@ -1271,7 +1492,11 @@ fn glyph_color(g: Glyph, u: f32, v: f32) -> Option<[f32; 4]> {
             circle(u, v, 0.62, -0.5, 0.2).then(|| rgb(0xF59AC0))
         }
         Glyph::Rain => {
-            if circle(u, v, -0.3, -0.2, 0.38) || circle(u, v, 0.2, -0.35, 0.45) || circle(u, v, 0.55, -0.05, 0.3) || (v > -0.2 && v < 0.12 && u > -0.65 && u < 0.8) {
+            if circle(u, v, -0.3, -0.2, 0.38)
+                || circle(u, v, 0.2, -0.35, 0.45)
+                || circle(u, v, 0.55, -0.05, 0.3)
+                || (v > -0.2 && v < 0.12 && u > -0.65 && u < 0.8)
+            {
                 return Some(rgb(0xB9C6D6));
             }
             for x0 in [-0.45f32, 0.05, 0.5] {
@@ -1283,27 +1508,42 @@ fn glyph_color(g: Glyph, u: f32, v: f32) -> Option<[f32; 4]> {
         }
         Glyph::Lock => {
             if u.abs() < 0.62 && v > -0.1 && v < 0.85 {
-                return Some(if circle(u, v, 0.0, 0.32, 0.13) { rgb(0x5B4632) } else { rgb(0xC99A42) });
+                return Some(if circle(u, v, 0.0, 0.32, 0.13) {
+                    rgb(0x5B4632)
+                } else {
+                    rgb(0xC99A42)
+                });
             }
             let d = (u * u + (v + 0.12).powi(2)).sqrt();
             (v < -0.05 && d > 0.3 && d < 0.48).then(|| rgb(0x8E8A84))
         }
         Glyph::Pin => {
-            let inside = circle(u, v, 0.0, -0.3, 0.52) || (v > -0.3 && v < 0.92 && u.abs() < (0.92 - v) * 0.42);
-            inside.then(|| if circle(u, v, 0.0, -0.3, 0.2) { rgb(0xFFF2E0) } else { rgb(0xE0533D) })
+            let inside = circle(u, v, 0.0, -0.3, 0.52)
+                || (v > -0.3 && v < 0.92 && u.abs() < (0.92 - v) * 0.42);
+            inside.then(|| {
+                if circle(u, v, 0.0, -0.3, 0.2) {
+                    rgb(0xFFF2E0)
+                } else {
+                    rgb(0xE0533D)
+                }
+            })
         }
         Glyph::Clock => {
             if !circle(u, v, 0.0, 0.0, 0.9) {
                 None
             } else if !circle(u, v, 0.0, 0.0, 0.72) {
                 Some(rgb(0xC9925A))
-            } else if seg_dist(u, v, (0.0, 0.0), (0.0, -0.5)) < 0.08 || seg_dist(u, v, (0.0, 0.0), (0.38, 0.0)) < 0.08 {
+            } else if seg_dist(u, v, (0.0, 0.0), (0.0, -0.5)) < 0.08
+                || seg_dist(u, v, (0.0, 0.0), (0.38, 0.0)) < 0.08
+            {
                 Some(rgb(0x5B4632))
             } else {
                 Some(rgb(0xFFF6E6))
             }
         }
-        Glyph::Check => (seg_dist(u, v, (-0.6, 0.0), (-0.15, 0.5)) < 0.14 || seg_dist(u, v, (-0.15, 0.5), (0.65, -0.55)) < 0.14).then(|| rgb(0x3E9B4B)),
+        Glyph::Check => (seg_dist(u, v, (-0.6, 0.0), (-0.15, 0.5)) < 0.14
+            || seg_dist(u, v, (-0.15, 0.5), (0.65, -0.55)) < 0.14)
+            .then(|| rgb(0x3E9B4B)),
     }
 }
 
@@ -1346,25 +1586,59 @@ mod tests {
     fn pointer_app() -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, InputPlugin));
-        app.init_resource::<UiState>().init_resource::<PendingActions>().init_resource::<TouchGesture>().insert_resource(UiScale(1.0));
+        app.init_resource::<UiState>()
+            .init_resource::<PendingActions>()
+            .init_resource::<TouchGesture>()
+            .insert_resource(UiScale(1.0));
         app.add_systems(Update, ui_pointer_system);
-        let over = RelativeCursorPosition { cursor_over: true, normalized: Some(Vec2::splat(0.5)) };
-        let node = ComputedNode { size: Vec2::new(400.0, 300.0), content_size: Vec2::new(400.0, 1000.0), inverse_scale_factor: 1.0, ..Default::default() };
-        let column = app.world_mut().spawn((UiScroll, over, node, ScrollPosition::default())).id();
-        app.world_mut().spawn((UiButton { action: Action::CloseAll, layer: 2, enabled: true, kind: BtnKind::Primary }, over, InheritedVisibility::VISIBLE, BackgroundColor::default()));
+        let over = RelativeCursorPosition {
+            cursor_over: true,
+            normalized: Some(Vec2::splat(0.5)),
+        };
+        let node = ComputedNode {
+            size: Vec2::new(400.0, 300.0),
+            content_size: Vec2::new(400.0, 1000.0),
+            inverse_scale_factor: 1.0,
+            ..Default::default()
+        };
+        let column = app
+            .world_mut()
+            .spawn((UiScroll, over, node, ScrollPosition::default()))
+            .id();
+        app.world_mut().spawn((
+            UiButton {
+                action: Action::CloseAll,
+                layer: 2,
+                enabled: true,
+                kind: BtnKind::Primary,
+            },
+            over,
+            InheritedVisibility::VISIBLE,
+            BackgroundColor::default(),
+        ));
         (app, column)
     }
 
     /// Envia uma mensagem de toque (dedo de id 7) na fase e posição dadas e roda um quadro.
     fn finger(app: &mut App, phase: TouchPhase, x: f32, y: f32) {
-        app.world_mut().write_message(TouchInput { phase, position: Vec2::new(x, y), window: Entity::PLACEHOLDER, force: None, id: 7 });
+        app.world_mut().write_message(TouchInput {
+            phase,
+            position: Vec2::new(x, y),
+            window: Entity::PLACEHOLDER,
+            force: None,
+            id: 7,
+        });
         app.update();
     }
 
     /// Pressiona e solta o botão esquerdo do mouse, um quadro para cada.
     fn mouse_click(app: &mut App) {
         for state in [ButtonState::Pressed, ButtonState::Released] {
-            app.world_mut().write_message(MouseButtonInput { button: MouseButton::Left, state, window: Entity::PLACEHOLDER });
+            app.world_mut().write_message(MouseButtonInput {
+                button: MouseButton::Left,
+                state,
+                window: Entity::PLACEHOLDER,
+            });
             app.update();
         }
     }
@@ -1384,8 +1658,14 @@ mod tests {
     fn a_tap_fires_when_the_finger_lifts() {
         let (mut app, column) = pointer_app();
         finger(&mut app, TouchPhase::Started, 100.0, 100.0);
-        assert!(fired(&mut app).is_empty(), "nothing fires while the finger is down");
-        assert!(app.world().resource::<UiState>().click_consumed, "the press never reaches the world");
+        assert!(
+            fired(&mut app).is_empty(),
+            "nothing fires while the finger is down"
+        );
+        assert!(
+            app.world().resource::<UiState>().click_consumed,
+            "the press never reaches the world"
+        );
         finger(&mut app, TouchPhase::Moved, 104.0, 97.0); // um toque trêmulo ainda é um toque
         finger(&mut app, TouchPhase::Ended, 104.0, 97.0);
         assert_eq!(fired(&mut app), vec![Action::CloseAll]);
@@ -1399,9 +1679,17 @@ mod tests {
         finger(&mut app, TouchPhase::Started, 100.0, 250.0);
         finger(&mut app, TouchPhase::Moved, 100.0, 230.0);
         finger(&mut app, TouchPhase::Moved, 100.0, 100.0);
-        assert_eq!(scroll(&app, column), 150.0, "the content follows the finger");
+        assert_eq!(
+            scroll(&app, column),
+            150.0,
+            "the content follows the finger"
+        );
         finger(&mut app, TouchPhase::Moved, 100.0, -2000.0);
-        assert_eq!(scroll(&app, column), 700.0, "clamped at the end of the content (1000 − 300)");
+        assert_eq!(
+            scroll(&app, column),
+            700.0,
+            "clamped at the end of the content (1000 − 300)"
+        );
         finger(&mut app, TouchPhase::Ended, 100.0, -2000.0);
         assert!(fired(&mut app).is_empty(), "a drag is not a tap");
 
@@ -1409,7 +1697,11 @@ mod tests {
         app.insert_resource(UiScale(2.0));
         finger(&mut app, TouchPhase::Started, 100.0, 100.0);
         finger(&mut app, TouchPhase::Moved, 100.0, 300.0);
-        assert_eq!(scroll(&app, column), 600.0, "200 window pixels are 100 UI pixels at 2×");
+        assert_eq!(
+            scroll(&app, column),
+            600.0,
+            "200 window pixels are 100 UI pixels at 2×"
+        );
         finger(&mut app, TouchPhase::Moved, 100.0, 5000.0);
         finger(&mut app, TouchPhase::Ended, 100.0, 5000.0);
         assert_eq!(scroll(&app, column), 0.0);
@@ -1423,18 +1715,39 @@ mod tests {
         finger(&mut app, TouchPhase::Started, 100.0, 100.0);
         // O painel é reconstruído (o texto mudou): o botão antigo some e um idêntico volta, ainda
         // invisível neste quadro.
-        let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<UiButton>>().iter(app.world()).collect();
+        let old: Vec<Entity> = app
+            .world_mut()
+            .query_filtered::<Entity, With<UiButton>>()
+            .iter(app.world())
+            .collect();
         for e in old {
             app.world_mut().despawn(e);
         }
-        let over = RelativeCursorPosition { cursor_over: true, normalized: Some(Vec2::splat(0.5)) };
-        app.world_mut().spawn((UiButton { action: Action::CloseAll, layer: 2, enabled: true, kind: BtnKind::Primary }, over, InheritedVisibility::HIDDEN, BackgroundColor::default()));
+        let over = RelativeCursorPosition {
+            cursor_over: true,
+            normalized: Some(Vec2::splat(0.5)),
+        };
+        app.world_mut().spawn((
+            UiButton {
+                action: Action::CloseAll,
+                layer: 2,
+                enabled: true,
+                kind: BtnKind::Primary,
+            },
+            over,
+            InheritedVisibility::HIDDEN,
+            BackgroundColor::default(),
+        ));
         finger(&mut app, TouchPhase::Ended, 100.0, 100.0);
         assert_eq!(fired(&mut app), vec![Action::CloseAll]);
 
         // Um botão que sumiu (o painel fechou) não dispara.
         finger(&mut app, TouchPhase::Started, 100.0, 100.0);
-        let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<UiButton>>().iter(app.world()).collect();
+        let old: Vec<Entity> = app
+            .world_mut()
+            .query_filtered::<Entity, With<UiButton>>()
+            .iter(app.world())
+            .collect();
         for e in old {
             app.world_mut().despawn(e);
         }
@@ -1452,11 +1765,22 @@ mod tests {
         assert_eq!(fired(&mut app), vec![Action::CloseAll]);
         // Logo depois do levantar chega a cópia de mouse que o sistema faz do toque: não é
         // um 2º clique.
-        app.world_mut().write_message(MouseButtonInput { button: MouseButton::Left, state: ButtonState::Pressed, window: Entity::PLACEHOLDER });
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window: Entity::PLACEHOLDER,
+        });
         app.update();
         assert!(fired(&mut app).is_empty());
-        assert!(app.world().resource::<UiState>().click_consumed, "and it does not reach the world either");
-        app.world_mut().write_message(MouseButtonInput { button: MouseButton::Left, state: ButtonState::Released, window: Entity::PLACEHOLDER });
+        assert!(
+            app.world().resource::<UiState>().click_consumed,
+            "and it does not reach the world either"
+        );
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Released,
+            window: Entity::PLACEHOLDER,
+        });
         app.update();
         // Um clique de mouse de verdade, mais tarde, dispara ao pressionar.
         app.world_mut().resource_mut::<TouchGesture>().last_lift = Some(-10.0);
@@ -1467,7 +1791,10 @@ mod tests {
     /// `clean` remove emoji e mantém os acentos e a pontuação do português.
     #[test]
     fn clean_strips_emoji_but_keeps_portuguese() {
-        assert_eq!(clean("✨ Enxada aprimorada para Cobre!"), "Enxada aprimorada para Cobre!");
+        assert_eq!(
+            clean("✨ Enxada aprimorada para Cobre!"),
+            "Enxada aprimorada para Cobre!"
+        );
         assert_eq!(clean("Coração • Ação — Pão"), "Coração • Ação — Pão");
         assert_eq!(clean("🌅 Novo dia\n💾 Salvo"), "Novo dia\nSalvo");
     }

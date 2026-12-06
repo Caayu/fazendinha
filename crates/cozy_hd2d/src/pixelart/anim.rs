@@ -119,7 +119,10 @@ impl Clip {
     /// Os laços são os estados que duram enquanto a simulação estiver neles (parado, andando,
     /// esperando/fisgando/recolhendo o peixe).
     pub fn looping(self) -> bool {
-        matches!(self, Clip::Idle | Clip::Walk | Clip::FishWait | Clip::FishBite | Clip::FishReel)
+        matches!(
+            self,
+            Clip::Idle | Clip::Walk | Clip::FishWait | Clip::FishBite | Clip::FishReel
+        )
     }
 
     /// Tabela de quadros do clipe: um par `(u, hold)` por quadro.
@@ -136,18 +139,102 @@ impl Clip {
     pub fn frames(self) -> &'static [(f32, f32)] {
         match self {
             Clip::Idle => &[(0.0, 0.55), (0.25, 0.55), (0.5, 0.55), (0.75, 0.55)],
-            Clip::Walk => &[(0.0, 0.062), (0.125, 0.062), (0.25, 0.062), (0.375, 0.062), (0.5, 0.062), (0.625, 0.062), (0.75, 0.062), (0.875, 0.062)],
+            Clip::Walk => &[
+                (0.0, 0.062),
+                (0.125, 0.062),
+                (0.25, 0.062),
+                (0.375, 0.062),
+                (0.5, 0.062),
+                (0.625, 0.062),
+                (0.75, 0.062),
+                (0.875, 0.062),
+            ],
             // pronto, erguer, antecipação segurada, borrão, IMPACTO segurado, assentar,
             // recuperar ×2
-            Clip::Hoe | Clip::Axe | Clip::Pickaxe => &[(0.0, 0.035), (0.15, 0.05), (0.28, 0.09), (0.39, 0.035), (0.48, 0.085), (0.58, 0.06), (0.78, 0.05), (1.0, 0.04)],
-            Clip::Scythe => &[(0.0, 0.035), (0.16, 0.05), (0.3, 0.08), (0.41, 0.035), (0.5, 0.07), (0.62, 0.06), (0.8, 0.05), (1.0, 0.04)],
-            Clip::Water => &[(0.0, 0.04), (0.15, 0.05), (0.3, 0.06), (0.44, 0.1), (0.6, 0.1), (0.74, 0.08), (0.88, 0.05), (1.0, 0.04)],
-            Clip::Plant => &[(0.0, 0.04), (0.18, 0.06), (0.34, 0.08), (0.46, 0.07), (0.58, 0.07), (0.78, 0.06), (1.0, 0.04)],
-            Clip::Harvest => &[(0.0, 0.04), (0.16, 0.05), (0.3, 0.08), (0.38, 0.05), (0.47, 0.06), (0.56, 0.16), (0.74, 0.16), (0.88, 0.07), (1.0, 0.05)],
-            Clip::Interact => &[(0.0, 0.04), (0.3, 0.06), (0.55, 0.1), (0.8, 0.06), (1.0, 0.04)],
-            Clip::Care | Clip::Shear | Clip::Milk => &[(0.0, 0.05), (0.2, 0.07), (0.36, 0.09), (0.52, 0.09), (0.68, 0.09), (0.84, 0.07), (1.0, 0.05)],
-            Clip::Eat => &[(0.0, 0.05), (0.2, 0.08), (0.38, 0.12), (0.52, 0.12), (0.66, 0.12), (0.8, 0.1), (1.0, 0.06)],
-            Clip::Cast => &[(0.0, 0.04), (0.18, 0.06), (0.34, 0.12), (0.44, 0.035), (0.52, 0.07), (0.7, 0.08), (1.0, 0.06)],
+            Clip::Hoe | Clip::Axe | Clip::Pickaxe => &[
+                (0.0, 0.035),
+                (0.15, 0.05),
+                (0.28, 0.09),
+                (0.39, 0.035),
+                (0.48, 0.085),
+                (0.58, 0.06),
+                (0.78, 0.05),
+                (1.0, 0.04),
+            ],
+            Clip::Scythe => &[
+                (0.0, 0.035),
+                (0.16, 0.05),
+                (0.3, 0.08),
+                (0.41, 0.035),
+                (0.5, 0.07),
+                (0.62, 0.06),
+                (0.8, 0.05),
+                (1.0, 0.04),
+            ],
+            Clip::Water => &[
+                (0.0, 0.04),
+                (0.15, 0.05),
+                (0.3, 0.06),
+                (0.44, 0.1),
+                (0.6, 0.1),
+                (0.74, 0.08),
+                (0.88, 0.05),
+                (1.0, 0.04),
+            ],
+            Clip::Plant => &[
+                (0.0, 0.04),
+                (0.18, 0.06),
+                (0.34, 0.08),
+                (0.46, 0.07),
+                (0.58, 0.07),
+                (0.78, 0.06),
+                (1.0, 0.04),
+            ],
+            Clip::Harvest => &[
+                (0.0, 0.04),
+                (0.16, 0.05),
+                (0.3, 0.08),
+                (0.38, 0.05),
+                (0.47, 0.06),
+                (0.56, 0.16),
+                (0.74, 0.16),
+                (0.88, 0.07),
+                (1.0, 0.05),
+            ],
+            Clip::Interact => &[
+                (0.0, 0.04),
+                (0.3, 0.06),
+                (0.55, 0.1),
+                (0.8, 0.06),
+                (1.0, 0.04),
+            ],
+            Clip::Care | Clip::Shear | Clip::Milk => &[
+                (0.0, 0.05),
+                (0.2, 0.07),
+                (0.36, 0.09),
+                (0.52, 0.09),
+                (0.68, 0.09),
+                (0.84, 0.07),
+                (1.0, 0.05),
+            ],
+            Clip::Eat => &[
+                (0.0, 0.05),
+                (0.2, 0.08),
+                (0.38, 0.12),
+                (0.52, 0.12),
+                (0.66, 0.12),
+                (0.8, 0.1),
+                (1.0, 0.06),
+            ],
+            Clip::Cast => &[
+                (0.0, 0.04),
+                (0.18, 0.06),
+                (0.34, 0.12),
+                (0.44, 0.035),
+                (0.52, 0.07),
+                (0.7, 0.08),
+                (1.0, 0.06),
+            ],
             Clip::FishWait => &[(0.0, 0.7), (0.5, 0.7)],
             Clip::FishBite => &[(0.0, 0.09), (0.5, 0.09)],
             Clip::FishReel => &[(0.0, 0.08), (0.25, 0.08), (0.5, 0.08), (0.75, 0.08)],
@@ -192,7 +279,11 @@ impl Clip {
     pub fn frame_at(self, t: f32) -> u8 {
         let frames = self.frames();
         let total = self.duration();
-        let mut t = if self.looping() { t.rem_euclid(total) } else { t.min(total - 1e-4) };
+        let mut t = if self.looping() {
+            t.rem_euclid(total)
+        } else {
+            t.min(total - 1e-4)
+        };
         for (i, f) in frames.iter().enumerate() {
             if t < f.1 {
                 return i as u8;
@@ -284,7 +375,16 @@ fn sagittal(theta: f32, lateral: f32) -> (Vec3, Vec3) {
 
 /// Monta uma `ToolPose` com os campos opcionais no padrão (sem borrão, sem despejar, vara reta).
 fn tool(kind: ToolKind, grip: Vec3, axis: Vec3, edge: Vec3, tier: u8) -> ToolPose {
-    ToolPose { kind, grip, axis, edge, smear_from: None, tier, pouring: false, bend: 0.0 }
+    ToolPose {
+        kind,
+        grip,
+        axis,
+        edge,
+        smear_from: None,
+        tier,
+        pouring: false,
+        bend: 0.0,
+    }
 }
 
 /// Pose do quadro `frame` do clipe `clip`, olhando para `dir` (0 baixo, 1 cima, 2 esquerda,
@@ -388,7 +488,11 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
                 // do eixo erguido até o eixo atual.
                 let t = ease_in(seg(u, 0.28, 0.48));
                 let th = lerp(raise, strike, t);
-                let s = if u > 0.3 && u < 0.47 { Some(sagittal(deg(raise), 0.45).0) } else { None };
+                let s = if u > 0.3 && u < 0.47 {
+                    Some(sagittal(deg(raise), 0.45).0)
+                } else {
+                    None
+                };
                 (th, lerp3(high, low, t), s)
             } else if u <= 0.58 {
                 // Ricochete do impacto: o cabo sobe 5° e volta (meia onda de seno).
@@ -444,7 +548,14 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
                 (lerp(ready_a, wind, smooth(seg(u, 0.0, 0.3))), None)
             } else if u <= 0.5 {
                 let t = ease_in(seg(u, 0.3, 0.5));
-                (lerp(wind, end, t), if u > 0.32 && u < 0.49 { Some(scythe_axis(deg(wind))) } else { None })
+                (
+                    lerp(wind, end, t),
+                    if u > 0.32 && u < 0.49 {
+                        Some(scythe_axis(deg(wind)))
+                    } else {
+                        None
+                    },
+                )
             } else if u <= 0.62 {
                 (end + 6.0 * seg(u, 0.5, 0.62), None)
             } else {
@@ -472,8 +583,16 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             p.sway = 1.0 * wind_k - 1.0 * cut;
             p.foot_r = Vec3::new(3.0, 0.0, 1.0);
             p.foot_l = Vec3::new(-2.8, 0.0, -1.0);
-            p.eyes = if u > 0.12 && u < 0.62 { Eyes::Focus } else { Eyes::Open };
-            p.mouth = if (0.42..0.64).contains(&u) { Mouth::Effort } else { Mouth::Neutral };
+            p.eyes = if u > 0.12 && u < 0.62 {
+                Eyes::Focus
+            } else {
+                Eyes::Open
+            };
+            p.mouth = if (0.42..0.64).contains(&u) {
+                Mouth::Effort
+            } else {
+                Mouth::Neutral
+            };
         }
         Clip::Water => {
             // Pesos: `lift` ergue o regador à frente; `tilt_k` o inclina até 52°.
@@ -494,14 +613,20 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             p.lean = 1.2 * lift;
             p.crouch = 0.12 * tilt_k;
             p.head = Vec3::new(0.3, -0.6 * tilt_k, 0.4 * tilt_k);
-            p.eyes = if tilt_k > 0.5 { Eyes::Focus } else { Eyes::Open };
+            p.eyes = if tilt_k > 0.5 {
+                Eyes::Focus
+            } else {
+                Eyes::Open
+            };
             p.mouth = Mouth::Smile;
         }
         Clip::Plant => {
             // `bend`: peso do agachamento; `shake`: duas sacudidas do saquinho (dois ciclos de
             // seno no trecho 0,32–0,64), com entrada e saída suaves.
             let bend = smooth(seg(u, 0.0, 0.32)) * (1.0 - smooth(seg(u, 0.66, 1.0)));
-            let shake = (seg(u, 0.32, 0.64) * std::f32::consts::TAU * 2.0).sin() * (1.0 - seg(u, 0.6, 0.7)) * seg(u, 0.3, 0.36);
+            let shake = (seg(u, 0.32, 0.64) * std::f32::consts::TAU * 2.0).sin()
+                * (1.0 - seg(u, 0.6, 0.7))
+                * seg(u, 0.3, 0.36);
             // Ajoelha o bastante para a mão do saquinho chegar logo acima do solo (um braço
             // esticado além do comprimento deixaria o saquinho flutuando sob a mão).
             let reach = Vec3::new(2.8 + 1.3 * shake, 10.6 + 0.6 * shake.abs(), 6.2);
@@ -538,10 +663,15 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             // Mão esquerda espelhada (x invertido): as duas mãos seguram a planta juntas.
             p.hand_l = Vec3::new(-hr.x, hr.y, hr.z);
             p.crouch = (0.85 * down) * (1.0 - pull) + 0.25 * pull * (1.0 - rise);
-            p.lean = 3.0 * down * (1.0 - pull) + 1.0 * pull * (1.0 - rise) - 0.6 * rise * (1.0 - back);
+            p.lean =
+                3.0 * down * (1.0 - pull) + 1.0 * pull * (1.0 - rise) - 0.6 * rise * (1.0 - back);
             p.squash = -0.5 * pull * (1.0 - rise) + 0.2 * down * (1.0 - pull);
             p.bob = 0.8 * rise * (1.0 - seg(u, 0.56, 0.7)) + 0.2 * rise * (1.0 - back);
-            p.head = Vec3::new(0.0, -down * (1.0 - pull) + 0.6 * rise * (1.0 - back), 0.7 * down * (1.0 - pull));
+            p.head = Vec3::new(
+                0.0,
+                -down * (1.0 - pull) + 0.6 * rise * (1.0 - back),
+                0.7 * down * (1.0 - pull),
+            );
             p.hair_lag = -rise * (1.0 - seg(u, 0.56, 0.7)) + 0.8 * pull;
             p.eyes = if (0.47..0.9).contains(&u) {
                 Eyes::Happy
@@ -560,7 +690,8 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
         }
         Clip::Interact => {
             // Alcance: `sin` de um quarto de onda é um ease-out (rápido no início, freia no fim).
-            let r = (seg(u, 0.0, 0.55) * std::f32::consts::PI * 0.5).sin() * (1.0 - smooth(seg(u, 0.6, 1.0)));
+            let r = (seg(u, 0.0, 0.55) * std::f32::consts::PI * 0.5).sin()
+                * (1.0 - smooth(seg(u, 0.6, 1.0)));
             p.hand_r = lerp3(Pose::rest(dir).hand_r, Vec3::new(3.2, 18.0, 8.4), r);
             p.lean = 1.0 * r;
             p.head = Vec3::new(0.0, 0.0, 0.4 * r);
@@ -579,7 +710,19 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             };
             let grip = lerp3(Pose::rest(dir).hand_r, target, k);
             p.hand_r = grip;
-            p.hand_l = lerp3(Pose::rest(dir).hand_l, Vec3::new(-3.0, 9.6 + if clip == Clip::Milk { 1.0 * (1.0 - stroke.abs()) } else { 0.0 }, 6.6), k * 0.8);
+            p.hand_l = lerp3(
+                Pose::rest(dir).hand_l,
+                Vec3::new(
+                    -3.0,
+                    9.6 + if clip == Clip::Milk {
+                        1.0 * (1.0 - stroke.abs())
+                    } else {
+                        0.0
+                    },
+                    6.6,
+                ),
+                k * 0.8,
+            );
             p.crouch = (match clip {
                 Clip::Milk => 0.75,
                 Clip::Shear => 0.55,
@@ -590,8 +733,20 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             // A tesoura fica na mão; o balde da ordenha fica no chão à frente (seu `grip` é a alça,
             // não a mão), por isso o teste de "ferramenta na mão" abre exceção para ele.
             p.tool = match clip {
-                Clip::Shear => Some(tool(ToolKind::Shears, grip, Vec3::new(-0.3, 0.2, 1.0).normalize(), Vec3::X, tier)),
-                Clip::Milk => Some(tool(ToolKind::Bucket, Vec3::new(0.0, 2.6 * k + 1.0, 6.0), Vec3::Y, Vec3::Z, tier)),
+                Clip::Shear => Some(tool(
+                    ToolKind::Shears,
+                    grip,
+                    Vec3::new(-0.3, 0.2, 1.0).normalize(),
+                    Vec3::X,
+                    tier,
+                )),
+                Clip::Milk => Some(tool(
+                    ToolKind::Bucket,
+                    Vec3::new(0.0, 2.6 * k + 1.0, 6.0),
+                    Vec3::Y,
+                    Vec3::Z,
+                    tier,
+                )),
                 _ => None,
             };
             p.eyes = if k > 0.5 { Eyes::Happy } else { Eyes::Open };
@@ -616,7 +771,9 @@ pub fn sample(clip: Clip, u: f32, dir: u8, extra: Extra) -> Pose {
             };
             p.squash = 0.15 * k;
         }
-        Clip::Cast | Clip::FishWait | Clip::FishBite | Clip::FishReel | Clip::Catch => fishing(&mut p, clip, u, dir, tier),
+        Clip::Cast | Clip::FishWait | Clip::FishBite | Clip::FishReel | Clip::Catch => {
+            fishing(&mut p, clip, u, dir, tier)
+        }
     }
     p
 }
@@ -645,14 +802,33 @@ fn fishing(p: &mut Pose, clip: Clip, u: f32, dir: u8, tier: u8) {
         Clip::Cast => {
             if u <= 0.34 {
                 let t = smooth(seg(u, 0.0, 0.34));
-                (lerp(30.0, 122.0, t), lerp3(rest_grip, Vec3::new(3.2, 30.0, -1.0), t), 0.0, None)
+                (
+                    lerp(30.0, 122.0, t),
+                    lerp3(rest_grip, Vec3::new(3.2, 30.0, -1.0), t),
+                    0.0,
+                    None,
+                )
             } else if u <= 0.52 {
                 let t = ease_in(seg(u, 0.34, 0.52));
-                let s = if u > 0.36 && u < 0.5 { Some(sagittal(deg(122.0), 0.18).0) } else { None };
-                (lerp(122.0, 14.0, t), lerp3(Vec3::new(3.2, 30.0, -1.0), Vec3::new(2.4, 18.5, 7.0), t), 0.3 * t, s)
+                let s = if u > 0.36 && u < 0.5 {
+                    Some(sagittal(deg(122.0), 0.18).0)
+                } else {
+                    None
+                };
+                (
+                    lerp(122.0, 14.0, t),
+                    lerp3(Vec3::new(3.2, 30.0, -1.0), Vec3::new(2.4, 18.5, 7.0), t),
+                    0.3 * t,
+                    s,
+                )
             } else {
                 let t = ease_out(seg(u, 0.52, 1.0));
-                (lerp(14.0, 28.0, t), lerp3(Vec3::new(2.4, 18.5, 7.0), rest_grip, t), 0.3 * (1.0 - t), None)
+                (
+                    lerp(14.0, 28.0, t),
+                    lerp3(Vec3::new(2.4, 18.5, 7.0), rest_grip, t),
+                    0.3 * (1.0 - t),
+                    None,
+                )
             }
         }
         // Espera: a vara oscila ±1,5° com a respiração, quase reta.
@@ -663,17 +839,32 @@ fn fishing(p: &mut Pose, clip: Clip, u: f32, dir: u8, tier: u8) {
         // Fisgada: dois quadros alternando tranco (vara mais alta e mais curvada) e alívio.
         Clip::FishBite => {
             let j = if u < 0.5 { 1.0 } else { 0.0 };
-            (36.0 + 4.0 * j, rest_grip + Vec3::new(0.0, 0.6 * j, -0.6 * j), 0.55 + 0.3 * j, None)
+            (
+                36.0 + 4.0 * j,
+                rest_grip + Vec3::new(0.0, 0.6 * j, -0.6 * j),
+                0.55 + 0.3 * j,
+                None,
+            )
         }
         // Recolhendo: ângulo e curvatura oscilam fora de fase (seno e cosseno) enquanto puxa.
         Clip::FishReel => {
             let a = u * std::f32::consts::TAU;
-            (40.0 + 4.0 * a.sin(), rest_grip + Vec3::new(0.0, 1.0, -1.0), 0.55 + 0.3 * a.cos(), None)
+            (
+                40.0 + 4.0 * a.sin(),
+                rest_grip + Vec3::new(0.0, 1.0, -1.0),
+                0.55 + 0.3 * a.cos(),
+                None,
+            )
         }
         // `Catch`: ergue a vara a 78° enquanto a mão esquerda mostra o peixe.
         _ => {
             let t = smooth(seg(u, 0.0, 0.4)) * (1.0 - smooth(seg(u, 0.75, 1.0)));
-            (lerp(30.0, 78.0, t), lerp3(rest_grip, Vec3::new(4.4, 26.0, 2.0), t), 0.2 * t, None)
+            (
+                lerp(30.0, 78.0, t),
+                lerp3(rest_grip, Vec3::new(4.4, 26.0, 2.0), t),
+                0.2 * t,
+                None,
+            )
         }
     };
     let (axis, edge) = sagittal(deg(th), 0.18);
@@ -688,7 +879,8 @@ fn fishing(p: &mut Pose, clip: Clip, u: f32, dir: u8, tier: u8) {
         Clip::FishReel => {
             // A mão esquerda gira a manivela da carretilha em círculos de raio 1,2 px.
             let a = u * std::f32::consts::TAU;
-            p.hand_l = grip + axis * 0.8 + Vec3::new(-1.6 + 1.2 * a.cos(), -1.4 + 1.2 * a.sin(), 0.0);
+            p.hand_l =
+                grip + axis * 0.8 + Vec3::new(-1.6 + 1.2 * a.cos(), -1.4 + 1.2 * a.sin(), 0.0);
             p.lean = -1.2;
             p.crouch = 0.18;
             p.eyes = Eyes::Focus;
@@ -716,7 +908,11 @@ fn fishing(p: &mut Pose, clip: Clip, u: f32, dir: u8, tier: u8) {
             p.squash = -0.4 * up + 0.4 * snap;
             p.hair_lag = 1.2 * snap - 0.6 * up;
             p.eyes = if up > 0.3 { Eyes::Focus } else { Eyes::Open };
-            p.mouth = if snap > 0.3 { Mouth::Open } else { Mouth::Neutral };
+            p.mouth = if snap > 0.3 {
+                Mouth::Open
+            } else {
+                Mouth::Neutral
+            };
         }
         _ => {
             p.eyes = Eyes::Open;

@@ -35,7 +35,9 @@
 //! `anim_phase`, emoção).
 
 use super::*;
-use crate::traffic::{keep_clear_at, Blocker, Yield, YIELD_SECS, YIELD_SPEED_LARGE, YIELD_SPEED_SMALL};
+use crate::traffic::{
+    keep_clear_at, Blocker, Yield, YIELD_SECS, YIELD_SPEED_LARGE, YIELD_SPEED_SMALL,
+};
 
 impl Game {
     /// Põe cada animal no mapa certo: abrigado com chuva ou a partir das 18:30, no pasto senão.
@@ -80,7 +82,11 @@ impl Game {
     ///
     /// Galinha 5, vaca e ovelha 8 (um quadrado de 10 ou 16 px de lado).
     pub(super) fn animal_radius(kind: AnimalKind) -> f32 {
-        if kind == AnimalKind::Chicken { 5.0 } else { 8.0 }
+        if kind == AnimalKind::Chicken {
+            5.0
+        } else {
+            8.0
+        }
     }
 
     /// Caixa onde o canto do sprite de um animal pode ficar no seu mapa.
@@ -138,7 +144,11 @@ impl Game {
         let body = Self::animal_body(kind);
         let center = (self.animals[i].x + 8.0, self.animals[i].y + 8.0);
         // Velocidade (px/s) ao desviar ou sair de zona: galinhas são mais ligeiras.
-        let yield_speed = if kind == AnimalKind::Chicken { YIELD_SPEED_SMALL } else { YIELD_SPEED_LARGE };
+        let yield_speed = if kind == AnimalKind::Chicken {
+            YIELD_SPEED_SMALL
+        } else {
+            YIELD_SPEED_LARGE
+        };
 
         if let Some((Blocker::Animal(b), push_x, push_y)) = bump {
             if b == i && map == self.map {
@@ -146,8 +156,21 @@ impl Game {
                     // Ainda empurrado: segue na mesma direção (sem tremer).
                     self.traffic.animal_yield[i].timer = YIELD_SECS;
                 } else {
-                    let d = self.pick_sidestep(map, center, (push_x, push_y), (self.px, self.py), radius, body, Some(i), None);
-                    self.traffic.animal_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * yield_speed, vy: d.1 * yield_speed };
+                    let d = self.pick_sidestep(
+                        map,
+                        center,
+                        (push_x, push_y),
+                        (self.px, self.py),
+                        radius,
+                        body,
+                        Some(i),
+                        None,
+                    );
+                    self.traffic.animal_yield[i] = Yield {
+                        timer: YIELD_SECS,
+                        vx: d.0 * yield_speed,
+                        vy: d.1 * yield_speed,
+                    };
                 }
             }
         }
@@ -155,14 +178,31 @@ impl Game {
         // abra espaço. O pedido traz a direção do empurrão e o centro de quem pediu.
         if let Some((push_x, push_y, ox, oy)) = self.traffic.animal_push[i].take() {
             if self.traffic.animal_yield[i].timer <= 0.0 {
-                let d = self.pick_sidestep(map, center, (push_x, push_y), (ox, oy), radius, body, Some(i), None);
-                self.traffic.animal_yield[i] = Yield { timer: YIELD_SECS, vx: d.0 * yield_speed, vy: d.1 * yield_speed };
+                let d = self.pick_sidestep(
+                    map,
+                    center,
+                    (push_x, push_y),
+                    (ox, oy),
+                    radius,
+                    body,
+                    Some(i),
+                    None,
+                );
+                self.traffic.animal_yield[i] = Yield {
+                    timer: YIELD_SECS,
+                    vx: d.0 * yield_speed,
+                    vy: d.1 * yield_speed,
+                };
             }
         }
 
         // Os três modos da máquina de estados (enum local, só existe dentro desta função).
         // `(vx, vy)` é a velocidade deste passo, em px/s.
-        enum Mode { Yield, Leave, Wander }
+        enum Mode {
+            Yield,
+            Leave,
+            Wander,
+        }
         let (mode, vx, vy) = if self.traffic.animal_yield[i].timer > 0.0 {
             let y = &mut self.traffic.animal_yield[i];
             y.timer -= dt;
@@ -196,7 +236,11 @@ impl Game {
         let from = (a.x + 8.0, a.y + 8.0);
         let to = (next_x + 8.0, from.1);
         let into_zone = wandering && keep_clear_at(map, to.0, to.1).is_some();
-        let blocker = if into_zone { Some(Blocker::Solid) } else { self.actor_blocker(map, from, to, radius, body, Some(i), None, true) };
+        let blocker = if into_zone {
+            Some(Blocker::Solid)
+        } else {
+            self.actor_blocker(map, from, to, radius, body, Some(i), None, true)
+        };
         if blocker.is_none() {
             self.animals[i].x = next_x;
         } else if vx != 0.0 {
@@ -210,7 +254,11 @@ impl Game {
         let from = (a.x + 8.0, a.y + 8.0);
         let to = (from.0, next_y + 8.0);
         let into_zone = wandering && keep_clear_at(map, to.0, to.1).is_some();
-        let blocker = if into_zone { Some(Blocker::Solid) } else { self.actor_blocker(map, from, to, radius, body, Some(i), None, true) };
+        let blocker = if into_zone {
+            Some(Blocker::Solid)
+        } else {
+            self.actor_blocker(map, from, to, radius, body, Some(i), None, true)
+        };
         if blocker.is_none() {
             self.animals[i].y = next_y;
         } else if vy != 0.0 {
@@ -220,7 +268,8 @@ impl Game {
             }
         }
         // Travado: tentou andar e não andou em nenhum dos eixos que tentou.
-        let stuck = (vx != 0.0 || vy != 0.0) && (vx == 0.0 || blocked_x) && (vy == 0.0 || blocked_y);
+        let stuck =
+            (vx != 0.0 || vy != 0.0) && (vx == 0.0 || blocked_x) && (vy == 0.0 || blocked_y);
 
         let a = &mut self.animals[i];
         match mode {
@@ -287,7 +336,11 @@ impl Game {
         if (h & 3) == 0 {
             return (0.0, 0.0, timer);
         }
-        let speed = if a.kind == AnimalKind::Chicken { 22.0 } else { 14.0 };
+        let speed = if a.kind == AnimalKind::Chicken {
+            22.0
+        } else {
+            14.0
+        };
         let center = (a.x + 8.0, a.y + 8.0);
         let first = (h >> 8) % 8;
         for k in 0..8 {
@@ -313,16 +366,33 @@ impl Game {
     /// 3. tudo bloqueado: `(0, 0)` — espera parado até abrir espaço.
     ///
     /// Custo: até cinco chamadas a `actor_can_move`.
-    fn zone_exit_direction(&self, map: MapId, center: (f32, f32), zone: &crate::traffic::Zone, radius: f32, body: (f32, f32), i: usize) -> (f32, f32) {
+    fn zone_exit_direction(
+        &self,
+        map: MapId,
+        center: (f32, f32),
+        zone: &crate::traffic::Zone,
+        radius: f32,
+        body: (f32, f32),
+        i: usize,
+    ) -> (f32, f32) {
         let mut out = zone.leave;
         if out == (0.0, 0.0) {
             let mid = ((zone.x0 + zone.x1) * 8.0, (zone.y0 + zone.y1) * 8.0);
             let d = (center.0 - mid.0, center.1 - mid.1);
             let l = (d.0 * d.0 + d.1 * d.1).sqrt();
-            out = if l > 1e-3 { (d.0 / l, d.1 / l) } else { (0.0, 1.0) };
+            out = if l > 1e-3 {
+                (d.0 / l, d.1 / l)
+            } else {
+                (0.0, 1.0)
+            };
         }
         // Gira o vetor `d` pelo ângulo `ang` (radianos).
-        let turn = |d: (f32, f32), ang: f32| (d.0 * ang.cos() - d.1 * ang.sin(), d.0 * ang.sin() + d.1 * ang.cos());
+        let turn = |d: (f32, f32), ang: f32| {
+            (
+                d.0 * ang.cos() - d.1 * ang.sin(),
+                d.0 * ang.sin() + d.1 * ang.cos(),
+            )
+        };
         use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
         for ang in [0.0, FRAC_PI_4, -FRAC_PI_4, FRAC_PI_2, -FRAC_PI_2] {
             let d = turn(out, ang);
@@ -338,7 +408,11 @@ impl Game {
     ///
     /// Galinha 6 × 6, vaca e ovelha 9 × 8 (caixas de 12 × 12 e 18 × 16 px).
     pub(super) fn animal_body(kind: AnimalKind) -> (f32, f32) {
-        if kind == AnimalKind::Chicken { (6.0, 6.0) } else { (9.0, 8.0) }
+        if kind == AnimalKind::Chicken {
+            (6.0, 6.0)
+        } else {
+            (9.0, 8.0)
+        }
     }
 
     /// O animal mais próximo do jogador no mesmo mapa (pelo centro), a menos de `max_dist` px.
@@ -387,7 +461,10 @@ impl Game {
                 a.fed_today = true;
             }
             self.push_sfx(SFX_PLANT);
-            self.show_toast(&format!("Abasteceu o cocho! Ração disponível: {} porções 🌾", self.trough_feed));
+            self.show_toast(&format!(
+                "Abasteceu o cocho! Ração disponível: {} porções 🌾",
+                self.trough_feed
+            ));
         } else {
             self.show_toast(&format!(
                 "Cocho tem {} porções. Corte grama alta com a Foice para obter Feno!",
@@ -445,9 +522,16 @@ impl Game {
             return false;
         }
         // Olha para o animal, como `use_active_item` olha para o tile alvo.
-        let (dx, dy) = (self.animals[idx].x + 8.0 - self.px, self.animals[idx].y + 8.0 - self.py);
+        let (dx, dy) = (
+            self.animals[idx].x + 8.0 - self.px,
+            self.animals[idx].y + 8.0 - self.py,
+        );
         self.pdir = if dx.abs() > dy.abs() {
-            if dx > 0.0 { 3 } else { 2 }
+            if dx > 0.0 {
+                3
+            } else {
+                2
+            }
         } else if dy > 0.0 {
             0
         } else {
@@ -495,7 +579,11 @@ impl Game {
             self.animals[idx].affection = (self.animals[idx].affection + 15).min(500);
             self.swing_timer = 0.22;
             self.push_sfx(SFX_COW);
-            self.show_toast(&format!("Ordenhou {} e obteve {}! 🥛", self.animals[idx].name, item_name(item)));
+            self.show_toast(&format!(
+                "Ordenhou {} e obteve {}! 🥛",
+                self.animals[idx].name,
+                item_name(item)
+            ));
         }
     }
 
@@ -520,7 +608,11 @@ impl Game {
             self.animals[idx].affection = (self.animals[idx].affection + 20).min(500);
             self.swing_timer = 0.22;
             self.push_sfx(SFX_SHEEP);
-            self.show_toast(&format!("Tosquiou {} e obteve {}! 🧶", self.animals[idx].name, item_name(item)));
+            self.show_toast(&format!(
+                "Tosquiou {} e obteve {}! 🧶",
+                self.animals[idx].name,
+                item_name(item)
+            ));
         }
     }
 }

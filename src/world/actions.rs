@@ -65,22 +65,35 @@ impl Game {
         if self.map == MapId::Mine {
             let tile = self.get_tile(self.map, fx, fy);
             self.context_hint = match tile {
-                tiles::ROCK..=tiles::CRYSTAL_VEIN => "[Picareta + Espaço / Clique] Quebrar rocha".into(),
+                tiles::ROCK..=tiles::CRYSTAL_VEIN => {
+                    "[Picareta + Espaço / Clique] Quebrar rocha".into()
+                }
                 tiles::CHEST => "[E / Clique] Abrir baú de marco".into(),
-                tiles::STAIRS_SEALED => format!("Escada selada · {}/{} rochas", self.mine_broken, self.mine_stairs_needed()),
+                tiles::STAIRS_SEALED => format!(
+                    "Escada selada · {}/{} rochas",
+                    self.mine_broken,
+                    self.mine_stairs_needed()
+                ),
                 tiles::MUSHROOM => "[E / Clique] Coletar Cogumelo Luminoso".into(),
                 tiles::LIFT => "Elevador de saída · caminhe sobre ele".into(),
                 tiles::STAIRS_OPEN => "Escada revelada · caminhe sobre ela".into(),
-                _ => format!("Mina {} / {} · {}", self.mine_floor, MINE_FLOORS, crate::mine::mine_biome(self.mine_floor)),
+                _ => format!(
+                    "Mina {} / {} · {}",
+                    self.mine_floor,
+                    MINE_FLOORS,
+                    crate::mine::mine_biome(self.mine_floor)
+                ),
             };
             return;
         }
         if self.map == MapId::Mountain && self.get_tile(self.map, fx, fy) == tiles::CAVE_ENTRANCE {
-            self.context_hint.push_str("Entrada da Mina · caminhe pela abertura da caverna");
+            self.context_hint
+                .push_str("Entrada da Mina · caminhe pela abertura da caverna");
             return;
         }
         if self.map == MapId::Farmhouse && self.get_tile(self.map, fx, fy) == tiles::STOVE {
-            self.context_hint.push_str("[E / Clique] Cozinhar no fogão · [C] livro de receitas");
+            self.context_hint
+                .push_str("[E / Clique] Cozinhar no fogão · [C] livro de receitas");
             return;
         }
         // Aldeão a até 28 px (pixels da simulação) do jogador. `vendor_kind > 0` marca os
@@ -89,7 +102,8 @@ impl Game {
             let name = NPCS[nid].name;
             let held = self.inv[self.selected_slot].item;
             if NPCS[nid].vendor_kind > 0 {
-                self.context_hint.push_str(&format!("[E / Clique] Abrir Loja de {}", name));
+                self.context_hint
+                    .push_str(&format!("[E / Clique] Abrir Loja de {}", name));
             } else if held != ITEM_NONE && !item_is_tool(held) {
                 self.context_hint.push_str(&format!(
                     "[E] Conversar • [Espaço/Clique] Entregar {} para {}",
@@ -97,7 +111,8 @@ impl Game {
                     name
                 ));
             } else {
-                self.context_hint.push_str(&format!("[E / Clique] Conversar com {}", name));
+                self.context_hint
+                    .push_str(&format!("[E / Clique] Conversar com {}", name));
             }
             return;
         }
@@ -108,11 +123,17 @@ impl Game {
             let a = &self.animals[aidx];
             let held = self.inv[self.selected_slot].item;
             if a.kind == AnimalKind::Cow && held == ITEM_MILKER && a.product_ready {
-                self.context_hint.push_str(&format!("[Espaço / Clique] Ordenhar {}", a.name));
+                self.context_hint
+                    .push_str(&format!("[Espaço / Clique] Ordenhar {}", a.name));
             } else if a.kind == AnimalKind::Sheep && held == ITEM_SHEARS && a.wool_days == 0 {
-                self.context_hint.push_str(&format!("[Espaço / Clique] Tosquiar {}", a.name));
+                self.context_hint
+                    .push_str(&format!("[Espaço / Clique] Tosquiar {}", a.name));
             } else {
-                self.context_hint.push_str(&format!("[E / Clique] Fazer carinho em {} ({})", a.name, a.kind.name()));
+                self.context_hint.push_str(&format!(
+                    "[E / Clique] Fazer carinho em {} ({})",
+                    a.name,
+                    a.kind.name()
+                ));
             }
             return;
         }
@@ -124,13 +145,16 @@ impl Game {
         // Pesca: as duas primeiras etapas da máquina de estados (ver `fishing.rs`). Com a vara na
         // mão, `find_cast_water_tile(-1, -1)` procura água só na direção em que o jogador olha.
         if self.fishing.mode == FishingMode::WaitingBite {
-            self.context_hint.push_str("🎣 Aguarde o sinal '!' dourado aparecer na boia...");
+            self.context_hint
+                .push_str("🎣 Aguarde o sinal '!' dourado aparecer na boia...");
             return;
         } else if self.fishing.mode == FishingMode::BiteAlert {
-            self.context_hint.push_str("⚡ [Espaço / Clique] FISGOU!! Puxe agora!!");
+            self.context_hint
+                .push_str("⚡ [Espaço / Clique] FISGOU!! Puxe agora!!");
             return;
         } else if held == ITEM_FISHING_ROD && self.find_cast_water_tile(-1, -1).is_some() {
-            self.context_hint.push_str("🎣 [Espaço / Clique na Água] Arremessar Vara de Pesca!");
+            self.context_hint
+                .push_str("🎣 [Espaço / Clique na Água] Arremessar Vara de Pesca!");
             return;
         }
         // Os números são ids de `src/tiles.rs` escritos sem nome.
@@ -139,30 +163,57 @@ impl Game {
             // não é alcançado.
             tiles::STOVE => self.context_hint.push_str("[E / Clique] Cozinhar no fogão"),
             // Balcão das lojas.
-            tiles::COUNTER => self.context_hint.push_str("[E / Clique] Atender no Balcão da Loja"),
-            tiles::SHIPPING_BIN => self.context_hint.push_str("[Espaço / E] Vender item selecionado na Caixa de Envio"),
+            tiles::COUNTER => self
+                .context_hint
+                .push_str("[E / Clique] Atender no Balcão da Loja"),
+            tiles::SHIPPING_BIN => self
+                .context_hint
+                .push_str("[Espaço / E] Vender item selecionado na Caixa de Envio"),
             // Onde o regador é recarregado (a dica aparece com qualquer item na mão).
-            tiles::WELL | tiles::WATER | tiles::FOUNTAIN => self.context_hint.push_str("[Espaço] Recarregar Regador na Água"),
+            tiles::WELL | tiles::WATER | tiles::FOUNTAIN => self
+                .context_hint
+                .push_str("[Espaço] Recarregar Regador na Água"),
             // Mostra quantas porções de ração restam no cocho.
-            tiles::TROUGH => self.context_hint.push_str(&format!("[Espaço / E] Cocho de Ração ({} porções)", self.trough_feed)),
-            tiles::BED => self.context_hint.push_str("[E / Clique] Dormir na Cama (Avançar para o próximo dia)"),
+            tiles::TROUGH => self.context_hint.push_str(&format!(
+                "[Espaço / E] Cocho de Ração ({} porções)",
+                self.trough_feed
+            )),
+            tiles::BED => self
+                .context_hint
+                .push_str("[E / Clique] Dormir na Cama (Avançar para o próximo dia)"),
             _ => {
                 // Os grids são vetores planos indexados por `y * largura + x`; as comparações com
                 // `>= 0` e `< largura/altura` evitam ler fora deles.
-                if self.map == MapId::Coop && ftx >= 0 && fty >= 0 && (ftx as usize) < INDOOR_W && (fty as usize) < INDOOR_H {
+                if self.map == MapId::Coop
+                    && ftx >= 0
+                    && fty >= 0
+                    && (ftx as usize) < INDOOR_W
+                    && (fty as usize) < INDOOR_H
+                {
                     if self.coop_eggs[(fty as usize) * INDOOR_W + (ftx as usize)] > 0 {
-                        self.context_hint.push_str("[E / Clique] Coletar Ovo do Ninho!");
+                        self.context_hint
+                            .push_str("[E / Clique] Coletar Ovo do Ninho!");
                     }
-                } else if self.map == MapId::Farm && ftx >= 0 && fty >= 0 && (ftx as usize) < FARM_W && (fty as usize) < FARM_H {
+                } else if self.map == MapId::Farm
+                    && ftx >= 0
+                    && fty >= 0
+                    && (ftx as usize) < FARM_W
+                    && (fty as usize) < FARM_H
+                {
                     let plot = &self.farm_plots[(fty as usize) * FARM_W + (ftx as usize)];
                     if plot.harvest_ready {
                         if let Some(ck) = CropKind::from_u8(plot.crop) {
-                            self.context_hint.push_str(&format!("[E / Clique] Colher {} maduro!", ck.def().name));
+                            self.context_hint.push_str(&format!(
+                                "[E / Clique] Colher {} maduro!",
+                                ck.def().name
+                            ));
                         }
                     } else if plot.obstacle == obstacle::EGG {
-                        self.context_hint.push_str("[E / Clique] Coletar Ovo Fresco!");
+                        self.context_hint
+                            .push_str("[E / Clique] Coletar Ovo Fresco!");
                     } else if plot.obstacle == obstacle::WILDFLOWER {
-                        self.context_hint.push_str("[E / Clique] Colher Flor Silvestre!");
+                        self.context_hint
+                            .push_str("[E / Clique] Colher Flor Silvestre!");
                     }
                 }
             }
@@ -194,7 +245,9 @@ impl Game {
         let (ftx, fty) = self.front_tile();
         let t = self.get_tile(self.map, ftx, fty);
         if self.map == MapId::Mine {
-            if self.mine_interact_tile(ftx, fty) { return; }
+            if self.mine_interact_tile(ftx, fty) {
+                return;
+            }
             if self.inv[self.selected_slot].item == ITEM_PICKAXE {
                 self.mine_hit(ftx, fty);
             }
@@ -312,7 +365,11 @@ impl Game {
         // não muda a direção.
         let ptx = (self.px as i32) >> 4;
         let pty = (self.py as i32) >> 4;
-        let (tx, ty) = if target_tx >= 0 && target_ty >= 0 && (target_tx - ptx).abs() <= 4 && (target_ty - pty).abs() <= 4 {
+        let (tx, ty) = if target_tx >= 0
+            && target_ty >= 0
+            && (target_tx - ptx).abs() <= 4
+            && (target_ty - pty).abs() <= 4
+        {
             if (target_tx - ptx).abs() > (target_ty - pty).abs() {
                 self.pdir = if target_tx > ptx { 3 } else { 2 };
             } else if target_ty != pty {
@@ -345,7 +402,9 @@ impl Game {
                 self.mine_hit(tx, ty);
                 return;
             }
-            if self.mine_interact_tile(tx, ty) { return; }
+            if self.mine_interact_tile(tx, ty) {
+                return;
+            }
             if item_edible_energy(held) == 0 {
                 self.show_toast("Use a Picareta para minerar. Cogumelos dão energia!");
                 return;
@@ -419,7 +478,10 @@ impl Game {
         // se há energia a recuperar ou se o prato traz bônus.
         let restore = item_edible_energy(held);
         let (food_buff_kind, food_buff_minutes) = food_buff(held);
-        if restore > 0 && (self.energy < self.max_energy || food_buff_kind != BUFF_NONE) && item_is_seed(held).is_none() {
+        if restore > 0
+            && (self.energy < self.max_energy || food_buff_kind != BUFF_NONE)
+            && item_is_seed(held).is_none()
+        {
             // Não come quando o alvo é a caixa de envio (nesse ponto ela já foi tratada acima
             // para itens vendáveis, então a checagem é só uma garantia).
             if tile != tiles::SHIPPING_BIN {
@@ -427,13 +489,25 @@ impl Game {
                 if food_buff_kind != BUFF_NONE {
                     self.buff_kind = food_buff_kind;
                     // O nó "Tempero de Mestre" estende o bônus em 60 minutos de jogo.
-                    self.buff_minutes = food_buff_minutes + if self.has_node(NODE_MASTER_SEASONING) { 60.0 } else { 0.0 };
+                    self.buff_minutes = food_buff_minutes
+                        + if self.has_node(NODE_MASTER_SEASONING) {
+                            60.0
+                        } else {
+                            0.0
+                        };
                 }
                 self.consume_slot(self.selected_slot, 1);
                 self.push_sfx(SFX_EAT);
                 self.spawn_particles(self.px, self.py - 10.0, 8, hex(0x7CE868), 4);
-                self.show_toast(&format!("Delícia! +{} Energia{}", restore,
-                    if food_buff_kind != BUFF_NONE { " e bônus temporário!" } else { " recuperada!" }));
+                self.show_toast(&format!(
+                    "Delícia! +{} Energia{}",
+                    restore,
+                    if food_buff_kind != BUFF_NONE {
+                        " e bônus temporário!"
+                    } else {
+                        " recuperada!"
+                    }
+                ));
                 return;
             }
         }
@@ -441,7 +515,12 @@ impl Game {
         // Plantar: só na fazenda, em terra arada, sem cultura e sem obstáculo. A semente vira
         // `plot.crop` (o `CropKind` como número) e o crescimento recomeça do dia 0.
         if let Some(crop_kind) = item_is_seed(held) {
-            if self.map == MapId::Farm && tx >= 0 && ty >= 0 && (tx as usize) < FARM_W && (ty as usize) < FARM_H {
+            if self.map == MapId::Farm
+                && tx >= 0
+                && ty >= 0
+                && (tx as usize) < FARM_W
+                && (ty as usize) < FARM_H
+            {
                 let idx = (ty as usize) * FARM_W + (tx as usize);
                 let plot = &mut self.farm_plots[idx];
                 if plot.tilled && !plot.has_crop && plot.obstacle == obstacle::NONE {
@@ -452,7 +531,13 @@ impl Game {
                     self.consume_slot(self.selected_slot, 1);
                     self.push_sfx(SFX_PLANT);
                     // `tx * 16 + 8`: centro do tile em pixels da simulação.
-                    self.spawn_particles((tx * 16 + 8) as f32, (ty * 16 + 8) as f32, 6, hex(0x8CE063), 0);
+                    self.spawn_particles(
+                        (tx * 16 + 8) as f32,
+                        (ty * 16 + 8) as f32,
+                        6,
+                        hex(0x8CE063),
+                        0,
+                    );
                     return;
                 } else if !plot.tilled {
                     self.show_toast("Are a terra com a Enxada (1) antes de plantar!");
@@ -466,18 +551,30 @@ impl Game {
         // de `tool_levels`.
         if (ITEM_HOE..=ITEM_SCYTHE).contains(&held) {
             // Regador sobre água, poço ou fonte: recarga total, sem gastar energia.
-            if held == ITEM_WATERING_CAN && matches!(tile, tiles::WATER | tiles::WELL | tiles::FOUNTAIN) {
+            if held == ITEM_WATERING_CAN
+                && matches!(tile, tiles::WATER | tiles::WELL | tiles::FOUNTAIN)
+            {
                 self.water_charges = self.max_water;
                 self.swing_timer = 0.32;
                 self.push_sfx(SFX_WATER);
-                self.spawn_particles((tx * 16 + 8) as f32, (ty * 16 + 8) as f32, 10, hex(0x66CCFF), 2);
+                self.spawn_particles(
+                    (tx * 16 + 8) as f32,
+                    (ty * 16 + 8) as f32,
+                    10,
+                    hex(0x66CCFF),
+                    2,
+                );
                 self.show_toast("Regador totalmente recarregado! 💧");
                 return;
             }
 
             // Custo em energia por golpe: 2, ou 1 com o bônus de vigor ou para a foice. A energia
             // precisa bastar antes do golpe, mas só é cobrada se algum tile mudou.
-            let cost = if self.buff_active(BUFF_VIGOR) || held == ITEM_SCYTHE { 1 } else { 2 };
+            let cost = if self.buff_active(BUFF_VIGOR) || held == ITEM_SCYTHE {
+                1
+            } else {
+                2
+            };
             if self.energy < cost {
                 self.show_toast("Sem energia! Coma algo na Pousada ou durma na Cama!");
                 self.push_sfx(SFX_ERROR);

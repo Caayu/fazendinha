@@ -70,7 +70,9 @@ impl Game {
             let prev_hour = (self.minutes as u32) / 60;
             self.minutes += dt * 7.0;
             self.buff_minutes = (self.buff_minutes - dt * 7.0).max(0.0);
-            if self.buff_minutes == 0.0 { self.buff_kind = BUFF_NONE; }
+            if self.buff_minutes == 0.0 {
+                self.buff_kind = BUFF_NONE;
+            }
             let new_hour = (self.minutes as u32) / 60;
             if new_hour != prev_hour {
                 self.update_npc_schedules();
@@ -119,7 +121,11 @@ impl Game {
                     // Normaliza `(dx, dy)` para a diagonal não ser √2 vezes mais rápida.
                     // Velocidade: 96 px/s (6 tiles/s), ou 110,4 px/s (+15%) com o buff.
                     let len = (dx * dx + dy * dy).sqrt();
-                    let speed = if self.buff_active(BUFF_SPEED) { 110.4 } else { 96.0 };
+                    let speed = if self.buff_active(BUFF_SPEED) {
+                        110.4
+                    } else {
+                        96.0
+                    };
                     let vx = (dx / len) * speed * dt;
                     let vy = (dy / len) * speed * dt;
                     self.walk_anim += dt * 9.0;
@@ -186,7 +192,11 @@ impl Game {
                         // (sem RNG), na vila ou na fazenda.
                         c.scared = false;
                         c.z = 0.0;
-                        c.x = if c.map == MapId::Town { 22.0 * 16.0 } else { 16.0 * 16.0 } + ((i * 23 % 140) as f32);
+                        c.x = if c.map == MapId::Town {
+                            22.0 * 16.0
+                        } else {
+                            16.0 * 16.0
+                        } + ((i * 23 % 140) as f32);
                         c.y = (11.0 + (i % 10) as f32) * 16.0;
                         c.vx = 0.0;
                         c.vy = 0.0;
@@ -263,7 +273,10 @@ impl Game {
                         break;
                     }
                 }
-            } else if self.season == Season::Primavera || self.season == Season::Outono || self.minutes >= 1140.0 {
+            } else if self.season == Season::Primavera
+                || self.season == Season::Outono
+                || self.minutes >= 1140.0
+            {
                 for p in self.particles.iter_mut() {
                     if !p.active {
                         p.active = true;

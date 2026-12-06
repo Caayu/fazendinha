@@ -76,7 +76,14 @@ impl Zone {
     /// Construtor `const fn`: pode ser chamado dentro da inicialização da constante `ZONES`,
     /// que é avaliada em tempo de compilação (uma função comum não poderia).
     const fn new(map: MapId, x0: f32, y0: f32, x1: f32, y1: f32, leave: (f32, f32)) -> Self {
-        Self { map, x0, y0, x1, y1, leave }
+        Self {
+            map,
+            x0,
+            y0,
+            x1,
+            y1,
+            leave,
+        }
     }
 
     /// Se um ponto em pixels da simulação está dentro da zona (bordas incluídas).
@@ -306,8 +313,14 @@ mod tests {
             let l = (z.leave.0 * z.leave.0 + z.leave.1 * z.leave.1).sqrt();
             assert!(l == 0.0 || (l - 1.0).abs() < 1e-5, "{z:?}");
         }
-        assert!(keep_clear_at(MapId::Farm, 36.5 * 16.0, 6.5 * 16.0).is_some(), "coop door");
-        assert!(keep_clear_at(MapId::Farm, 33.0 * 16.0, 10.0 * 16.0).is_none(), "middle of the pasture");
+        assert!(
+            keep_clear_at(MapId::Farm, 36.5 * 16.0, 6.5 * 16.0).is_some(),
+            "coop door"
+        );
+        assert!(
+            keep_clear_at(MapId::Farm, 33.0 * 16.0, 10.0 * 16.0).is_none(),
+            "middle of the pasture"
+        );
     }
 
     /// Fixa que o passo de lado escolhe primeiro o lado em que o personagem já está, com um pouco

@@ -31,10 +31,15 @@ use fazendinha_wasm::{
     cooking::{BUFF_FISHING, BUFF_HARVEST, BUFF_MINING, BUFF_SPEED, BUFF_VIGOR},
     mine::mine_biome,
     progression::{SKILL_COUNT, SKILL_NAMES},
-    types::{item_desc, item_name, FishingMode, MapId, Season, Weather, HOTBAR_SIZE, ITEM_FISH_BASE},
+    types::{
+        item_desc, item_name, FishingMode, MapId, Season, Weather, HOTBAR_SIZE, ITEM_FISH_BASE,
+    },
 };
 
-use super::{button_with, clean, image, item_tier, row, Action, BtnKind, FrameTelemetry, Glyph, UiBlocker, UiButton, UiFonts, UiIcons, HUD_BG, HUD_LINE, HUD_SOFT, HUD_TEXT, INK, LAYER_HUD};
+use super::{
+    button_with, clean, image, item_tier, row, Action, BtnKind, FrameTelemetry, Glyph, UiBlocker,
+    UiButton, UiFonts, UiIcons, HUD_BG, HUD_LINE, HUD_SOFT, HUD_TEXT, INK, LAYER_HUD,
+};
 use crate::{
     persistence::SaveStore,
     sim::{DevMode, Panel, Screen, SimResource, UiState},
@@ -134,35 +139,84 @@ pub struct FishTreasure;
 pub struct FishProgress;
 
 /// Cria um texto vazio de `px` pixels lógicos com o marcador `marker`; `update_hud` o preenche.
-fn txt(p: &mut ChildSpawnerCommands, fonts: &UiFonts, px: f32, bold: bool, color: Color, marker: HudText) {
-    p.spawn((Text::new(""), fonts.font(px, bold), TextColor(color), marker, Pickable::IGNORE));
+fn txt(
+    p: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    px: f32,
+    bold: bool,
+    color: Color,
+    marker: HudText,
+) {
+    p.spawn((
+        Text::new(""),
+        fonts.font(px, bold),
+        TextColor(color),
+        marker,
+        Pickable::IGNORE,
+    ));
 }
 
 /// Cria uma barra de status: ícone, trilho de 150×11 px com preenchimento e o texto `atual/máx`.
 ///
 /// O preenchimento (marcador `fill`) começa com 100% de largura; `overflow: clip` no trilho
 /// recorta o preenchimento nos cantos arredondados.
-fn bar(parent: &mut ChildSpawnerCommands, fonts: &UiFonts, icon: Handle<Image>, fill_color: Color, fill: HudFill, label: HudText) {
-    parent.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
-        image(r, icon, 16.0);
-        r.spawn((
-            Node { width: Val::Px(150.0), height: Val::Px(11.0), border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(6.0)), overflow: Overflow::clip(), ..Default::default() },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
-            BorderColor::all(Color::srgba(1.0, 0.95, 0.8, 0.35)),
-            Pickable::IGNORE,
-        ))
-        .with_children(|t| {
-            t.spawn((Node { width: Val::Percent(100.0), height: Val::Percent(100.0), border_radius: BorderRadius::all(Val::Px(6.0)), ..Default::default() }, BackgroundColor(fill_color), fill, Pickable::IGNORE));
+fn bar(
+    parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    icon: Handle<Image>,
+    fill_color: Color,
+    fill: HudFill,
+    label: HudText,
+) {
+    parent
+        .spawn((row(6.0), Pickable::IGNORE))
+        .with_children(|r| {
+            image(r, icon, 16.0);
+            r.spawn((
+                Node {
+                    width: Val::Px(150.0),
+                    height: Val::Px(11.0),
+                    border: UiRect::all(Val::Px(1.0)),
+                    border_radius: BorderRadius::all(Val::Px(6.0)),
+                    overflow: Overflow::clip(),
+                    ..Default::default()
+                },
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
+                BorderColor::all(Color::srgba(1.0, 0.95, 0.8, 0.35)),
+                Pickable::IGNORE,
+            ))
+            .with_children(|t| {
+                t.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..Default::default()
+                    },
+                    BackgroundColor(fill_color),
+                    fill,
+                    Pickable::IGNORE,
+                ));
+            });
+            txt(r, fonts, 13.0, true, HUD_TEXT, label);
         });
-        txt(r, fonts, 13.0, true, HUD_TEXT, label);
-    });
 }
 
 /// Bundle de um glifo 16×16 com o marcador `marker` (estação ou clima, trocados depois).
 ///
 /// `impl Bundle` deixa a função devolver "alguma tupla de componentes" sem escrever o tipo.
 fn glyph_node(icons: &UiIcons, g: Glyph, marker: HudImg) -> impl Bundle {
-    (ImageNode::new(icons.glyph(g)), Node { width: Val::Px(16.0), height: Val::Px(16.0), flex_shrink: 0.0, ..Default::default() }, marker, Pickable::IGNORE)
+    (
+        ImageNode::new(icons.glyph(g)),
+        Node {
+            width: Val::Px(16.0),
+            height: Val::Px(16.0),
+            flex_shrink: 0.0,
+            ..Default::default()
+        },
+        marker,
+        Pickable::IGNORE,
+    )
 }
 
 /// Cria a árvore inteira do HUD, uma única vez (chamada por `setup_ui` no `Startup`).
@@ -185,7 +239,12 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
         .spawn((
             Name::new("HudRoot"),
             HudVis::Root,
-            Node { width: Val::Percent(100.0), height: Val::Percent(100.0), position_type: PositionType::Absolute, ..Default::default() },
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                position_type: PositionType::Absolute,
+                ..Default::default()
+            },
             // Acima do mundo e abaixo do overlay de telas (GlobalZIndex 20).
             GlobalZIndex(10),
             // Começa escondido; `update_hud` o mostra fora da tela de título.
@@ -213,7 +272,14 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 RelativeCursorPosition::default(),
             ))
             .with_children(|c| {
-                txt(c, fonts, 17.0, true, Color::srgb(1.0, 0.90, 0.62), HudText::Farm);
+                txt(
+                    c,
+                    fonts,
+                    17.0,
+                    true,
+                    Color::srgb(1.0, 0.90, 0.62),
+                    HudText::Farm,
+                );
                 c.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
                     image(r, icons.glyph(Glyph::Pin), 15.0);
                     txt(r, fonts, 14.0, true, HUD_TEXT, HudText::Map);
@@ -230,15 +296,57 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                 });
                 c.spawn((row(6.0), Pickable::IGNORE)).with_children(|r| {
                     image(r, icons.glyph(Glyph::Coin), 16.0);
-                    txt(r, fonts, 15.0, true, Color::srgb(1.0, 0.86, 0.36), HudText::Gold);
+                    txt(
+                        r,
+                        fonts,
+                        15.0,
+                        true,
+                        Color::srgb(1.0, 0.86, 0.36),
+                        HudText::Gold,
+                    );
                 });
-                bar(c, fonts, icons.glyph(Glyph::Bolt), Color::srgb(0.98, 0.78, 0.25), HudFill::Energy, HudText::Energy);
-                bar(c, fonts, icons.glyph(Glyph::Drop), Color::srgb(0.32, 0.66, 0.95), HudFill::Water, HudText::Water);
+                bar(
+                    c,
+                    fonts,
+                    icons.glyph(Glyph::Bolt),
+                    Color::srgb(0.98, 0.78, 0.25),
+                    HudFill::Energy,
+                    HudText::Energy,
+                );
+                bar(
+                    c,
+                    fonts,
+                    icons.glyph(Glyph::Drop),
+                    Color::srgb(0.32, 0.66, 0.95),
+                    HudFill::Water,
+                    HudText::Water,
+                );
                 txt(c, fonts, 12.0, false, HUD_SOFT, HudText::Skills);
                 // Bônus e mina começam fora do layout (`Display::None`); `update_hud` os liga
                 // quando valem.
-                c.spawn((Text::new(""), fonts.font(13.0, true), TextColor(Color::srgb(0.70, 0.95, 0.62)), HudText::Buff, Node { display: Display::None, ..Default::default() }, Pickable::IGNORE));
-                c.spawn((Text::new(""), fonts.font(13.0, true), TextColor(Color::srgb(0.80, 0.86, 1.0)), HudText::Mine, Node { display: Display::None, max_width: Val::Px(320.0), ..Default::default() }, Pickable::IGNORE));
+                c.spawn((
+                    Text::new(""),
+                    fonts.font(13.0, true),
+                    TextColor(Color::srgb(0.70, 0.95, 0.62)),
+                    HudText::Buff,
+                    Node {
+                        display: Display::None,
+                        ..Default::default()
+                    },
+                    Pickable::IGNORE,
+                ));
+                c.spawn((
+                    Text::new(""),
+                    fonts.font(13.0, true),
+                    TextColor(Color::srgb(0.80, 0.86, 1.0)),
+                    HudText::Mine,
+                    Node {
+                        display: Display::None,
+                        max_width: Val::Px(320.0),
+                        ..Default::default()
+                    },
+                    Pickable::IGNORE,
+                ));
             });
 
             // Barra de ferramentas (canto superior direito).
@@ -268,36 +376,95 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                     ("Mapa  M", Panel::Atlas),
                     ("Mina  G", Panel::MineLift),
                 ] {
-                    button_with(t, fonts, label, None, Action::TogglePanel(panel), BtnKind::Hud, true, LAYER_HUD, 13.0);
+                    button_with(
+                        t,
+                        fonts,
+                        label,
+                        None,
+                        Action::TogglePanel(panel),
+                        BtnKind::Hud,
+                        true,
+                        LAYER_HUD,
+                        13.0,
+                    );
                 }
                 // Botão de som sem rótulo fixo: o texto é um filho `HudText::Mute`, que muda com o
                 // estado.
-                let mute = button_with(t, fonts, "", None, Action::ToggleMute, BtnKind::Hud, true, LAYER_HUD, 13.0);
+                let mute = button_with(
+                    t,
+                    fonts,
+                    "",
+                    None,
+                    Action::ToggleMute,
+                    BtnKind::Hud,
+                    true,
+                    LAYER_HUD,
+                    13.0,
+                );
                 t.commands().entity(mute).with_children(|b| {
                     txt(b, fonts, 13.0, true, HUD_TEXT, HudText::Mute);
                 });
-                button_with(t, fonts, "Salvar", None, Action::SaveNow, BtnKind::Hud, true, LAYER_HUD, 13.0);
-                button_with(t, fonts, "Menu  Esc", None, Action::OpenPause, BtnKind::Hud, true, LAYER_HUD, 13.0);
+                button_with(
+                    t,
+                    fonts,
+                    "Salvar",
+                    None,
+                    Action::SaveNow,
+                    BtnKind::Hud,
+                    true,
+                    LAYER_HUD,
+                    13.0,
+                );
+                button_with(
+                    t,
+                    fonts,
+                    "Menu  Esc",
+                    None,
+                    Action::OpenPause,
+                    BtnKind::Hud,
+                    true,
+                    LAYER_HUD,
+                    13.0,
+                );
             });
 
             // Aviso (toast), no topo e centralizado.
             root.spawn((
                 // Abaixo da barra de ferramentas (mesmo quando ela quebra em duas linhas), para
                 // nunca cobrir um botão.
-                Node { position_type: PositionType::Absolute, top: Val::Px(104.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..Default::default() },
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(104.0),
+                    width: Val::Percent(100.0),
+                    justify_content: JustifyContent::Center,
+                    ..Default::default()
+                },
                 HudVis::Toast,
                 Visibility::Hidden,
                 Pickable::IGNORE,
             ))
             .with_children(|w| {
                 w.spawn((
-                    Node { max_width: Val::Px(560.0), padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(14.0)), ..Default::default() },
+                    Node {
+                        max_width: Val::Px(560.0),
+                        padding: UiRect::axes(Val::Px(18.0), Val::Px(9.0)),
+                        border: UiRect::all(Val::Px(2.0)),
+                        border_radius: BorderRadius::all(Val::Px(14.0)),
+                        ..Default::default()
+                    },
                     BackgroundColor(Color::srgba(0.99, 0.95, 0.84, 0.96)),
                     BorderColor::all(Color::srgb(0.62, 0.44, 0.26)),
                     Pickable::IGNORE,
                 ))
                 .with_children(|b| {
-                    b.spawn((Text::new(""), fonts.font(15.0, true), TextColor(INK), TextLayout::new(Justify::Center, LineBreak::WordBoundary), HudText::Toast, Pickable::IGNORE));
+                    b.spawn((
+                        Text::new(""),
+                        fonts.font(15.0, true),
+                        TextColor(INK),
+                        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                        HudText::Toast,
+                        Pickable::IGNORE,
+                    ));
                 });
             });
 
@@ -316,23 +483,55 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
             ))
             .with_children(|b| {
                 b.spawn((
-                    Node { padding: UiRect::axes(Val::Px(14.0), Val::Px(6.0)), border_radius: BorderRadius::all(Val::Px(10.0)), ..Default::default() },
+                    Node {
+                        padding: UiRect::axes(Val::Px(14.0), Val::Px(6.0)),
+                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                        ..Default::default()
+                    },
                     BackgroundColor(Color::srgba(0.12, 0.16, 0.12, 0.80)),
                     HudVis::Hint,
                     Visibility::Hidden,
                     Pickable::IGNORE,
                 ))
-                .with_children(|h| txt(h, fonts, 14.0, true, Color::srgb(0.92, 1.0, 0.86), HudText::Hint));
+                .with_children(|h| {
+                    txt(
+                        h,
+                        fonts,
+                        14.0,
+                        true,
+                        Color::srgb(0.92, 1.0, 0.86),
+                        HudText::Hint,
+                    )
+                });
                 b.spawn((
-                    Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(5.0)), border_radius: BorderRadius::all(Val::Px(9.0)), max_width: Val::Px(720.0), ..Default::default() },
+                    Node {
+                        padding: UiRect::axes(Val::Px(12.0), Val::Px(5.0)),
+                        border_radius: BorderRadius::all(Val::Px(9.0)),
+                        max_width: Val::Px(720.0),
+                        ..Default::default()
+                    },
                     BackgroundColor(HUD_BG),
                     Pickable::IGNORE,
                 ))
                 .with_children(|h| {
-                    h.spawn((Text::new(""), fonts.font(13.0, false), TextColor(HUD_TEXT), TextLayout::new(Justify::Center, LineBreak::WordBoundary), HudText::ItemLabel, Pickable::IGNORE));
+                    h.spawn((
+                        Text::new(""),
+                        fonts.font(13.0, false),
+                        TextColor(HUD_TEXT),
+                        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                        HudText::ItemLabel,
+                        Pickable::IGNORE,
+                    ));
                 });
                 b.spawn((
-                    Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(5.0), padding: UiRect::all(Val::Px(6.0)), border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::all(Val::Px(14.0)), ..Default::default() },
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(5.0),
+                        padding: UiRect::all(Val::Px(6.0)),
+                        border: UiRect::all(Val::Px(2.0)),
+                        border_radius: BorderRadius::all(Val::Px(14.0)),
+                        ..Default::default()
+                    },
                     BackgroundColor(Color::srgba(0.13, 0.11, 0.08, 0.80)),
                     BorderColor::all(HUD_LINE),
                     UiBlocker(LAYER_HUD),
@@ -355,23 +554,52 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
                             BackgroundColor(BtnKind::Slot.colors(true).0),
                             BorderColor::all(HUD_LINE),
                             RelativeCursorPosition::default(),
-                            UiButton { action: Action::SelectSlot(slot), layer: LAYER_HUD, enabled: true, kind: BtnKind::Slot },
+                            UiButton {
+                                action: Action::SelectSlot(slot),
+                                layer: LAYER_HUD,
+                                enabled: true,
+                                kind: BtnKind::Slot,
+                            },
                         ))
                         .with_children(|s| {
-                            s.spawn((ImageNode::default(), Node { width: Val::Px(38.0), height: Val::Px(38.0), ..Default::default() }, HudImg::Slot(slot), Visibility::Hidden, Pickable::IGNORE));
+                            s.spawn((
+                                ImageNode::default(),
+                                Node {
+                                    width: Val::Px(38.0),
+                                    height: Val::Px(38.0),
+                                    ..Default::default()
+                                },
+                                HudImg::Slot(slot),
+                                Visibility::Hidden,
+                                Pickable::IGNORE,
+                            ));
                             // Tecla do espaço: 1 a 9 e 0 para o décimo.
                             s.spawn((
-                                Text::new(if slot == 9 { "0".to_string() } else { (slot + 1).to_string() }),
+                                Text::new(if slot == 9 {
+                                    "0".to_string()
+                                } else {
+                                    (slot + 1).to_string()
+                                }),
                                 fonts.font(11.0, true),
                                 TextColor(HUD_SOFT),
-                                Node { position_type: PositionType::Absolute, left: Val::Px(4.0), top: Val::Px(1.0), ..Default::default() },
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(4.0),
+                                    top: Val::Px(1.0),
+                                    ..Default::default()
+                                },
                                 Pickable::IGNORE,
                             ));
                             s.spawn((
                                 Text::new(""),
                                 fonts.font(13.0, true),
                                 TextColor(Color::WHITE),
-                                Node { position_type: PositionType::Absolute, right: Val::Px(4.0), bottom: Val::Px(1.0), ..Default::default() },
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    right: Val::Px(4.0),
+                                    bottom: Val::Px(1.0),
+                                    ..Default::default()
+                                },
                                 HudText::Count(slot),
                                 Pickable::IGNORE,
                             ));
@@ -402,55 +630,123 @@ pub fn spawn_hud(commands: &mut Commands, fonts: &UiFonts, icons: &UiIcons) {
             .with_children(|w| {
                 // Trilho de 300 px: as posições do minijogo (0 a 1) viram `bottom` em porcentagem
                 // dele.
-                w.spawn((Node { width: Val::Px(46.0), height: Val::Px(300.0), border_radius: BorderRadius::all(Val::Px(8.0)), ..Default::default() }, BackgroundColor(Color::srgb(0.38, 0.66, 0.86)), Pickable::IGNORE))
-                    .with_children(|track| {
-                        track.spawn((
-                            Node { position_type: PositionType::Absolute, left: Val::Px(3.0), right: Val::Px(3.0), bottom: Val::Percent(0.0), height: Val::Percent(20.0), border_radius: BorderRadius::all(Val::Px(6.0)), ..Default::default() },
-                            BackgroundColor(Color::srgba(0.50, 0.92, 0.42, 0.78)),
-                            FishBar,
-                            Pickable::IGNORE,
-                        ));
-                        track.spawn((
-                            Node { position_type: PositionType::Absolute, left: Val::Px(4.0), width: Val::Px(36.0), height: Val::Px(36.0), bottom: Val::Percent(50.0), ..Default::default() },
-                            ImageNode::default(),
-                            FishIcon,
-                            Pickable::IGNORE,
-                        ));
-                        track.spawn((
-                            Node { position_type: PositionType::Absolute, left: Val::Px(11.0), width: Val::Px(24.0), height: Val::Px(24.0), bottom: Val::Percent(30.0), ..Default::default() },
-                            ImageNode::new(icons.glyph(Glyph::Star)),
-                            FishTreasure,
-                            Visibility::Hidden,
-                            Pickable::IGNORE,
-                        ));
-                    });
+                w.spawn((
+                    Node {
+                        width: Val::Px(46.0),
+                        height: Val::Px(300.0),
+                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                        ..Default::default()
+                    },
+                    BackgroundColor(Color::srgb(0.38, 0.66, 0.86)),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|track| {
+                    track.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(3.0),
+                            right: Val::Px(3.0),
+                            bottom: Val::Percent(0.0),
+                            height: Val::Percent(20.0),
+                            border_radius: BorderRadius::all(Val::Px(6.0)),
+                            ..Default::default()
+                        },
+                        BackgroundColor(Color::srgba(0.50, 0.92, 0.42, 0.78)),
+                        FishBar,
+                        Pickable::IGNORE,
+                    ));
+                    track.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(4.0),
+                            width: Val::Px(36.0),
+                            height: Val::Px(36.0),
+                            bottom: Val::Percent(50.0),
+                            ..Default::default()
+                        },
+                        ImageNode::default(),
+                        FishIcon,
+                        Pickable::IGNORE,
+                    ));
+                    track.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(11.0),
+                            width: Val::Px(24.0),
+                            height: Val::Px(24.0),
+                            bottom: Val::Percent(30.0),
+                            ..Default::default()
+                        },
+                        ImageNode::new(icons.glyph(Glyph::Star)),
+                        FishTreasure,
+                        Visibility::Hidden,
+                        Pickable::IGNORE,
+                    ));
+                });
                 // Coluna de progresso; `ColumnReverse` faz o preenchimento crescer de baixo para
                 // cima.
                 w.spawn((
-                    Node { width: Val::Px(12.0), height: Val::Px(300.0), border_radius: BorderRadius::all(Val::Px(6.0)), overflow: Overflow::clip(), flex_direction: FlexDirection::ColumnReverse, ..Default::default() },
+                    Node {
+                        width: Val::Px(12.0),
+                        height: Val::Px(300.0),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        overflow: Overflow::clip(),
+                        flex_direction: FlexDirection::ColumnReverse,
+                        ..Default::default()
+                    },
                     BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.4)),
                     Pickable::IGNORE,
                 ))
                 .with_children(|p| {
-                    p.spawn((Node { width: Val::Percent(100.0), height: Val::Percent(2.0), ..Default::default() }, BackgroundColor(Color::srgb(1.0, 0.82, 0.28)), FishProgress, Pickable::IGNORE));
+                    p.spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Percent(2.0),
+                            ..Default::default()
+                        },
+                        BackgroundColor(Color::srgb(1.0, 0.82, 0.28)),
+                        FishProgress,
+                        Pickable::IGNORE,
+                    ));
                 });
             });
 
             // Overlay de tempo de quadro (canto inferior esquerdo) e faixa do modo de
             // desenvolvedor.
             root.spawn((
-                Node { position_type: PositionType::Absolute, left: Val::Px(14.0), bottom: Val::Px(14.0), padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)), border_radius: BorderRadius::all(Val::Px(8.0)), ..Default::default() },
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(14.0),
+                    bottom: Val::Px(14.0),
+                    padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+                    border_radius: BorderRadius::all(Val::Px(8.0)),
+                    ..Default::default()
+                },
                 BackgroundColor(Color::srgba(0.05, 0.07, 0.09, 0.80)),
                 HudVis::Perf,
                 Visibility::Hidden,
                 Pickable::IGNORE,
             ))
-            .with_children(|p| txt(p, fonts, 12.0, false, Color::srgb(0.80, 1.0, 0.86), HudText::Perf));
+            .with_children(|p| {
+                txt(
+                    p,
+                    fonts,
+                    12.0,
+                    false,
+                    Color::srgb(0.80, 1.0, 0.86),
+                    HudText::Perf,
+                )
+            });
             root.spawn((
                 Text::new("MODO DEV · F5–F8 hora · F9 estação · F10 clima · N dormir · P relógio"),
                 fonts.font(11.0, true),
                 TextColor(Color::srgb(1.0, 0.70, 0.55)),
-                Node { position_type: PositionType::Absolute, left: Val::Px(14.0), bottom: Val::Px(52.0), ..Default::default() },
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(14.0),
+                    bottom: Val::Px(52.0),
+                    ..Default::default()
+                },
                 HudVis::Dev,
                 Visibility::Hidden,
                 Pickable::IGNORE,
@@ -555,7 +851,10 @@ pub fn update_hud(
     let toast_on = g.toast_timer > 0.0 && !clean(&g.toast_text).is_empty();
     let hint = clean(&g.context_hint);
     // A dica só aparece quando um clique no mundo faria algo: sem painel, modal ou pesca.
-    let hint_on = !hint.is_empty() && ui.accepts_world_input() && !g.modal_open() && g.fishing.mode == FishingMode::Idle;
+    let hint_on = !hint.is_empty()
+        && ui.accepts_world_input()
+        && !g.modal_open()
+        && g.fishing.mode == FishingMode::Idle;
     // 1. Visibilidade dos blocos (`Inherited` = segue o pai; `Hidden` = esconde com os filhos).
     for (v, mut vis) in &mut vis_q {
         let on = match v {
@@ -565,7 +864,11 @@ pub fn update_hud(
             HudVis::Perf => telemetry.show_overlay,
             HudVis::Dev => dev.0,
         };
-        let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+        let want = if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
         if *vis != want {
             *vis = want;
         }
@@ -655,7 +958,11 @@ pub fn update_hud(
                 let slot = g.inv[i];
                 let has = slot.item != 0 && slot.count > 0;
                 if let Some(mut v) = vis {
-                    let w = if has { Visibility::Inherited } else { Visibility::Hidden };
+                    let w = if has {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
                     if *v != w {
                         *v = w;
                     }
@@ -686,8 +993,18 @@ pub fn update_hud(
     // 5. Estilo dos botões: o espaço selecionado e o painel aberto ficam destacados.
     for mut b in &mut buttons {
         let want = match &b.action {
-            Action::SelectSlot(i) => Some(if *i == g.selected_slot { BtnKind::SlotActive } else { BtnKind::Slot }),
-            Action::TogglePanel(p) => Some(if ui.panel == Some(*p) || (*p == Panel::Kitchen && g.kitchen_open) { BtnKind::HudActive } else { BtnKind::Hud }),
+            Action::SelectSlot(i) => Some(if *i == g.selected_slot {
+                BtnKind::SlotActive
+            } else {
+                BtnKind::Slot
+            }),
+            Action::TogglePanel(p) => Some(
+                if ui.panel == Some(*p) || (*p == Panel::Kitchen && g.kitchen_open) {
+                    BtnKind::HudActive
+                } else {
+                    BtnKind::Hud
+                },
+            ),
             _ => None,
         };
         if let Some(k) = want {
@@ -712,16 +1029,53 @@ pub fn update_fishing_widget(
     mut icons: ResMut<UiIcons>,
     mut images: ResMut<Assets<Image>>,
     mut widget: Query<&mut Visibility, (With<FishWidget>, Without<FishTreasure>)>,
-    mut bar: Query<(&mut Node, &mut BackgroundColor), (With<FishBar>, Without<FishIcon>, Without<FishTreasure>, Without<FishProgress>)>,
-    mut fish: Query<(&mut Node, &mut ImageNode), (With<FishIcon>, Without<FishBar>, Without<FishTreasure>, Without<FishProgress>)>,
-    mut treasure: Query<(&mut Node, &mut Visibility), (With<FishTreasure>, Without<FishBar>, Without<FishIcon>, Without<FishProgress>, Without<FishWidget>)>,
-    mut progress: Query<&mut Node, (With<FishProgress>, Without<FishBar>, Without<FishIcon>, Without<FishTreasure>)>,
+    mut bar: Query<
+        (&mut Node, &mut BackgroundColor),
+        (
+            With<FishBar>,
+            Without<FishIcon>,
+            Without<FishTreasure>,
+            Without<FishProgress>,
+        ),
+    >,
+    mut fish: Query<
+        (&mut Node, &mut ImageNode),
+        (
+            With<FishIcon>,
+            Without<FishBar>,
+            Without<FishTreasure>,
+            Without<FishProgress>,
+        ),
+    >,
+    mut treasure: Query<
+        (&mut Node, &mut Visibility),
+        (
+            With<FishTreasure>,
+            Without<FishBar>,
+            Without<FishIcon>,
+            Without<FishProgress>,
+            Without<FishWidget>,
+        ),
+    >,
+    mut progress: Query<
+        &mut Node,
+        (
+            With<FishProgress>,
+            Without<FishBar>,
+            Without<FishIcon>,
+            Without<FishTreasure>,
+        ),
+    >,
 ) {
     // Estado do minijogo no núcleo: posições são frações (0 = fundo, 1 = topo) do trilho.
     let f = &sim.game.fishing;
     let on = f.mode == FishingMode::Reeling && ui.screen == Screen::Playing;
     if let Ok(mut v) = widget.single_mut() {
-        let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+        let want = if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
         if *v != want {
             *v = want;
         }
@@ -734,7 +1088,11 @@ pub fn update_fishing_widget(
         n.height = Val::Percent(f.bar_size * 100.0);
         // Peixe dentro da barra (com 0,03 de folga): verde; fora: amarelo.
         let on_fish = f.fish_pos >= f.bar_pos - 0.03 && f.fish_pos <= f.bar_pos + f.bar_size + 0.03;
-        bg.0 = if on_fish { Color::srgba(0.50, 0.95, 0.42, 0.85) } else { Color::srgba(0.95, 0.85, 0.40, 0.70) };
+        bg.0 = if on_fish {
+            Color::srgba(0.50, 0.95, 0.42, 0.85)
+        } else {
+            Color::srgba(0.95, 0.85, 0.40, 0.70)
+        };
     }
     if let Ok((mut n, mut img)) = fish.single_mut() {
         // O ícone mede 36 de 300 px (12%): −6% centraliza o ícone na posição do peixe.
@@ -750,7 +1108,11 @@ pub fn update_fishing_widget(
         } else {
             *v = Visibility::Inherited;
             // Estrela de 24 px (8%): −4% a centraliza; depois de pego, o baú fica parado no alto.
-            n.bottom = Val::Percent(if f.treasure_claimed { 92.0 } else { (f.treasure_pos * 100.0 - 4.0).clamp(0.0, 92.0) });
+            n.bottom = Val::Percent(if f.treasure_claimed {
+                92.0
+            } else {
+                (f.treasure_pos * 100.0 - 4.0).clamp(0.0, 92.0)
+            });
         }
     }
     if let Ok(mut n) = progress.single_mut() {

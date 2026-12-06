@@ -157,7 +157,11 @@ pub fn validate_save(data: &str) -> Result<(), SaveError> {
         return Err(SaveError::NotFaz1);
     }
     let parts: Vec<&str> = header.split('|').collect();
-    if parts.len() < 15 || parts[1..15].iter().any(|p| p.trim().parse::<i64>().is_err()) {
+    if parts.len() < 15
+        || parts[1..15]
+            .iter()
+            .any(|p| p.trim().parse::<i64>().is_err())
+    {
         return Err(SaveError::TruncatedHeader);
     }
     Ok(())
@@ -215,7 +219,11 @@ impl Game {
         let _ = writeln!(
             out,
             "TOOLS|{}|{}|{}|{}|{}",
-            g.tool_levels[0], g.tool_levels[1], g.tool_levels[2], g.tool_levels[3], g.tool_levels[4]
+            g.tool_levels[0],
+            g.tool_levels[1],
+            g.tool_levels[2],
+            g.tool_levels[3],
+            g.tool_levels[4]
         );
         out.push_str("FISH");
         for c in g.fish_caught.iter() {
@@ -276,7 +284,12 @@ impl Game {
         let _ = writeln!(
             out,
             "SKILLS|{}|{}|{}|{}|{}|{}",
-            g.skill_xp[0], g.skill_xp[1], g.skill_xp[2], g.skill_points, g.skill_unlocks, g.skill_xp[3]
+            g.skill_xp[0],
+            g.skill_xp[1],
+            g.skill_xp[2],
+            g.skill_points,
+            g.skill_unlocks,
+            g.skill_xp[3]
         );
         let _ = write!(
             out,
@@ -295,10 +308,20 @@ impl Game {
         }
         out.push('\n');
         let _ = writeln!(out, "HOUSE|{}|{}", g.house_level, g.house_style);
-        let _ = writeln!(out, "COOK|{}|{}|{}", g.recipe_unlocks, g.buff_kind, g.buff_minutes.ceil() as u32);
+        let _ = writeln!(
+            out,
+            "COOK|{}|{}|{}",
+            g.recipe_unlocks,
+            g.buff_kind,
+            g.buff_minutes.ceil() as u32
+        );
         out.push_str("DECOR");
         for decor in &g.decorations {
-            let _ = write!(out, "|{},{},{},{}", decor.map as u8, decor.x, decor.y, decor.kind);
+            let _ = write!(
+                out,
+                "|{},{},{},{}",
+                decor.map as u8, decor.x, decor.y, decor.kind
+            );
         }
         out.push('\n');
         out
@@ -336,7 +359,11 @@ impl Game {
             } else {
                 // Na casa, devolve o chão original: assoalho, ou o fogão em (12, 4) e (13, 4).
                 g.indoor_tiles[0][decor.y as usize * INDOOR_W + decor.x as usize] =
-                    if decor.y == 4 && (decor.x == 12 || decor.x == 13) { tiles::STOVE } else { tiles::WOOD_FLOOR };
+                    if decor.y == 4 && (decor.x == 12 || decor.x == 13) {
+                        tiles::STOVE
+                    } else {
+                        tiles::WOOD_FLOOR
+                    };
             }
         }
         g.decorations.clear();
@@ -378,7 +405,11 @@ impl Game {
                     g.trough_feed = parts[11].parse().unwrap_or(6);
                     // Só aceita o índice de um pretendente existente; -1 (ou lixo) = solteiro.
                     let m: i32 = parts[12].parse().unwrap_or(-1);
-                    g.married_to = if m >= 0 && (m as usize) < ROMANCE_COUNT { Some(m as usize) } else { None };
+                    g.married_to = if m >= 0 && (m as usize) < ROMANCE_COUNT {
+                        Some(m as usize)
+                    } else {
+                        None
+                    };
                     g.map = MapId::from_u8(parts[13].parse().unwrap_or(0));
                     // Desempacota `px · 10000 + py`; o padrão 1360130 é o ponto (136, 130) px.
                     let packed: i32 = parts[14].parse().unwrap_or(1360130);
@@ -393,17 +424,28 @@ impl Game {
                 "SKILLS" if parts.len() >= 6 => {
                     // XP limitada à do nível 10 (o máximo); a de Mineração é opcional (campo 6).
                     for i in 0..3 {
-                        g.skill_xp[i] = parts[i + 1].parse::<u32>().unwrap_or(0).min(xp_for_level(10));
+                        g.skill_xp[i] = parts[i + 1]
+                            .parse::<u32>()
+                            .unwrap_or(0)
+                            .min(xp_for_level(10));
                     }
-                    g.skill_xp[3] = parts.get(6).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0).min(xp_for_level(10));
+                    g.skill_xp[3] = parts
+                        .get(6)
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or(0)
+                        .min(xp_for_level(10));
                     // 36 = 4 habilidades × 9 níveis ganhos (1 ponto por nível, do 2 ao 10).
                     g.skill_points = parts[4].parse::<u16>().unwrap_or(0).min(36);
                     // Mantém só os bits dos nós que existem em `NODES`.
-                    g.skill_unlocks = parts[5].parse::<u16>().unwrap_or(0) & ((1 << NODES.len()) - 1);
+                    g.skill_unlocks =
+                        parts[5].parse::<u16>().unwrap_or(0) & ((1 << NODES.len()) - 1);
                 }
                 "MINE" if parts.len() >= 7 => {
                     g.mine_floor = parts[1].parse::<u16>().unwrap_or(1).clamp(1, MINE_FLOORS);
-                    g.mine_deepest = parts[2].parse::<u16>().unwrap_or(1).clamp(g.mine_floor, MINE_FLOORS);
+                    g.mine_deepest = parts[2]
+                        .parse::<u16>()
+                        .unwrap_or(1)
+                        .clamp(g.mine_floor, MINE_FLOORS);
                     g.mine_broken = parts[3].parse::<u8>().unwrap_or(0);
                     g.mine_seed = parts[4].parse().unwrap_or(0xA17E_2026);
                     // 10 bits: um por baú de marco (andares 10, 20, ..., 100).
@@ -416,12 +458,15 @@ impl Game {
                         for idx in 0..g.mine_tiles.len() {
                             let chunk = &raw[idx * 3..idx * 3 + 3];
                             if let Ok(piece) = core::str::from_utf8(chunk) {
-                                if let (Ok(tile), Ok(damage)) =
-                                    (u8::from_str_radix(&piece[..2], 16), u8::from_str_radix(&piece[2..], 16))
-                                {
+                                if let (Ok(tile), Ok(damage)) = (
+                                    u8::from_str_radix(&piece[..2], 16),
+                                    u8::from_str_radix(&piece[2..], 16),
+                                ) {
                                     // Só aceita ids de tile da mina e dano até 3, a maior
                                     // resistência de uma rocha.
-                                    if (tiles::CAVE_FLOOR..=tiles::MUSHROOM).contains(&tile) && damage <= 3 {
+                                    if (tiles::CAVE_FLOOR..=tiles::MUSHROOM).contains(&tile)
+                                        && damage <= 3
+                                    {
                                         g.mine_tiles[idx] = tile;
                                         g.mine_damage[idx] = damage;
                                     }
@@ -448,9 +493,17 @@ impl Game {
                         let idx = vals[1] as usize * FARM_W + vals[0] as usize;
                         let plot = g.farm_plots[idx];
                         // Só reinstala em grama livre (depende de `PLOTS` já ter sido lido).
-                        if g.farm_tiles[idx] == tiles::GRASS && !plot.tilled && !plot.has_crop && plot.obstacle == obstacle::NONE {
+                        if g.farm_tiles[idx] == tiles::GRASS
+                            && !plot.tilled
+                            && !plot.has_crop
+                            && plot.obstacle == obstacle::NONE
+                        {
                             g.farm_tiles[idx] = tiles::SCARECROW + vals[2];
-                            g.structures.push(PlacedStructure { x: vals[0], y: vals[1], kind: vals[2] });
+                            g.structures.push(PlacedStructure {
+                                x: vals[0],
+                                y: vals[1],
+                                kind: vals[2],
+                            });
                         }
                     }
                 }
@@ -460,7 +513,8 @@ impl Game {
                 }
                 "COOK" if parts.len() >= 4 => {
                     // Mantém só os bits das receitas que existem.
-                    g.recipe_unlocks = parts[1].parse::<u16>().unwrap_or(0) & ((1 << COOKING_RECIPES.len()) - 1);
+                    g.recipe_unlocks =
+                        parts[1].parse::<u16>().unwrap_or(0) & ((1 << COOKING_RECIPES.len()) - 1);
                     g.buff_kind = parts[2].parse::<u8>().unwrap_or(0).min(BUFF_MINING);
                     // Duração restante do bônus em minutos de jogo, no máximo 360 (6 horas).
                     g.buff_minutes = parts[3].parse::<u32>().unwrap_or(0).min(360) as f32;
@@ -516,7 +570,12 @@ impl Game {
                         } else {
                             g.indoor_tiles[0][y * INDOOR_W + x] = tiles::DECOR_PATH + vals[3];
                         }
-                        g.decorations.push(PlacedDecoration { map, x: x as u8, y: y as u8, kind: vals[3] });
+                        g.decorations.push(PlacedDecoration {
+                            map,
+                            x: x as u8,
+                            y: y as u8,
+                            kind: vals[3],
+                        });
                     }
                 }
                 // `parts.len() - 1` é o número de campos depois da etiqueta; listas mais curtas
@@ -537,12 +596,14 @@ impl Game {
                     for i in 0..NPC_COUNT.min(parts.len() - 1) {
                         let mut sp = parts[i + 1].split(',');
                         g.npcs[i].points = sp.next().and_then(|v| v.parse().ok()).unwrap_or(50);
-                        g.npcs[i].status = match sp.next().and_then(|v| v.parse::<u8>().ok()).unwrap_or(0) {
-                            1 => crate::npcs::RelationStatus::Dating,
-                            2 => crate::npcs::RelationStatus::Married,
-                            _ => crate::npcs::RelationStatus::Single,
-                        };
-                        g.npcs[i].heart_events_seen = sp.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                        g.npcs[i].status =
+                            match sp.next().and_then(|v| v.parse::<u8>().ok()).unwrap_or(0) {
+                                1 => crate::npcs::RelationStatus::Dating,
+                                2 => crate::npcs::RelationStatus::Married,
+                                _ => crate::npcs::RelationStatus::Single,
+                            };
+                        g.npcs[i].heart_events_seen =
+                            sp.next().and_then(|v| v.parse().ok()).unwrap_or(0);
                         g.npcs[i].talked_today = sp.next().unwrap_or("0") == "1";
                         g.npcs[i].gifted_today = sp.next().unwrap_or("0") == "1";
                     }
@@ -597,7 +658,8 @@ impl Game {
                         if let Some((idx_s, rest)) = raw.split_once(':') {
                             if let Ok(idx) = idx_s.parse::<usize>() {
                                 if idx < g.farm_plots.len() {
-                                    let vals: Vec<u8> = rest.split(',').filter_map(|v| v.parse().ok()).collect();
+                                    let vals: Vec<u8> =
+                                        rest.split(',').filter_map(|v| v.parse().ok()).collect();
                                     if vals.len() >= 7 {
                                         g.farm_plots[idx] = FarmPlot {
                                             tilled: vals[0] != 0,
@@ -621,8 +683,15 @@ impl Game {
         // (árvore, arbusto, feno, banco, toras ou espantalho): o tile volta a ser grama.
         for idx in 0..g.farm_tiles.len() {
             let plot = &g.farm_plots[idx];
-            if matches!(g.farm_tiles[idx], tiles::TREE | tiles::BERRY_BUSH | tiles::HAY_BALE | tiles::BENCH | tiles::LOG_PILE | tiles::SCARECROW)
-                && (plot.tilled || plot.has_crop || plot.obstacle != obstacle::NONE)
+            if matches!(
+                g.farm_tiles[idx],
+                tiles::TREE
+                    | tiles::BERRY_BUSH
+                    | tiles::HAY_BALE
+                    | tiles::BENCH
+                    | tiles::LOG_PILE
+                    | tiles::SCARECROW
+            ) && (plot.tilled || plot.has_crop || plot.obstacle != obstacle::NONE)
             {
                 g.farm_tiles[idx] = tiles::GRASS;
             }
@@ -674,7 +743,15 @@ mod tests {
         g.py = 9.0 * 16.0;
         g.npcs[0].points = 512;
         g.add_item(ITEM_STONE_PATH, 2);
-        g.farm_plots[20 * FARM_W + 20] = FarmPlot { tilled: true, watered: true, has_crop: true, crop: 3, days_grown: 2, harvest_ready: false, obstacle: 0 };
+        g.farm_plots[20 * FARM_W + 20] = FarmPlot {
+            tilled: true,
+            watered: true,
+            has_crop: true,
+            crop: 3,
+            days_grown: 2,
+            harvest_ready: false,
+            obstacle: 0,
+        };
 
         let text = g.export_save();
         let back = Game::from_save(&text).expect("valid save");

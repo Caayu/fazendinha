@@ -26,9 +26,7 @@ use crate::render::{
     draw_animal, draw_crop_sprite, draw_humanoid, draw_tool_swing, hex, render_item_icon_buf,
     Canvas,
 };
-use crate::types::{
-    item_is_tool, Animal, AnimalKind, CropKind, CROP_COUNT,
-};
+use crate::types::{item_is_tool, Animal, AnimalKind, CropKind, CROP_COUNT};
 
 /// Converte pixels no formato de `render::rgba` em bytes `[R, G, B, A]` (4 por pixel).
 ///
@@ -154,7 +152,11 @@ pub fn render_crop_atlas() -> (Vec<u8>, u32, u32) {
         }
     }
 
-    (pack_rgba_bytes(&words, true), atlas_w as u32, atlas_h as u32)
+    (
+        pack_rgba_bytes(&words, true),
+        atlas_w as u32,
+        atlas_h as u32,
+    )
 }
 
 /// Desenha um obstáculo da fazenda num sprite 24×24 transparente; devolve `(bytes, 24, 24)`.
@@ -175,7 +177,10 @@ pub fn render_obstacle_sprite(obstacle: u8) -> (Vec<u8>, u32, u32) {
             h: h as i32,
         };
         // Canteiro "vazio" (sem arado nem cultura): só o obstáculo será desenhado.
-        let plot = crate::types::FarmPlot { obstacle, ..Default::default() };
+        let plot = crate::types::FarmPlot {
+            obstacle,
+            ..Default::default()
+        };
         crate::render::draw_farm_plot(&mut cv, 4, 9, &plot, 0, 0);
     }
     (pack_rgba_bytes(&buf, true), w as u32, h as u32)
@@ -190,7 +195,12 @@ pub fn render_obstacle_sprite(obstacle: u8) -> (Vec<u8>, u32, u32) {
 /// Monta um `Animal` de mentira só com o que `draw_animal` lê — velocidade e fase para o
 /// pulinho, direção e lã; sem emoção nem produto pronto, para não haver balão — e o desenha
 /// em (6, 8), com folga lateral para a cabeça. Sem chamadores fora deste arquivo no momento.
-pub fn render_animal_sprite(kind: AnimalKind, facing_right: bool, bob_frame: bool, wool_ready: bool) -> (Vec<u8>, u32, u32) {
+pub fn render_animal_sprite(
+    kind: AnimalKind,
+    facing_right: bool,
+    bob_frame: bool,
+    wool_ready: bool,
+) -> (Vec<u8>, u32, u32) {
     let w = 28usize;
     let h = 24usize;
     let mut buf = vec![0u32; w * h];
@@ -289,8 +299,16 @@ mod tests {
         // O canto superior esquerdo precisa ser totalmente transparente
         assert_eq!(&farmer[0..4], &[0, 0, 0, 0]);
         // O corpo precisa ter pixels opacos (mais de 80)
-        let opaque_count = farmer.as_chunks::<4>().0.iter().filter(|px| px[3] == 255).count();
-        assert!(opaque_count > 80, "farmer sprite should contain crisp opaque pixels");
+        let opaque_count = farmer
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| px[3] == 255)
+            .count();
+        assert!(
+            opaque_count > 80,
+            "farmer sprite should contain crisp opaque pixels"
+        );
 
         let (crop_atlas, aw, ah) = render_crop_atlas();
         assert_eq!(aw as usize, CROP_COUNT * CROP_CELL_W);

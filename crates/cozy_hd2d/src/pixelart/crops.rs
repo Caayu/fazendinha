@@ -55,8 +55,18 @@ pub fn leaf(l: &mut Layer, base: Vec2, tip: Vec2, w: f32, ramp: &Ramp) {
         return;
     }
     let perp = Vec2::new(-d.y, d.x).normalize() * w;
-    let a = [base, base + d * 0.22 + perp * 0.75, base + d * 0.55 + perp, tip];
-    let b = [base, base + d * 0.22 - perp * 0.75, base + d * 0.55 - perp, tip];
+    let a = [
+        base,
+        base + d * 0.22 + perp * 0.75,
+        base + d * 0.55 + perp,
+        tip,
+    ];
+    let b = [
+        base,
+        base + d * 0.22 - perp * 0.75,
+        base + d * 0.55 - perp,
+        tip,
+    ];
     let lit_side_pos = (perp.x + perp.y) < 0.0;
     // Fecha cada metade pela linha central (ponta → 55% → base).
     let mut half = |pts: &[Vec2; 4], lit: bool| {
@@ -81,7 +91,11 @@ fn stem(l: &mut Layer, a: Vec2, b: Vec2, ramp: &Ramp) {
 fn fruit(l: &mut Layer, c: Vec2, r: Vec2, ramp: &Ramp) {
     l.ellipsoid(c, r, ramp);
     // Brilho especular.
-    l.set((c.x - r.x * 0.45).floor() as i32, (c.y - r.y * 0.5).floor() as i32, mix(ramp.hi(), rgb(0xFFFFFF), 0.5));
+    l.set(
+        (c.x - r.x * 0.45).floor() as i32,
+        (c.y - r.y * 0.5).floor() as i32,
+        mix(ramp.hi(), rgb(0xFFFFFF), 0.5),
+    );
 }
 
 /// Montinho de terra na base da planta: elipsoide achatado (semi-eixos `w` × 2,4 px, com a parte
@@ -89,7 +103,12 @@ fn fruit(l: &mut Layer, c: Vec2, r: Vec2, ramp: &Ramp) {
 /// colunas (por hash).
 fn mound(l: &mut Layer, cx: f32, ground: f32, w: f32) {
     let soil = Ramp::new(0x6E4A34);
-    l.ellipsoid_tilt(Vec2::new(cx, ground - 1.2), Vec2::new(w, 2.4), &soil, Vec3::new(0.0, -0.5, 0.0));
+    l.ellipsoid_tilt(
+        Vec2::new(cx, ground - 1.2),
+        Vec2::new(w, 2.4),
+        &soil,
+        Vec3::new(0.0, -0.5, 0.0),
+    );
     for x in (cx - w + 1.0) as i32..(cx + w - 1.0) as i32 {
         if noise(x, 3, 21).is_multiple_of(3) {
             l.paint(x, (ground - 2.0) as i32, soil.light());
@@ -125,10 +144,31 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
     let outline = rgb(0x1F3A2A);
     if stage == 0 {
         mound(&mut l, cx, g, 6.5);
-        let sprout = if kind == 10 || kind == 5 { &stalk } else { &leafy };
-        stem(&mut l, Vec2::new(cx, g - 2.0), Vec2::new(cx, g - 6.5), sprout);
-        leaf(&mut l, Vec2::new(cx, g - 6.0), Vec2::new(cx - 4.5, g - 8.5), 1.6, sprout);
-        leaf(&mut l, Vec2::new(cx + 1.0, g - 6.0), Vec2::new(cx + 5.0, g - 9.0), 1.6, sprout);
+        let sprout = if kind == 10 || kind == 5 {
+            &stalk
+        } else {
+            &leafy
+        };
+        stem(
+            &mut l,
+            Vec2::new(cx, g - 2.0),
+            Vec2::new(cx, g - 6.5),
+            sprout,
+        );
+        leaf(
+            &mut l,
+            Vec2::new(cx, g - 6.0),
+            Vec2::new(cx - 4.5, g - 8.5),
+            1.6,
+            sprout,
+        );
+        leaf(
+            &mut l,
+            Vec2::new(cx + 1.0, g - 6.0),
+            Vec2::new(cx + 5.0, g - 9.0),
+            1.6,
+            sprout,
+        );
         return finish(l, outline);
     }
     let grown = stage >= 2;
@@ -153,7 +193,11 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                     for x in (cx - 6.0) as i32..(cx + 6.0) as i32 {
                         let p = l.get(x, y);
                         if p[3] > 0 {
-                            l.set(x, y, violet.lit(Vec3::new((x as f32 + 0.5 - cx) / 6.0, -0.6, 0.6)));
+                            l.set(
+                                x,
+                                y,
+                                violet.lit(Vec3::new((x as f32 + 0.5 - cx) / 6.0, -0.6, 0.6)),
+                            );
                         }
                     }
                 }
@@ -164,18 +208,32 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 let carrot = Ramp::new(0xEE8A2E);
                 l.ellipsoid(Vec2::new(cx, g - 4.0), Vec2::new(4.2, 3.6), &carrot);
                 for k in 0..3 {
-                    l.paint((cx - 2.0 + k as f32 * 2.0) as i32, (g - 4.0 + k as f32 * 0.6) as i32, carrot.shadow());
+                    l.paint(
+                        (cx - 2.0 + k as f32 * 2.0) as i32,
+                        (g - 4.0 + k as f32 * 0.6) as i32,
+                        carrot.shadow(),
+                    );
                 }
             }
             // As folhas saem do topo do bulbo (nabo pronto) ou do chão.
-            let top = if kind == 0 && ready { g - 11.0 } else { g - 3.0 };
+            let top = if kind == 0 && ready {
+                g - 11.0
+            } else {
+                g - 3.0
+            };
             for i in 0..n {
                 // Leque centrado em -π/2 (reto para cima, já que `y` cresce para baixo), com
                 // 0,42 rad (~24°) entre folhas vizinhas.
                 let a = -std::f32::consts::FRAC_PI_2 + (i as f32 - (n - 1) as f32 * 0.5) * 0.42;
                 let tip = Vec2::new(cx + a.cos() * len * size * 0.9, top + a.sin() * len * size);
                 let w = if kind == 3 { 1.3 } else { 2.6 * size };
-                leaf(&mut l, Vec2::new(cx, top), tip, w, if i % 2 == 0 { &lr } else { &deep_leaf });
+                leaf(
+                    &mut l,
+                    Vec2::new(cx, top),
+                    tip,
+                    w,
+                    if i % 2 == 0 { &lr } else { &deep_leaf },
+                );
                 if kind == 3 {
                     // Ramas plumosas da cenoura: um raminho claro saindo de cada folha.
                     let mid = Vec2::new(cx, top).lerp(tip, 0.6);
@@ -186,11 +244,22 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 // Folhas que abraçam a cabeça e, quando pronta, a inflorescência branca (quatro
                 // esferas agrupadas).
                 for s in [-1.0f32, 1.0] {
-                    leaf(&mut l, Vec2::new(cx + s * 1.0, g - 2.0), Vec2::new(cx + s * 10.0, g - 9.0), 3.4, &lr);
+                    leaf(
+                        &mut l,
+                        Vec2::new(cx + s * 1.0, g - 2.0),
+                        Vec2::new(cx + s * 10.0, g - 9.0),
+                        3.4,
+                        &lr,
+                    );
                 }
                 if ready {
                     let curd = Ramp::new(0xF4EED8);
-                    for (ox, oy, r) in [(-2.6f32, -9.0f32, 3.0f32), (2.4, -9.2, 3.0), (0.0, -11.0, 3.2), (-0.4, -8.2, 3.0)] {
+                    for (ox, oy, r) in [
+                        (-2.6f32, -9.0f32, 3.0f32),
+                        (2.4, -9.2, 3.0),
+                        (0.0, -11.0, 3.2),
+                        (-0.4, -8.2, 3.0),
+                    ] {
                         l.ellipsoid(Vec2::new(cx + ox, g + oy), Vec2::splat(r), &curd);
                     }
                 }
@@ -210,8 +279,17 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 // cima: um arbusto em leque.
                 let a = -std::f32::consts::PI + (i as f32 + 0.5) / n as f32 * std::f32::consts::PI;
                 let base = Vec2::new(cx + a.cos() * 2.0, g - 3.0);
-                let tip = Vec2::new(cx + a.cos() * 11.0, g - 4.0 + a.sin() * (if grown { 15.0 } else { 9.0 }));
-                leaf(&mut l, base, tip, 3.2, if i % 2 == 0 { &leafy } else { &deep_leaf });
+                let tip = Vec2::new(
+                    cx + a.cos() * 11.0,
+                    g - 4.0 + a.sin() * (if grown { 15.0 } else { 9.0 }),
+                );
+                leaf(
+                    &mut l,
+                    base,
+                    tip,
+                    3.2,
+                    if i % 2 == 0 { &leafy } else { &deep_leaf },
+                );
             }
             if grown {
                 let lilac = Ramp::new(0xC9A2E6);
@@ -223,7 +301,12 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
             if ready {
                 let tuber = Ramp::new(0xC9A066);
                 for (ox, r) in [(-6.0f32, 2.8f32), (5.0, 2.6), (0.0, 3.0)] {
-                    fruit(&mut l, Vec2::new(cx + ox, g - 2.4), Vec2::new(r, r * 0.8), &tuber);
+                    fruit(
+                        &mut l,
+                        Vec2::new(cx + ox, g - 2.4),
+                        Vec2::new(r, r * 0.8),
+                        &tuber,
+                    );
                 }
             }
         }
@@ -234,11 +317,21 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
             for i in 0..n {
                 let a = -std::f32::consts::PI + (i as f32 + 0.5) / n as f32 * std::f32::consts::PI;
                 let tip = Vec2::new(cx + a.cos() * 10.0, g - 3.0 + a.sin() * 9.0);
-                leaf(&mut l, Vec2::new(cx, g - 2.0), tip, 3.0, if i % 2 == 0 { &leafy } else { &deep_leaf });
+                leaf(
+                    &mut l,
+                    Vec2::new(cx, g - 2.0),
+                    tip,
+                    3.0,
+                    if i % 2 == 0 { &leafy } else { &deep_leaf },
+                );
             }
             if grown && !ready {
                 for (ox, oy) in [(-6.0f32, -9.0f32), (5.0, -10.0)] {
-                    l.ellipsoid(Vec2::new(cx + ox, g + oy), Vec2::splat(1.6), &Ramp::new(0xFBF8F0));
+                    l.ellipsoid(
+                        Vec2::new(cx + ox, g + oy),
+                        Vec2::splat(1.6),
+                        &Ramp::new(0xFBF8F0),
+                    );
                     l.set((cx + ox) as i32, (g + oy) as i32, rgb(0xF2C63C));
                 }
             }
@@ -260,28 +353,52 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
             // a planta.
             let stake = Ramp::new(0xB88A56);
             l.cylinder(cx + 5.0, g - height - 4.0, cx + 7.0, g, 0.5, &stake);
-            stem(&mut l, Vec2::new(cx, g), Vec2::new(cx + 1.0, g - height), &stalk);
+            stem(
+                &mut l,
+                Vec2::new(cx, g),
+                Vec2::new(cx + 1.0, g - height),
+                &stalk,
+            );
             let n = if grown { 6 } else { 3 };
             for i in 0..n {
                 // Folhas distribuídas por igual ao longo do caule, alternando os lados.
                 let y = g - 6.0 - i as f32 * (height - 6.0) / n as f32;
                 let s = if i % 2 == 0 { -1.0 } else { 1.0 };
-                leaf(&mut l, Vec2::new(cx + 0.5, y), Vec2::new(cx + s * 9.0, y - 4.0), 2.8, if i % 2 == 0 { &leafy } else { &deep_leaf });
+                leaf(
+                    &mut l,
+                    Vec2::new(cx + 0.5, y),
+                    Vec2::new(cx + s * 9.0, y - 4.0),
+                    2.8,
+                    if i % 2 == 0 { &leafy } else { &deep_leaf },
+                );
             }
             // Amarrações de barbante na estaca, a cada 9 px.
             for k in 0..3 {
-                l.set((cx + 5.0) as i32, (g - 8.0 - k as f32 * 9.0) as i32, rgb(0xE8D8A8));
+                l.set(
+                    (cx + 5.0) as i32,
+                    (g - 8.0 - k as f32 * 9.0) as i32,
+                    rgb(0xE8D8A8),
+                );
             }
             if grown && !ready {
                 let flower = if kind == 4 { 0xF5D547 } else { 0xB98ADB };
                 for (ox, oy) in [(-5.0f32, -18.0f32), (4.0, -24.0)] {
-                    l.ellipsoid(Vec2::new(cx + ox, g + oy), Vec2::splat(1.4), &Ramp::new(flower));
+                    l.ellipsoid(
+                        Vec2::new(cx + ox, g + oy),
+                        Vec2::splat(1.4),
+                        &Ramp::new(flower),
+                    );
                 }
             }
             if ready {
                 if kind == 4 {
                     let tomato = Ramp::new(0xE4473A);
-                    for (ox, oy, r) in [(-5.5f32, -13.0f32, 3.2f32), (4.5, -19.0, 3.0), (-3.0, -24.0, 2.8), (3.0, -9.0, 2.6)] {
+                    for (ox, oy, r) in [
+                        (-5.5f32, -13.0f32, 3.2f32),
+                        (4.5, -19.0, 3.0),
+                        (-3.0, -24.0, 2.8),
+                        (3.0, -9.0, 2.6),
+                    ] {
                         let c = Vec2::new(cx + ox, g + oy);
                         fruit(&mut l, c, Vec2::splat(r), &tomato);
                         l.set(c.x as i32, (c.y - r) as i32, leafy.base());
@@ -302,7 +419,13 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
         // Milho: um colmo alto com folhas longas em fita, pendão e espigas.
         5 => {
             let height = if grown { 40.0 } else { 22.0 };
-            l.capsule2(Vec2::new(cx, g), Vec2::new(cx, g - height), 1.6, 1.0, &stalk);
+            l.capsule2(
+                Vec2::new(cx, g),
+                Vec2::new(cx, g - height),
+                1.6,
+                1.0,
+                &stalk,
+            );
             let n = if grown { 6 } else { 4 };
             for i in 0..n {
                 let y = g - 4.0 - i as f32 * (height - 8.0) / n as f32;
@@ -310,14 +433,27 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 // Folha em fita "quebrada" em dois segmentos: sobe até 7 px para o lado e
                 // cai até a ponta a 13 px, como uma folha de milho arqueada.
                 let tip = Vec2::new(cx + s * 13.0, y + 2.0);
-                leaf(&mut l, Vec2::new(cx, y), Vec2::new(cx + s * 7.0, y - 6.0), 1.8, &leafy);
+                leaf(
+                    &mut l,
+                    Vec2::new(cx, y),
+                    Vec2::new(cx + s * 7.0, y - 6.0),
+                    1.8,
+                    &leafy,
+                );
                 leaf(&mut l, Vec2::new(cx + s * 7.0, y - 6.0), tip, 1.4, &leafy);
             }
             if grown {
                 // Pendão: cinco fios em leque no topo do colmo.
                 let tassel = Ramp::new(0xD9B65A);
                 for k in -2..=2 {
-                    l.line(Vec2::new(cx, g - height), Vec2::new(cx + k as f32 * 1.6, g - height - 4.0 - (k as f32).abs() * -0.5), tassel.base());
+                    l.line(
+                        Vec2::new(cx, g - height),
+                        Vec2::new(
+                            cx + k as f32 * 1.6,
+                            g - height - 4.0 - (k as f32).abs() * -0.5,
+                        ),
+                        tassel.base(),
+                    );
                 }
             }
             if ready {
@@ -329,10 +465,24 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                     let c = Vec2::new(cx + s * 3.6, y);
                     l.ellipsoid(c, Vec2::new(2.6, 5.4), &kernel);
                     for k in 0..4 {
-                        l.paint((c.x - 1.0) as i32, (c.y - 3.0 + k as f32 * 2.0) as i32, kernel.shadow());
+                        l.paint(
+                            (c.x - 1.0) as i32,
+                            (c.y - 3.0 + k as f32 * 2.0) as i32,
+                            kernel.shadow(),
+                        );
                     }
-                    leaf(&mut l, c + Vec2::new(0.0, 5.0), c + Vec2::new(-s * 2.0, -4.0), 1.6, &husk);
-                    l.line(c - Vec2::new(0.0, 5.5), c - Vec2::new(-s * 1.5, 8.0), rgb(0xC98A4A));
+                    leaf(
+                        &mut l,
+                        c + Vec2::new(0.0, 5.0),
+                        c + Vec2::new(-s * 2.0, -4.0),
+                        1.6,
+                        &husk,
+                    );
+                    l.line(
+                        c - Vec2::new(0.0, 5.5),
+                        c - Vec2::new(-s * 1.5, 8.0),
+                        rgb(0xC98A4A),
+                    );
                 }
             }
         }
@@ -343,9 +493,18 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
             let bush = Ramp::new(0x4F9150);
             let c = Vec2::new(cx, g - r - 1.0);
             // Tronquinho marrom.
-            l.capsule(Vec2::new(cx, g), Vec2::new(cx, g - 4.0), 1.4, &Ramp::new(0x7A5A3A));
+            l.capsule(
+                Vec2::new(cx, g),
+                Vec2::new(cx, g - 4.0),
+                1.4,
+                &Ramp::new(0x7A5A3A),
+            );
             // Copa = três elipsoides sobrepostos (esquerda, direita e um maior no alto).
-            for (ox, oy, k) in [(-r * 0.5, 1.0, 0.7), (r * 0.5, 1.5, 0.7), (0.0, -r * 0.3, 0.85)] {
+            for (ox, oy, k) in [
+                (-r * 0.5, 1.0, 0.7),
+                (r * 0.5, 1.5, 0.7),
+                (0.0, -r * 0.3, 0.85),
+            ] {
                 l.ellipsoid(c + Vec2::new(ox, oy), Vec2::new(r * k, r * k * 0.85), &bush);
             }
             // Textura de folhagem: 1 pixel em 5 escurecido (o laço varre o canvas inteiro, mas
@@ -360,14 +519,26 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
             }
             if ready {
                 let berry = Ramp::new(0x4C64C8);
-                for (ox, oy) in [(-6.0f32, -2.0f32), (-4.0, 1.0), (5.0, -4.0), (7.0, -1.0), (0.0, -8.0), (2.0, -6.0), (-1.0, 3.0)] {
+                for (ox, oy) in [
+                    (-6.0f32, -2.0f32),
+                    (-4.0, 1.0),
+                    (5.0, -4.0),
+                    (7.0, -1.0),
+                    (0.0, -8.0),
+                    (2.0, -6.0),
+                    (-1.0, 3.0),
+                ] {
                     let p = c + Vec2::new(ox, oy);
                     l.ellipsoid(p, Vec2::splat(1.5), &berry);
                     l.set(p.x as i32, p.y as i32 - 1, rgb(0xB8C8F2));
                 }
             } else if grown {
                 for (ox, oy) in [(-5.0f32, -3.0f32), (4.0, -5.0)] {
-                    l.ellipsoid(c + Vec2::new(ox, oy), Vec2::splat(1.2), &Ramp::new(0xF4F0F6));
+                    l.ellipsoid(
+                        c + Vec2::new(ox, oy),
+                        Vec2::splat(1.2),
+                        &Ramp::new(0xF4F0F6),
+                    );
                 }
             }
         }
@@ -379,12 +550,34 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 let a = -std::f32::consts::PI + (i as f32 + 0.5) / n as f32 * std::f32::consts::PI;
                 let tip = Vec2::new(cx + a.cos() * 14.0, g - 4.0 + a.sin() * 9.0);
                 l.line(Vec2::new(cx, g - 3.0), tip, stalk.base());
-                l.ellipsoid(tip, Vec2::new(3.6, 2.8), if i % 2 == 0 { &leafy } else { &deep_leaf });
+                l.ellipsoid(
+                    tip,
+                    Vec2::new(3.6, 2.8),
+                    if i % 2 == 0 { &leafy } else { &deep_leaf },
+                );
             }
             if grown {
                 // Cor e semi-eixos do fruto: verde e pequeno enquanto cresce, grande e na cor
                 // final (laranja / verde-claro) quando pronto.
-                let (base_col, size) = if kind == 9 { (0xEE8A2E, if ready { Vec2::new(9.0, 7.0) } else { Vec2::new(4.0, 3.2) }) } else { (0x8CC06A, if ready { Vec2::new(8.4, 6.6) } else { Vec2::new(3.6, 3.0) }) };
+                let (base_col, size) = if kind == 9 {
+                    (
+                        0xEE8A2E,
+                        if ready {
+                            Vec2::new(9.0, 7.0)
+                        } else {
+                            Vec2::new(4.0, 3.2)
+                        },
+                    )
+                } else {
+                    (
+                        0x8CC06A,
+                        if ready {
+                            Vec2::new(8.4, 6.6)
+                        } else {
+                            Vec2::new(3.6, 3.0)
+                        },
+                    )
+                };
                 let ramp = Ramp::new(if ready { base_col } else { 0x7DB65A });
                 let c = Vec2::new(cx + 2.0, g - size.y - 0.5);
                 l.ellipsoid(c, size, &ramp);
@@ -393,7 +586,15 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 for k in [-0.55f32, 0.0, 0.55] {
                     let x = c.x + k * size.x;
                     for y in (c.y - size.y * 0.8) as i32..=(c.y + size.y * 0.8) as i32 {
-                        l.paint(x as i32, y, if kind == 9 { ramp.shadow() } else { Ramp::new(0x4E8A3E).base() });
+                        l.paint(
+                            x as i32,
+                            y,
+                            if kind == 9 {
+                                ramp.shadow()
+                            } else {
+                                Ramp::new(0x4E8A3E).base()
+                            },
+                        );
                     }
                 }
                 if kind == 7 && ready {
@@ -407,20 +608,43 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                     }
                 }
                 // Cabinho no topo do fruto.
-                l.capsule(c - Vec2::new(0.0, size.y), c - Vec2::new(-1.5, size.y + 3.0), 1.0, &Ramp::new(0x6E8A3A));
+                l.capsule(
+                    c - Vec2::new(0.0, size.y),
+                    c - Vec2::new(-1.5, size.y + 3.0),
+                    1.0,
+                    &Ramp::new(0x6E8A3A),
+                );
             }
         }
         // Girassol (e qualquer tipo fora da tabela): caule alto, folhas largas e uma grande
         // flor dourada.
         _ => {
             // Altura do caule (px): pronto fica 2 px mais baixo que crescido.
-            let height = if ready { 34.0 } else if grown { 36.0 } else { 20.0 };
-            l.capsule2(Vec2::new(cx, g), Vec2::new(cx + 1.0, g - height), 1.6, 1.1, &stalk);
+            let height = if ready {
+                34.0
+            } else if grown {
+                36.0
+            } else {
+                20.0
+            };
+            l.capsule2(
+                Vec2::new(cx, g),
+                Vec2::new(cx + 1.0, g - height),
+                1.6,
+                1.1,
+                &stalk,
+            );
             // Até três folhas, só as que ficam abaixo do topo do caule.
             for (i, y) in [g - 8.0, g - 15.0, g - 22.0].iter().enumerate() {
                 if *y > g - height {
                     let s = if i % 2 == 0 { -1.0 } else { 1.0 };
-                    leaf(&mut l, Vec2::new(cx, *y), Vec2::new(cx + s * 10.0, *y - 3.0), 3.6, &leafy);
+                    leaf(
+                        &mut l,
+                        Vec2::new(cx, *y),
+                        Vec2::new(cx + s * 10.0, *y - 3.0),
+                        3.6,
+                        &leafy,
+                    );
                 }
             }
             let head = Vec2::new(cx + 1.0, g - height - 3.0);
@@ -429,7 +653,11 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
                 let petal = Ramp::new(0xF6C531);
                 for i in 0..12 {
                     let a = i as f32 / 12.0 * std::f32::consts::TAU;
-                    l.ellipsoid(head + Vec2::new(a.cos() * 6.4, a.sin() * 5.6), Vec2::new(2.2, 2.2), &petal);
+                    l.ellipsoid(
+                        head + Vec2::new(a.cos() * 6.4, a.sin() * 5.6),
+                        Vec2::new(2.2, 2.2),
+                        &petal,
+                    );
                 }
                 // Miolo de sementes com padrão xadrez (`(x + y)` par) no tom de sombra.
                 let seeds = Ramp::new(0x6E4426);
@@ -444,7 +672,11 @@ pub fn render_crop(kind: u8, stage: u8) -> Layer {
             } else if grown {
                 // Botão verde com uma pontinha amarela aparecendo.
                 l.ellipsoid(head, Vec2::new(3.6, 3.2), &deep_leaf);
-                l.ellipsoid(head - Vec2::new(0.0, 1.5), Vec2::new(2.0, 1.4), &Ramp::new(0xE8C04A));
+                l.ellipsoid(
+                    head - Vec2::new(0.0, 1.5),
+                    Vec2::new(2.0, 1.4),
+                    &Ramp::new(0xE8C04A),
+                );
             }
         }
     }
@@ -544,7 +776,15 @@ fn snow_cap(l: &mut Layer, depth: i32) {
         if let Some(y0) = (0..l.h).find(|&y| l.opaque(x, y)) {
             for d in 0..depth {
                 if l.opaque(x, y0 + d) {
-                    l.set(x, y0 + d, if d == depth - 1 && depth > 1 { shade } else { snow });
+                    l.set(
+                        x,
+                        y0 + d,
+                        if d == depth - 1 && depth > 1 {
+                            shade
+                        } else {
+                            snow
+                        },
+                    );
                 }
             }
         }
@@ -554,7 +794,11 @@ fn snow_cap(l: &mut Layer, depth: i32) {
 /// Um montinho baixo de neve (semi-eixos `rx` × 2,2 px) na base de uma planta de inverno, para
 /// ela parecer assentada no chão nevado. Desenhado antes da planta (fica atrás).
 fn snow_drift(l: &mut Layer, cx: f32, g: f32, rx: f32) {
-    l.ellipsoid(Vec2::new(cx, g - 1.6), Vec2::new(rx, 2.2), &Ramp::new(0xEEF3FA));
+    l.ellipsoid(
+        Vec2::new(cx, g - 1.6),
+        Vec2::new(rx, 2.2),
+        &Ramp::new(0xEEF3FA),
+    );
 }
 
 /// Desenha o obstáculo do campo `kind` (1 mato, 2 pedra, 3 galho, 4 rocha com minério, 5 flor
@@ -585,10 +829,20 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
                 // Comprimento 8..12 px sorteado pelo hash, escalado pela altura da estação.
                 let len = (8.0 + (noise(i, 1, 4) % 5) as f32) * f.height;
                 let tip = Vec2::new(cx + a.cos() * len, g - 2.0 + a.sin() * len * 1.1);
-                leaf(&mut l, Vec2::new(cx, g - 1.5), tip, if f.snow { 1.2 } else { 1.8 }, if i % 3 == 0 { &weed2 } else { &weed });
+                leaf(
+                    &mut l,
+                    Vec2::new(cx, g - 1.5),
+                    tip,
+                    if f.snow { 1.2 } else { 1.8 },
+                    if i % 3 == 0 { &weed2 } else { &weed },
+                );
             }
             for (ox, oy) in [(-3.0f32, -13.0f32), (4.0, -11.0)] {
-                l.ellipsoid(Vec2::new(cx + ox, g + oy * f.height), Vec2::new(1.2, 1.6), &Ramp::new(f.weed_heads));
+                l.ellipsoid(
+                    Vec2::new(cx + ox, g + oy * f.height),
+                    Vec2::new(1.2, 1.6),
+                    &Ramp::new(f.weed_heads),
+                );
             }
             if f.snow {
                 snow_cap(&mut l, 1);
@@ -597,7 +851,11 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
         // Pedra (2) e rocha com minério (4, maior e mais escura).
         2 | 4 => {
             let stone = Ramp::new(if kind == 2 { 0x9A9AA2 } else { 0x7E7A86 });
-            let r = if kind == 2 { Vec2::new(10.0, 7.0) } else { Vec2::new(13.0, 9.5) };
+            let r = if kind == 2 {
+                Vec2::new(10.0, 7.0)
+            } else {
+                Vec2::new(13.0, 9.5)
+            };
             let c = Vec2::new(cx, g - r.y - 0.5);
             // Rocha facetada: um elipsoide iluminado com facetas planas. Em vez de normais suaves,
             // a normal é arredondada para múltiplos de 0,4 (`round(d * 2.5) / 2.5`), então
@@ -629,10 +887,18 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
             } else if !f.snow {
                 // Musgo no lado da sombra (dourado no outono): pixels da metade de cima à direita
                 // do centro, 1 em 3 por hash.
-                let moss = Ramp::new(if season == Season::Outono { 0x9A9A44 } else { 0x6E9A44 });
+                let moss = Ramp::new(if season == Season::Outono {
+                    0x9A9A44
+                } else {
+                    0x6E9A44
+                });
                 for y in 0..l.h {
                     for x in 0..l.w {
-                        if l.opaque(x, y) && (x as f32) > c.x + 2.0 && (y as f32) < c.y && noise(x, y, 17).is_multiple_of(3) {
+                        if l.opaque(x, y)
+                            && (x as f32) > c.x + 2.0
+                            && (y as f32) < c.y
+                            && noise(x, y, 17).is_multiple_of(3)
+                        {
                             l.set(x, y, moss.base());
                         }
                     }
@@ -645,14 +911,42 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
         // Galho caído: um ramo grosso quase horizontal e um raminho, com folhas fora do inverno.
         3 => {
             let bark = Ramp::new(0x8A5E3A);
-            l.capsule2(Vec2::new(cx - 13.0, g - 4.0), Vec2::new(cx + 12.0, g - 7.0), 2.4, 1.8, &bark);
-            l.capsule2(Vec2::new(cx + 2.0, g - 5.5), Vec2::new(cx + 7.0, g - 12.0), 1.4, 0.8, &bark);
+            l.capsule2(
+                Vec2::new(cx - 13.0, g - 4.0),
+                Vec2::new(cx + 12.0, g - 7.0),
+                2.4,
+                1.8,
+                &bark,
+            );
+            l.capsule2(
+                Vec2::new(cx + 2.0, g - 5.5),
+                Vec2::new(cx + 7.0, g - 12.0),
+                1.4,
+                0.8,
+                &bark,
+            );
             if let Some([a, b]) = f.twig_leaves {
-                leaf(&mut l, Vec2::new(cx + 7.0, g - 12.0), Vec2::new(cx + 11.0, g - 15.0), 2.0, &Ramp::new(a));
-                leaf(&mut l, Vec2::new(cx - 9.0, g - 5.0), Vec2::new(cx - 12.0, g - 10.0), 1.8, &Ramp::new(b));
+                leaf(
+                    &mut l,
+                    Vec2::new(cx + 7.0, g - 12.0),
+                    Vec2::new(cx + 11.0, g - 15.0),
+                    2.0,
+                    &Ramp::new(a),
+                );
+                leaf(
+                    &mut l,
+                    Vec2::new(cx - 9.0, g - 5.0),
+                    Vec2::new(cx - 12.0, g - 10.0),
+                    1.8,
+                    &Ramp::new(b),
+                );
             }
             // Anéis da madeira na ponta cortada.
-            l.ellipsoid(Vec2::new(cx + 12.0, g - 7.0), Vec2::new(1.4, 1.8), &Ramp::new(0xD8B07A));
+            l.ellipsoid(
+                Vec2::new(cx + 12.0, g - 7.0),
+                Vec2::new(1.4, 1.8),
+                &Ramp::new(0xD8B07A),
+            );
             if f.snow {
                 snow_cap(&mut l, 2);
             }
@@ -665,16 +959,29 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
             }
             let stemr = Ramp::new(f.stems);
             // (deslocamento horizontal da flor, altura da haste) em px.
-            for (i, (ox, h)) in [(-6.0f32, 14.0f32), (-1.0, 19.0), (4.0, 15.0), (8.0, 11.0)].iter().enumerate() {
+            for (i, (ox, h)) in [(-6.0f32, 14.0f32), (-1.0, 19.0), (4.0, 15.0), (8.0, 11.0)]
+                .iter()
+                .enumerate()
+            {
                 let top = Vec2::new(cx + ox, g - h * f.height);
                 stem(&mut l, Vec2::new(cx + ox * 0.4, g - 1.0), top, &stemr);
                 match f.petals {
                     Some(cols) => {
-                        leaf(&mut l, Vec2::new(cx + ox * 0.6, g - 5.0), Vec2::new(cx + ox * 0.6 + 4.0, g - 8.0), 1.4, &stemr);
+                        leaf(
+                            &mut l,
+                            Vec2::new(cx + ox * 0.6, g - 5.0),
+                            Vec2::new(cx + ox * 0.6 + 4.0, g - 8.0),
+                            1.4,
+                            &stemr,
+                        );
                         let petal = Ramp::new(cols[i % 4]);
                         for k in 0..5 {
                             let a = k as f32 / 5.0 * std::f32::consts::TAU;
-                            l.ellipsoid(top + Vec2::new(a.cos() * 2.0, a.sin() * 1.8), Vec2::splat(1.3), &petal);
+                            l.ellipsoid(
+                                top + Vec2::new(a.cos() * 2.0, a.sin() * 1.8),
+                                Vec2::splat(1.3),
+                                &petal,
+                            );
                         }
                         l.set(top.x as i32, top.y as i32, rgb(0xF2B53A));
                     }
@@ -692,7 +999,11 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
             if f.snow {
                 snow_drift(&mut l, cx, g, 11.0);
             }
-            let blades = [Ramp::new(f.grass[0]), Ramp::new(f.grass[1]), Ramp::new(f.grass[2])];
+            let blades = [
+                Ramp::new(f.grass[0]),
+                Ramp::new(f.grass[1]),
+                Ramp::new(f.grass[2]),
+            ];
             for i in 0..14 {
                 let x = cx - 10.0 + i as f32 * 1.5;
                 // Altura 12..20 px, escalada pela estação.
@@ -700,9 +1011,19 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
                 // Inclinação da ponta: -3..3 passos de 0,9 px (1,6 px no inverno, quando as
                 // hastes estão vergadas pela neve).
                 let lean = ((noise(i, 5, 9) % 7) as f32 - 3.0) * if f.snow { 1.6 } else { 0.9 };
-                leaf(&mut l, Vec2::new(x, g), Vec2::new(x + lean, g - h), 1.1, &blades[i as usize % 3]);
+                leaf(
+                    &mut l,
+                    Vec2::new(x, g),
+                    Vec2::new(x + lean, g - h),
+                    1.1,
+                    &blades[i as usize % 3],
+                );
                 if i % 4 == 1 {
-                    l.ellipsoid(Vec2::new(x + lean, g - h - 1.0), Vec2::new(0.9, 1.8), &Ramp::new(f.grass_heads));
+                    l.ellipsoid(
+                        Vec2::new(x + lean, g - h - 1.0),
+                        Vec2::new(0.9, 1.8),
+                        &Ramp::new(f.grass_heads),
+                    );
                 }
             }
             if f.snow {
@@ -713,12 +1034,26 @@ pub fn render_obstacle(kind: u8, season: Season) -> Layer {
         // um ovo creme por cima.
         _ => {
             let straw = Ramp::new(0xD9B866);
-            l.ellipsoid_tilt(Vec2::new(cx, g - 3.0), Vec2::new(9.0, 3.4), &straw, Vec3::new(0.0, -0.4, 0.0));
+            l.ellipsoid_tilt(
+                Vec2::new(cx, g - 3.0),
+                Vec2::new(9.0, 3.4),
+                &straw,
+                Vec3::new(0.0, -0.4, 0.0),
+            );
             for i in 0..10 {
                 let a = i as f32 / 10.0 * std::f32::consts::TAU;
-                l.line(Vec2::new(cx + a.cos() * 6.0, g - 3.0 + a.sin() * 2.0), Vec2::new(cx + a.cos() * 10.0, g - 3.5 + a.sin() * 3.0), straw.shadow());
+                l.line(
+                    Vec2::new(cx + a.cos() * 6.0, g - 3.0 + a.sin() * 2.0),
+                    Vec2::new(cx + a.cos() * 10.0, g - 3.5 + a.sin() * 3.0),
+                    straw.shadow(),
+                );
             }
-            fruit(&mut l, Vec2::new(cx, g - 7.0), Vec2::new(4.0, 5.0), &Ramp::new(0xF6EEDC));
+            fruit(
+                &mut l,
+                Vec2::new(cx, g - 7.0),
+                Vec2::new(4.0, 5.0),
+                &Ramp::new(0xF6EEDC),
+            );
         }
     }
     finish(l, rgb(0x2A2A2A))
@@ -747,9 +1082,17 @@ mod tests {
                 }
             }
         }
-        for season in [Season::Primavera, Season::Verao, Season::Outono, Season::Inverno] {
+        for season in [
+            Season::Primavera,
+            Season::Verao,
+            Season::Outono,
+            Season::Inverno,
+        ] {
             for o in 1..=7u8 {
-                assert!(render_obstacle(o, season).opaque_count() > 40, "obstacle {o} in {season:?}");
+                assert!(
+                    render_obstacle(o, season).opaque_count() > 40,
+                    "obstacle {o} in {season:?}"
+                );
             }
         }
     }
@@ -771,7 +1114,10 @@ mod tests {
                     green += 1;
                 }
                 // Flores rosa, magenta, violeta e amarelo saturado.
-                if (r > 200 && b > 120 && g < 170) || (b > g + 40 && r > g + 20) || (r > 220 && g > 190 && b < 110) {
+                if (r > 200 && b > 120 && g < 170)
+                    || (b > g + 40 && r > g + 20)
+                    || (r > 220 && g > 190 && b < 110)
+                {
                     petals += 1;
                 }
             }
@@ -786,7 +1132,8 @@ mod tests {
     fn plants_are_green_in_spring_and_dry_without_flowers_in_winter() {
         for o in [1u8, 3, 5, 6] {
             let (spring_green, _) = green_and_petals(&render_obstacle(o, Season::Primavera));
-            let (winter_green, winter_petals) = green_and_petals(&render_obstacle(o, Season::Inverno));
+            let (winter_green, winter_petals) =
+                green_and_petals(&render_obstacle(o, Season::Inverno));
             assert!(spring_green > 10, "obstacle {o} should be green in spring");
             assert_eq!(winter_green, 0, "obstacle {o} is still green in winter");
             assert_eq!(winter_petals, 0, "obstacle {o} still flowers in winter");
@@ -797,7 +1144,10 @@ mod tests {
         for o in [1u8, 6] {
             let (spring, _) = green_and_petals(&render_obstacle(o, Season::Primavera));
             let (autumn, _) = green_and_petals(&render_obstacle(o, Season::Outono));
-            assert!(autumn * 4 < spring, "obstacle {o}: autumn {autumn} vs spring {spring}");
+            assert!(
+                autumn * 4 < spring,
+                "obstacle {o}: autumn {autumn} vs spring {spring}"
+            );
         }
     }
 }

@@ -79,8 +79,9 @@ use bevy::{
 use fazendinha_wasm::{
     npcs::NPC_ANN,
     types::{
-        AnimalKind, FishingMode, MapId, Season, FISH_COUNT, ITEM_EGG, ITEM_FISHING_ROD, ITEM_FISH_BASE, ITEM_FODDER, ITEM_HOE, ITEM_MILK, ITEM_MILKER, ITEM_OMELET, ITEM_PICKAXE, ITEM_SEED_BASE,
-        ITEM_SHEARS, ITEM_STONE_PATH, ITEM_WATERING_CAN, ITEM_WOOL,
+        AnimalKind, FishingMode, MapId, Season, FISH_COUNT, ITEM_EGG, ITEM_FISHING_ROD,
+        ITEM_FISH_BASE, ITEM_FODDER, ITEM_HOE, ITEM_MILK, ITEM_MILKER, ITEM_OMELET, ITEM_PICKAXE,
+        ITEM_SEED_BASE, ITEM_SHEARS, ITEM_STONE_PATH, ITEM_WATERING_CAN, ITEM_WOOL,
     },
     world::{Game, FARM_W, INDOOR_W, TOWN_W},
 };
@@ -284,8 +285,18 @@ struct JStep {
 }
 
 /// Cria uma etapa, encaixotando as closures.
-fn step(name: &str, timeout: f32, enter: impl Fn(&mut Ctx) + Send + Sync + 'static, poll: impl Fn(&mut Ctx) -> Outcome + Send + Sync + 'static) -> JStep {
-    JStep { name: name.to_string(), enter: Box::new(enter), poll: Box::new(poll), timeout }
+fn step(
+    name: &str,
+    timeout: f32,
+    enter: impl Fn(&mut Ctx) + Send + Sync + 'static,
+    poll: impl Fn(&mut Ctx) -> Outcome + Send + Sync + 'static,
+) -> JStep {
+    JStep {
+        name: name.to_string(),
+        enter: Box::new(enter),
+        poll: Box::new(poll),
+        timeout,
+    }
 }
 
 /// Estado da jornada (recurso do Bevy criado em `main.rs`; inativo sem `--journey`).
@@ -436,12 +447,21 @@ struct StepResult {
 const NEEDS: &[(&str, &[&str])] = &[
     ("02_tap_start_game", &["01_title_screen"]),
     ("03_create_farm_typed_name", &["02_tap_start_game"]),
-    ("04_hotbar_tap_does_not_reach_world", &["03_create_farm_typed_name"]),
-    ("05_till_plant_water_by_tapping_tiles", &["03_create_farm_typed_name"]),
+    (
+        "04_hotbar_tap_does_not_reach_world",
+        &["03_create_farm_typed_name"],
+    ),
+    (
+        "05_till_plant_water_by_tapping_tiles",
+        &["03_create_farm_typed_name"],
+    ),
     ("06_walk_into_farmhouse", &["03_create_farm_typed_name"]),
     ("07_walk_out_of_farmhouse", &["06_walk_into_farmhouse"]),
     ("08_milk_cow_by_tapping_it", &["07_walk_out_of_farmhouse"]),
-    ("09_shear_and_hand_feed_sheep", &["07_walk_out_of_farmhouse"]),
+    (
+        "09_shear_and_hand_feed_sheep",
+        &["07_walk_out_of_farmhouse"],
+    ),
     ("10_collect_field_egg", &["07_walk_out_of_farmhouse"]),
     ("11_walk_into_barn", &["07_walk_out_of_farmhouse"]),
     ("12_fill_barn_trough_by_tapping", &["11_walk_into_barn"]),
@@ -450,15 +470,36 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("15_collect_nest_egg", &["14_walk_into_coop"]),
     ("16_walk_out_of_coop", &["14_walk_into_coop"]),
     ("17_fish_at_the_pond", &["16_walk_out_of_coop"]),
-    ("18_atlas_blocks_world_then_sleep", &["03_create_farm_typed_name"]),
-    ("19_morning_summary_and_autosave", &["18_atlas_blocks_world_then_sleep"]),
-    ("20_walk_out_of_farmhouse_morning", &["19_morning_summary_and_autosave"]),
+    (
+        "18_atlas_blocks_world_then_sleep",
+        &["03_create_farm_typed_name"],
+    ),
+    (
+        "19_morning_summary_and_autosave",
+        &["18_atlas_blocks_world_then_sleep"],
+    ),
+    (
+        "20_walk_out_of_farmhouse_morning",
+        &["19_morning_summary_and_autosave"],
+    ),
     ("21_walk_to_town", &["20_walk_out_of_farmhouse_morning"]),
     ("22_walk_into_general_store", &["21_walk_to_town"]),
-    ("23_counter_E_and_buy_by_tapping", &["22_walk_into_general_store"]),
-    ("23b_drag_shop_list_with_finger", &["23_counter_E_and_buy_by_tapping"]),
-    ("24_close_shop_by_tapping", &["23_counter_E_and_buy_by_tapping"]),
-    ("25_walk_out_of_general_store", &["22_walk_into_general_store"]),
+    (
+        "23_counter_E_and_buy_by_tapping",
+        &["22_walk_into_general_store"],
+    ),
+    (
+        "23b_drag_shop_list_with_finger",
+        &["23_counter_E_and_buy_by_tapping"],
+    ),
+    (
+        "24_close_shop_by_tapping",
+        &["23_counter_E_and_buy_by_tapping"],
+    ),
+    (
+        "25_walk_out_of_general_store",
+        &["22_walk_into_general_store"],
+    ),
     ("26_walk_into_ranch", &["25_walk_out_of_general_store"]),
     ("27_buy_chicken_at_ranch", &["26_walk_into_ranch"]),
     ("28_walk_out_of_ranch", &["26_walk_into_ranch"]),
@@ -468,31 +509,96 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("32_walk_out_of_tavern", &["31_walk_into_tavern"]),
     ("33_talk_to_ann_by_tapping_her", &["32_walk_out_of_tavern"]),
     ("34_walk_west_edge_back_to_farm", &["32_walk_out_of_tavern"]),
-    ("35_new_chicken_is_drawn_on_the_farm", &["27_buy_chicken_at_ranch", "34_walk_west_edge_back_to_farm"]),
-    ("36_walk_into_farmhouse_to_cook", &["34_walk_west_edge_back_to_farm"]),
+    (
+        "35_new_chicken_is_drawn_on_the_farm",
+        &["27_buy_chicken_at_ranch", "34_walk_west_edge_back_to_farm"],
+    ),
+    (
+        "36_walk_into_farmhouse_to_cook",
+        &["34_walk_west_edge_back_to_farm"],
+    ),
     // A omelete leva dois ovos (do pasto e do ninho), o leite da vaca e a receita da Ann.
-    ("37_cook_and_eat_omelet", &["36_walk_into_farmhouse_to_cook", "08_milk_cow_by_tapping_it", "10_collect_field_egg", "15_collect_nest_egg", "33_talk_to_ann_by_tapping_her"]),
-    ("38_buy_decoration_and_change_roof", &["03_create_farm_typed_name"]),
-    ("39_walk_out_to_see_new_roof", &["36_walk_into_farmhouse_to_cook"]),
-    ("40_roof_rebuilt_and_path_placed", &["38_buy_decoration_and_change_roof", "39_walk_out_to_see_new_roof"]),
+    (
+        "37_cook_and_eat_omelet",
+        &[
+            "36_walk_into_farmhouse_to_cook",
+            "08_milk_cow_by_tapping_it",
+            "10_collect_field_egg",
+            "15_collect_nest_egg",
+            "33_talk_to_ann_by_tapping_her",
+        ],
+    ),
+    (
+        "38_buy_decoration_and_change_roof",
+        &["03_create_farm_typed_name"],
+    ),
+    (
+        "39_walk_out_to_see_new_roof",
+        &["36_walk_into_farmhouse_to_cook"],
+    ),
+    (
+        "40_roof_rebuilt_and_path_placed",
+        &[
+            "38_buy_decoration_and_change_roof",
+            "39_walk_out_to_see_new_roof",
+        ],
+    ),
     ("41_walk_to_town_again", &["39_walk_out_to_see_new_roof"]),
     ("42_town_east_edge_to_mountain", &["41_walk_to_town_again"]),
     ("43_walk_into_cave", &["42_town_east_edge_to_mountain"]),
     ("44_mine_rocks_until_mining_level_2", &["43_walk_into_cave"]),
-    ("45_unlock_mining_skill_by_tapping", &["44_mine_rocks_until_mining_level_2"]),
+    (
+        "45_unlock_mining_skill_by_tapping",
+        &["44_mine_rocks_until_mining_level_2"],
+    ),
     ("46_elevator_back_to_mountain", &["43_walk_into_cave"]),
-    ("46b_walk_mountain_west_edge_to_town", &["46_elevator_back_to_mountain"]),
-    ("47_sleep_through_spring_to_summer", &["03_create_farm_typed_name"]),
-    ("48_walk_out_into_summer", &["47_sleep_through_spring_to_summer"]),
-    ("49_summer_scene_is_built", &["47_sleep_through_spring_to_summer", "48_walk_out_into_summer"]),
+    (
+        "46b_walk_mountain_west_edge_to_town",
+        &["46_elevator_back_to_mountain"],
+    ),
+    (
+        "47_sleep_through_spring_to_summer",
+        &["03_create_farm_typed_name"],
+    ),
+    (
+        "48_walk_out_into_summer",
+        &["47_sleep_through_spring_to_summer"],
+    ),
+    (
+        "49_summer_scene_is_built",
+        &[
+            "47_sleep_through_spring_to_summer",
+            "48_walk_out_into_summer",
+        ],
+    ),
     ("50_save_button", &["03_create_farm_typed_name"]),
     ("51_escape_pause_to_title", &["03_create_farm_typed_name"]),
     // Continuar confere o progresso da sessão inteira: canteiros, a galinha comprada, o
     // caminho de pedra, a receita da Ann e a habilidade de mineração.
-    ("52_continue_from_disk", &["50_save_button", "51_escape_pause_to_title", "05_till_plant_water_by_tapping_tiles", "27_buy_chicken_at_ranch", "33_talk_to_ann_by_tapping_her", "40_roof_rebuilt_and_path_placed", "45_unlock_mining_skill_by_tapping"]),
-    ("53_resize_window_and_keep_playing", &["52_continue_from_disk"]),
-    ("54_import_old_2d_save_and_reform_house", &["52_continue_from_disk"]),
-    ("55_delete_asks_and_cancel_keeps", &["54_import_old_2d_save_and_reform_house"]),
+    (
+        "52_continue_from_disk",
+        &[
+            "50_save_button",
+            "51_escape_pause_to_title",
+            "05_till_plant_water_by_tapping_tiles",
+            "27_buy_chicken_at_ranch",
+            "33_talk_to_ann_by_tapping_her",
+            "40_roof_rebuilt_and_path_placed",
+            "45_unlock_mining_skill_by_tapping",
+        ],
+    ),
+    (
+        "53_resize_window_and_keep_playing",
+        &["52_continue_from_disk"],
+    ),
+    (
+        "54_import_old_2d_save_and_reform_house",
+        &["52_continue_from_disk"],
+    ),
+    (
+        "55_delete_asks_and_cancel_keeps",
+        &["54_import_old_2d_save_and_reform_house"],
+    ),
     ("56_delete_confirmed", &["55_delete_asks_and_cancel_keeps"]),
 ];
 
@@ -502,13 +608,20 @@ const NEEDS: &[(&str, &[&str])] = &[
 /// raiz que ela já registrou; uma que passou ou ainda não rodou é ignorada. O(dependências ×
 /// resultados), com buscas lineares (poucas dezenas de etapas).
 fn failed_prerequisite(results: &[StepResult], name: &str) -> Option<String> {
-    let needs = NEEDS.iter().find(|(n, _)| *n == name).map(|(_, d)| *d).unwrap_or(&[]);
+    let needs = NEEDS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, d)| *d)
+        .unwrap_or(&[]);
     needs.iter().find_map(|need| {
-        results.iter().find(|r| r.name == *need).and_then(|r| match r.status {
-            Status::Pass => None,
-            Status::Fail => Some(r.name.clone()),
-            Status::Cascade => r.caused_by.clone(),
-        })
+        results
+            .iter()
+            .find(|r| r.name == *need)
+            .and_then(|r| match r.status {
+                Status::Pass => None,
+                Status::Fail => Some(r.name.clone()),
+                Status::Cascade => r.caused_by.clone(),
+            })
     })
 }
 
@@ -545,12 +658,18 @@ fn tile_of(g: &Game) -> (i32, i32) {
 
 /// Quantidade total de `item` na mochila, somando todos os espaços.
 fn count(g: &Game, item: u16) -> u32 {
-    g.inv.iter().filter(|s| s.item == item).map(|s| s.count as u32).sum()
+    g.inv
+        .iter()
+        .filter(|s| s.item == item)
+        .map(|s| s.count as u32)
+        .sum()
 }
 
 /// Total de peixes na mochila, somando as `FISH_COUNT` espécies.
 fn fish_count(g: &Game) -> u32 {
-    (0..FISH_COUNT).map(|i| count(g, ITEM_FISH_BASE + i as u16)).sum()
+    (0..FISH_COUNT)
+        .map(|i| count(g, ITEM_FISH_BASE + i as u16))
+        .sum()
 }
 
 /// Quantos tiles da fazenda estão arados.
@@ -565,9 +684,16 @@ fn tilled_count(g: &Game) -> u32 {
 /// está ao sul e 1 (W) caso contrário (inclusive com `dy = 0`; quem chama só usa fora da
 /// tolerância).
 fn steer(g: &Game, (tx, ty): (i32, i32)) -> u8 {
-    let (dx, dy) = ((tx as f32 + 0.5) * 16.0 - g.px, (ty as f32 + 0.5) * 16.0 - g.py);
+    let (dx, dy) = (
+        (tx as f32 + 0.5) * 16.0 - g.px,
+        (ty as f32 + 0.5) * 16.0 - g.py,
+    );
     if dx.abs() > 1.5 {
-        if dx > 0.0 { 8 } else { 4 }
+        if dx > 0.0 {
+            8
+        } else {
+            4
+        }
     } else if dy > 0.0 {
         2
     } else {
@@ -639,7 +765,11 @@ fn blocked_by_actors(g: &Game) -> HashSet<(i32, i32)> {
 /// com mapas bem maiores ou replanejamento a cada quadro; custos diferentes por terreno (preferir
 /// a estrada) pediriam Dijkstra ou A* com pesos. O caminho ignora os atores (salvo os de `avoid`)
 /// e trata o jogador como um ponto no centro do tile.
-fn bfs(g: &Game, goal: &dyn Fn(&Game, i32, i32) -> bool, avoid: &HashSet<(i32, i32)>) -> Option<Vec<(i32, i32)>> {
+fn bfs(
+    g: &Game,
+    goal: &dyn Fn(&Game, i32, i32) -> bool,
+    avoid: &HashSet<(i32, i32)>,
+) -> Option<Vec<(i32, i32)>> {
     let (w, h) = g.map_dims(g.map);
     let (w, h) = (w as i32, h as i32);
     let start = tile_of(g);
@@ -663,7 +793,11 @@ fn bfs(g: &Game, goal: &dyn Fn(&Game, i32, i32) -> bool, avoid: &HashSet<(i32, i
             return Some(path);
         }
         for n in neighbours(at) {
-            if inside(n) && prev[idx(n)] == usize::MAX && !g.is_solid(g.map, n.0, n.1) && !avoid.contains(&n) {
+            if inside(n)
+                && prev[idx(n)] == usize::MAX
+                && !g.is_solid(g.map, n.0, n.1)
+                && !avoid.contains(&n)
+            {
                 prev[idx(n)] = idx(at);
                 queue.push_back(n);
             }
@@ -717,9 +851,17 @@ impl Ctx<'_> {
     /// (`char_indices`, mais o fim do texto) para fatiar um caractere de cada vez.
     fn type_text(&mut self, text: &'static str) {
         let mut start = 0;
-        for (i, _) in text.char_indices().skip(1).chain(std::iter::once((text.len(), ' '))) {
+        for (i, _) in text
+            .char_indices()
+            .skip(1)
+            .chain(std::iter::once((text.len(), ' ')))
+        {
             let ch = &text[start..i];
-            self.mem.keys.push((KeyCode::Unidentified(NativeKeyCode::Unidentified), Key::Character(ch.into()), Some(ch)));
+            self.mem.keys.push((
+                KeyCode::Unidentified(NativeKeyCode::Unidentified),
+                Key::Character(ch.into()),
+                Some(ch),
+            ));
             start = i;
         }
     }
@@ -798,7 +940,11 @@ impl Ctx<'_> {
         if self.mem.path.is_empty() || self.mem.path_map != Some(self.g().map) {
             // Depois de esbarrar em alguém, planeja contornando os corpos no caminho (como um
             // jogador faria).
-            let avoid = if self.mem.replans > 0 { blocked_by_actors(self.g()) } else { HashSet::new() };
+            let avoid = if self.mem.replans > 0 {
+                blocked_by_actors(self.g())
+            } else {
+                HashSet::new()
+            };
             match bfs(self.g(), goal, &avoid) {
                 Some(p) => {
                     self.mem.path = p;
@@ -817,7 +963,10 @@ impl Ctx<'_> {
                     // Só no primeiro quadro de bloqueio (`blocked_for` ainda menor que um quadro e
                     // meio): anota uma vez.
                     if self.mem.blocked_for < self.dt * 1.5 {
-                        self.mem.notes.push(format!("esperou alguém sair do caminho em {}", pos(self.g())));
+                        self.mem.notes.push(format!(
+                            "esperou alguém sair do caminho em {}",
+                            pos(self.g())
+                        ));
                     }
                     self.back_off();
                     return Walk::Walking;
@@ -843,7 +992,10 @@ impl Ctx<'_> {
                 return Walk::Stuck;
             }
             if self.mem.replans == 0 {
-                self.mem.notes.push(format!("desviou de morador/animal no caminho em {}", pos(self.g())));
+                self.mem.notes.push(format!(
+                    "desviou de morador/animal no caminho em {}",
+                    pos(self.g())
+                ));
             }
             self.mem.replans += 1;
             self.mem.path.clear();
@@ -862,12 +1014,22 @@ impl Ctx<'_> {
     /// caminho). Se o próprio tile já serve ou não há caminho, só solta as teclas.
     fn back_off(&mut self) {
         let g = self.g();
-        let near: Vec<(f32, f32)> = g.npcs.iter().filter(|n| n.map == g.map).map(|n| (n.x, n.y)).filter(|&(x, y)| (x - g.px).hypot(y - g.py) < 44.0).collect();
+        let near: Vec<(f32, f32)> = g
+            .npcs
+            .iter()
+            .filter(|n| n.map == g.map)
+            .map(|n| (n.x, n.y))
+            .filter(|&(x, y)| (x - g.px).hypot(y - g.py) < 44.0)
+            .collect();
         if near.is_empty() {
             self.mem.want_mask = 0;
             return;
         }
-        let clear = move |_: &Game, tx: i32, ty: i32| near.iter().all(|&(x, y)| ((tx as f32 * 16.0 + 8.0) - x).hypot((ty as f32 * 16.0 + 8.0) - y) > 48.0);
+        let clear = move |_: &Game, tx: i32, ty: i32| {
+            near.iter().all(|&(x, y)| {
+                ((tx as f32 * 16.0 + 8.0) - x).hypot((ty as f32 * 16.0 + 8.0) - y) > 48.0
+            })
+        };
         let away = bfs(g, &clear, &blocked_by_actors(g)).and_then(|p| p.get(1).copied());
         self.mem.want_mask = match away {
             Some(t) => steer(g, t),
@@ -901,7 +1063,11 @@ impl Ctx<'_> {
         if self.mem.pushing {
             let (dx, dy) = (x - px, y - py);
             let mask = if dx.abs() > dy.abs() {
-                if dx > 0.0 { 8 } else { 4 }
+                if dx > 0.0 {
+                    8
+                } else {
+                    4
+                }
             } else if dy > 0.0 {
                 2
             } else {
@@ -914,7 +1080,12 @@ impl Ctx<'_> {
                 self.mem.attempts += 1;
                 self.mem.approach_retries += 1;
                 if self.mem.attempts > 8 {
-                    return Some(Err(format!("não conseguiu chegar perto de ({:.1}, {:.1}) a partir de {}", x / 16.0, y / 16.0, pos(self.g()))));
+                    return Some(Err(format!(
+                        "não conseguiu chegar perto de ({:.1}, {:.1}) a partir de {}",
+                        x / 16.0,
+                        y / 16.0,
+                        pos(self.g())
+                    )));
                 }
             }
             return None;
@@ -935,12 +1106,28 @@ impl Ctx<'_> {
                 // Alvo do outro lado de uma cerca ou parede: espera ele passear até um ponto
                 // alcançável.
                 if self.mem.blocked_for == 0.0 {
-                    self.mem.notes.push(format!("alvo fora de alcance a pé em ({:.1}, {:.1}): esperou ele se mover", x / 16.0, y / 16.0));
+                    self.mem.notes.push(format!(
+                        "alvo fora de alcance a pé em ({:.1}, {:.1}): esperou ele se mover",
+                        x / 16.0,
+                        y / 16.0
+                    ));
                 }
                 self.mem.blocked_for += self.dt;
-                (self.mem.blocked_for > 15.0).then(|| Err(format!("sem caminho até ({:.1}, {:.1}) a partir de {}", x / 16.0, y / 16.0, pos(self.g()))))
+                (self.mem.blocked_for > 15.0).then(|| {
+                    Err(format!(
+                        "sem caminho até ({:.1}, {:.1}) a partir de {}",
+                        x / 16.0,
+                        y / 16.0,
+                        pos(self.g())
+                    ))
+                })
             }
-            Walk::Stuck => Some(Err(format!("travado indo até ({:.1}, {:.1}) em {}", x / 16.0, y / 16.0, pos(self.g())))),
+            Walk::Stuck => Some(Err(format!(
+                "travado indo até ({:.1}, {:.1}) em {}",
+                x / 16.0,
+                y / 16.0,
+                pos(self.g())
+            ))),
             Walk::Walking => None,
         }
     }
@@ -959,7 +1146,12 @@ impl Ctx<'_> {
     /// base + 3: após 0,5 s confere o item na mão e fecha painéis abertos;
     /// base + 4: após 0,5 s → Ok.
     /// ```
-    fn bring_to_hotbar(&mut self, item: u16, target: usize, base: u8) -> Option<Result<(), String>> {
+    fn bring_to_hotbar(
+        &mut self,
+        item: u16,
+        target: usize,
+        base: u8,
+    ) -> Option<Result<(), String>> {
         if self.in_stage(base) {
             match self.slot_of(item) {
                 None => return Some(Err(format!("item {item} não está na mochila"))),
@@ -979,9 +1171,15 @@ impl Ctx<'_> {
             if self.ui.panel != Some(Panel::Bag) {
                 return Some(Err("toque em “Mochila I” não abriu a mochila".into()));
             }
-            let Some(s) = self.slot_of(item) else { return Some(Err(format!("item {item} sumiu"))) };
+            let Some(s) = self.slot_of(item) else {
+                return Some(Err(format!("item {item} sumiu")));
+            };
             self.tap(Action::InvCell(s));
-            self.mem.notes.push(format!("mochila: tocou o item do espaço {} e o espaço {} da hotbar", s + 1, target + 1));
+            self.mem.notes.push(format!(
+                "mochila: tocou o item do espaço {} e o espaço {} da hotbar",
+                s + 1,
+                target + 1
+            ));
         }
         if self.after(base + 2, 0.5) {
             self.tap(Action::InvCell(target));
@@ -989,7 +1187,11 @@ impl Ctx<'_> {
         if self.in_stage(base + 3) && self.stage_time() > 0.5 {
             let g = self.g();
             if g.inv[g.selected_slot].item != item {
-                return Some(Err(format!("item {item} não ficou na mão (espaço {} tem {})", g.selected_slot + 1, g.inv[g.selected_slot].item)));
+                return Some(Err(format!(
+                    "item {item} não ficou na mão (espaço {} tem {})",
+                    g.selected_slot + 1,
+                    g.inv[g.selected_slot].item
+                )));
             }
             if self.ui.panel.is_some() {
                 self.tap(Action::CloseAll);
@@ -1012,7 +1214,10 @@ impl Ctx<'_> {
         if self.g().map == to {
             self.stop();
             if self.mem.from == Some(to) {
-                return fail(format!("o passo já começou em {} — nada foi atravessado", to.name()));
+                return fail(format!(
+                    "o passo já começou em {} — nada foi atravessado",
+                    to.name()
+                ));
             }
             return ok(format!("chegou em {}", pos(self.g())));
         }
@@ -1029,7 +1234,11 @@ impl Ctx<'_> {
             return None;
         }
         if self.hold(mask) {
-            return fail(format!("travado em {} tentando seguir até {}", pos(self.g()), to.name()));
+            return fail(format!(
+                "travado em {} tentando seguir até {}",
+                pos(self.g()),
+                to.name()
+            ));
         }
         None
     }
@@ -1038,7 +1247,9 @@ impl Ctx<'_> {
     fn teleport(&mut self, tx: f32, ty: f32) {
         self.sim.game.px = tx * 16.0;
         self.sim.game.py = ty * 16.0;
-        self.mem.notes.push(format!("teleporte para {}", pos(&self.sim.game)));
+        self.mem
+            .notes
+            .push(format!("teleporte para {}", pos(&self.sim.game)));
         self.mem.still_for = 0.0;
         self.mem.last_pos = (self.sim.game.px, self.sim.game.py);
         self.mem.path.clear();
@@ -1046,7 +1257,10 @@ impl Ctx<'_> {
 
     /// Primeiro espaço da mochila com `item` (e quantidade > 0).
     fn slot_of(&self, item: u16) -> Option<usize> {
-        self.g().inv.iter().position(|s| s.item == item && s.count > 0)
+        self.g()
+            .inv
+            .iter()
+            .position(|s| s.item == item && s.count > 0)
     }
 
     /// Toca o espaço da hotbar (0..10) que tem `item`; erro se o item não existe ou está fora da
@@ -1057,7 +1271,10 @@ impl Ctx<'_> {
                 self.tap(Action::SelectSlot(s));
                 Ok(())
             }
-            Some(s) => Err(format!("item {item} está no espaço {} da mochila, fora da hotbar", s + 1)),
+            Some(s) => Err(format!(
+                "item {item} está no espaço {} da mochila, fora da hotbar",
+                s + 1
+            )),
             None => Err(format!("item {item} não está na mochila")),
         }
     }
@@ -1091,7 +1308,12 @@ fn walk_in(name: &str, door: (i32, i32), inside: MapId, timeout: f32) -> JStep {
     step(name, timeout, reset, move |c| {
         let out = c.go_then(&move |_, x, y| (x, y) == (door.0, door.1 + 1), 1, inside);
         match out {
-            Some(Ok(_)) => ok(format!("Andou até a porta ({}, {}) e apertou W: entrou em {}", door.0, door.1, inside.name())),
+            Some(Ok(_)) => ok(format!(
+                "Andou até a porta ({}, {}) e apertou W: entrou em {}",
+                door.0,
+                door.1,
+                inside.name()
+            )),
             other => other,
         }
     })
@@ -1101,7 +1323,11 @@ fn walk_in(name: &str, door: (i32, i32), inside: MapId, timeout: f32) -> JStep {
 /// até o mapa virar `to`.
 fn walk_out(name: &str, to: MapId, timeout: f32) -> JStep {
     step(name, timeout, reset, move |c| {
-        let out = c.go_then(&|g, x, y| (7..=8).contains(&x) && y == 9 && !g.is_solid(g.map, x, y), 2, to);
+        let out = c.go_then(
+            &|g, x, y| (7..=8).contains(&x) && y == 9 && !g.is_solid(g.map, x, y),
+            2,
+            to,
+        );
         match out {
             Some(Ok(_)) => ok(format!("Saiu a pé pela porta para {}", pos(c.g()))),
             other => other,
@@ -1125,7 +1351,15 @@ fn open_counter(c: &mut Ctx, kind: u8) -> Option<Result<(), String>> {
         c.key(KeyCode::KeyE, Key::Character("e".into()));
     }
     if c.in_stage(2) && c.stage_time() > 0.6 {
-        return Some(if c.g().active_shop == kind { Ok(()) } else { Err(format!("E no balcão não abriu a loja {kind} (aberta: {}) em {}", c.g().active_shop, pos(c.g()))) });
+        return Some(if c.g().active_shop == kind {
+            Ok(())
+        } else {
+            Err(format!(
+                "E no balcão não abriu a loja {kind} (aberta: {}) em {}",
+                c.g().active_shop,
+                pos(c.g())
+            ))
+        });
     }
     None
 }
@@ -1167,40 +1401,61 @@ fn steps() -> Vec<JStep> {
             if c.ui.screen == Screen::MainMenu && c.menu.page == MenuPage::Title && empty {
                 ok("Título aberto (Game::new() por trás, nada carregado); pasta de saves vazia")
             } else {
-                fail(format!("tela {:?}, página {:?}, slots vazios: {empty}", c.ui.screen, c.menu.page))
+                fail(format!(
+                    "tela {:?}, página {:?}, slots vazios: {empty}",
+                    c.ui.screen, c.menu.page
+                ))
             }
         }),
-        step("02_tap_start_game", 3.0, |c| c.tap(Action::OpenSlots { load: false }), |c| {
-            (c.t > 0.8).then(|| if c.menu.page == MenuPage::Slots { Ok("Toque em “Iniciar jogo” abriu os 3 espaços".into()) } else { Err(format!("página {:?}", c.menu.page)) })
-        }),
+        step(
+            "02_tap_start_game",
+            3.0,
+            |c| c.tap(Action::OpenSlots { load: false }),
+            |c| {
+                (c.t > 0.8).then(|| {
+                    if c.menu.page == MenuPage::Slots {
+                        Ok("Toque em “Iniciar jogo” abriu os 3 espaços".into())
+                    } else {
+                        Err(format!("página {:?}", c.menu.page))
+                    }
+                })
+            },
+        ),
         // Cria a fazenda no espaço 1: apaga o nome sugerido (30 Backspaces), digita o nome e toca
         // "Criar e começar"; confere o save em disco.
-        step("03_create_farm_typed_name", 8.0, |c| c.tap(Action::NewInSlot(0)), |c| {
-            if c.after(0, 0.6) {
-                if c.menu.page != MenuPage::Create {
-                    return fail("toque em “Criar fazenda aqui” não abriu a criação");
+        step(
+            "03_create_farm_typed_name",
+            8.0,
+            |c| c.tap(Action::NewInSlot(0)),
+            |c| {
+                if c.after(0, 0.6) {
+                    if c.menu.page != MenuPage::Create {
+                        return fail("toque em “Criar fazenda aqui” não abriu a criação");
+                    }
+                    for _ in 0..30 {
+                        c.key(KeyCode::Backspace, Key::Backspace);
+                    }
+                    c.type_text("Jornada HD2D");
                 }
-                for _ in 0..30 {
-                    c.key(KeyCode::Backspace, Key::Backspace);
+                if c.after(1, 0.8) {
+                    if c.menu.name_input != "Jornada HD2D" {
+                        return fail(format!("nome digitado ficou “{}”", c.menu.name_input));
+                    }
+                    c.tap(Action::CreateFarm);
                 }
-                c.type_text("Jornada HD2D");
-            }
-            if c.after(1, 0.8) {
-                if c.menu.name_input != "Jornada HD2D" {
-                    return fail(format!("nome digitado ficou “{}”", c.menu.name_input));
-                }
-                c.tap(Action::CreateFarm);
-            }
-            if c.after(2, 1.2) {
-                let Some(p) = c.store.active().cloned() else { return fail("nenhum save ativo após criar") };
-                c.mem.profile_id = p.id.clone();
-                return match c.store.load(&p.id) {
+                if c.after(2, 1.2) {
+                    let Some(p) = c.store.active().cloned() else {
+                        return fail("nenhum save ativo após criar");
+                    };
+                    c.mem.profile_id = p.id.clone();
+                    return match c.store.load(&p.id) {
                     Ok(Some(_)) if c.ui.screen == Screen::Playing && p.name == "Jornada HD2D" && p.slot == 0 => ok(format!("Nome digitado no teclado; “Criar e começar” criou “{}” no espaço 1 e gravou em disco", p.name)),
                     other => fail(format!("tela {:?}, save em disco: {:?}", c.ui.screen, other.map(|g| g.is_some()))),
                 };
-            }
-            None
-        }),
+                }
+                None
+            },
+        ),
         step(
             "04_hotbar_tap_does_not_reach_world",
             3.0,
@@ -1217,10 +1472,20 @@ fn steps() -> Vec<JStep> {
                 }
                 let g = c.g();
                 let hoe = c.slot_of(ITEM_HOE).unwrap_or(0);
-                if g.selected_slot == hoe && g.energy == c.mem.energy && tilled_count(g) == c.mem.count {
+                if g.selected_slot == hoe
+                    && g.energy == c.mem.energy
+                    && tilled_count(g) == c.mem.count
+                {
                     ok(format!("Toque no slot {} da hotbar selecionou a enxada sem usar a ferramenta no mundo (energia {}, canteiros {})", hoe + 1, g.energy, c.mem.count))
                 } else {
-                    fail(format!("slot {}, energia {} → {}, canteiros {} → {}", g.selected_slot, c.mem.energy, g.energy, c.mem.count, tilled_count(g)))
+                    fail(format!(
+                        "slot {}, energia {} → {}, canteiros {} → {}",
+                        g.selected_slot,
+                        c.mem.energy,
+                        g.energy,
+                        c.mem.count,
+                        tilled_count(g)
+                    ))
                 }
             },
         ),
@@ -1232,9 +1497,24 @@ fn steps() -> Vec<JStep> {
             |c| {
                 let g = &c.sim.game;
                 let (ptx, pty) = tile_of(g);
-                let target = [(0, 1), (1, 1), (-1, 1), (1, 0), (-1, 0), (0, 2), (1, 2), (-1, 2)].into_iter().map(|(dx, dy)| (ptx + dx, pty + dy)).find(|&t| {
+                let target = [
+                    (0, 1),
+                    (1, 1),
+                    (-1, 1),
+                    (1, 0),
+                    (-1, 0),
+                    (0, 2),
+                    (1, 2),
+                    (-1, 2),
+                ]
+                .into_iter()
+                .map(|(dx, dy)| (ptx + dx, pty + dy))
+                .find(|&t| {
                     let p = plot(g, t);
-                    g.get_tile(MapId::Farm, t.0, t.1) == 0 && p.obstacle == 0 && !p.tilled && g.click_target(t.0, t.1).is_some()
+                    g.get_tile(MapId::Farm, t.0, t.1) == 0
+                        && p.obstacle == 0
+                        && !p.tilled
+                        && g.click_target(t.0, t.1).is_some()
                 });
                 c.mem.tile = target;
                 c.mem.energy = g.energy;
@@ -1243,10 +1523,15 @@ fn steps() -> Vec<JStep> {
                 }
             },
             |c| {
-                let Some(t) = c.mem.tile else { return fail(format!("nenhum tile livre ao alcance em {}", pos(c.g()))) };
+                let Some(t) = c.mem.tile else {
+                    return fail(format!("nenhum tile livre ao alcance em {}", pos(c.g())));
+                };
                 if c.after(0, 0.7) {
                     if !plot(c.g(), t).tilled {
-                        return fail(format!("toque no tile {t:?} não arou (retícula {:?})", c.mem.reticle_at_tap));
+                        return fail(format!(
+                            "toque no tile {t:?} não arou (retícula {:?})",
+                            c.mem.reticle_at_tap
+                        ));
                     }
                     let seed = c.slot_of(ITEM_SEED_BASE).unwrap_or(0);
                     c.tap(Action::SelectSlot(seed));
@@ -1279,7 +1564,14 @@ fn steps() -> Vec<JStep> {
 
     // Animais: ordenhar a vaca, tosquiar e alimentar na mão a ovelha, tocando-os.
     s.push(step("08_milk_cow_by_tapping_it", 40.0, reset, |c| {
-        let Some(cow) = c.g().animals.iter().position(|a| a.kind == AnimalKind::Cow && a.map == MapId::Farm) else { return fail("nenhuma vaca na fazenda") };
+        let Some(cow) = c
+            .g()
+            .animals
+            .iter()
+            .position(|a| a.kind == AnimalKind::Cow && a.map == MapId::Farm)
+        else {
+            return fail("nenhuma vaca na fazenda");
+        };
         let at = {
             let a = &c.g().animals[cow];
             (a.x + 8.0, a.y + 8.0)
@@ -1310,7 +1602,15 @@ fn steps() -> Vec<JStep> {
         }
         if c.after(6, 0.8) {
             let now = count(c.g(), ITEM_MILK);
-            return if now == c.mem.count + 1 { ok(format!("Ordenhadeira na mão; andou até a vaca {} e a tocou na tela: leite {} → {now}", c.g().animals[cow].name, c.mem.count)) } else { fail(format!("leite {} → {now}", c.mem.count)) };
+            return if now == c.mem.count + 1 {
+                ok(format!(
+                    "Ordenhadeira na mão; andou até a vaca {} e a tocou na tela: leite {} → {now}",
+                    c.g().animals[cow].name,
+                    c.mem.count
+                ))
+            } else {
+                fail(format!("leite {} → {now}", c.mem.count))
+            };
         }
         None
     }));
@@ -1387,9 +1687,13 @@ fn steps() -> Vec<JStep> {
             c.next_stage();
         }
         if c.in_stage(1) {
-            match c.go(&move |g, x, y| neighbours(egg).contains(&(x, y)) && !g.is_solid(g.map, x, y)) {
+            match c
+                .go(&move |g, x, y| neighbours(egg).contains(&(x, y)) && !g.is_solid(g.map, x, y))
+            {
                 Walk::Arrived => c.next_stage(),
-                Walk::NoPath | Walk::Stuck => return fail(format!("não chegou ao ovo a partir de {}", pos(c.g()))),
+                Walk::NoPath | Walk::Stuck => {
+                    return fail(format!("não chegou ao ovo a partir de {}", pos(c.g())))
+                }
                 Walk::Walking => {}
             }
         }
@@ -1397,10 +1701,15 @@ fn steps() -> Vec<JStep> {
             // Um toque acerta um animal a até 14 px antes do tile: espera ele sair de cima (a
             // folga aqui é de 18 px).
             let at = (egg.0 as f32 * 16.0 + 8.0, egg.1 as f32 * 16.0 + 8.0);
-            let busy = c.g().animals.iter().any(|a| a.map == MapId::Farm && ((a.x + 8.0 - at.0).powi(2) + (a.y + 8.0 - at.1).powi(2)).sqrt() <= 18.0);
+            let busy = c.g().animals.iter().any(|a| {
+                a.map == MapId::Farm
+                    && ((a.x + 8.0 - at.0).powi(2) + (a.y + 8.0 - at.1).powi(2)).sqrt() <= 18.0
+            });
             if busy {
                 if c.mem.notes.is_empty() {
-                    c.mem.notes.push("esperou um animal sair de cima do ovo".into());
+                    c.mem
+                        .notes
+                        .push("esperou um animal sair de cima do ovo".into());
                 }
                 return None;
             }
@@ -1409,7 +1718,14 @@ fn steps() -> Vec<JStep> {
         }
         if c.after(3, 0.7) {
             let now = count(c.g(), ITEM_EGG);
-            return if now == c.mem.count + 1 && plot(c.g(), egg).obstacle == 0 { ok(format!("Andou até o ovo no pasto e o tocou: ovos {} → {now}", c.mem.count)) } else { fail(format!("ovos {} → {now}", c.mem.count)) };
+            return if now == c.mem.count + 1 && plot(c.g(), egg).obstacle == 0 {
+                ok(format!(
+                    "Andou até o ovo no pasto e o tocou: ovos {} → {now}",
+                    c.mem.count
+                ))
+            } else {
+                fail(format!("ovos {} → {now}", c.mem.count))
+            };
         }
         None
     }));
@@ -1422,23 +1738,47 @@ fn steps() -> Vec<JStep> {
         }
         if c.in_stage(1) {
             // Tile livre ao lado de um cocho (tile 12 = `tiles::TROUGH`).
-            let trough = |g: &Game, x: i32, y: i32| neighbours((x, y)).iter().any(|&(nx, ny)| g.get_tile(g.map, nx, ny) == 12) && !g.is_solid(g.map, x, y);
+            let trough = |g: &Game, x: i32, y: i32| {
+                neighbours((x, y))
+                    .iter()
+                    .any(|&(nx, ny)| g.get_tile(g.map, nx, ny) == 12)
+                    && !g.is_solid(g.map, x, y)
+            };
             match c.go(&trough) {
                 Walk::Arrived => {
                     let g = c.g();
                     let me = tile_of(g);
-                    let Some(&t) = neighbours(me).iter().find(|&&(x, y)| g.get_tile(g.map, x, y) == 12) else { return fail("cocho sumiu") };
+                    let Some(&t) = neighbours(me)
+                        .iter()
+                        .find(|&&(x, y)| g.get_tile(g.map, x, y) == 12)
+                    else {
+                        return fail("cocho sumiu");
+                    };
                     c.mem.tile = Some(t);
                     c.tap_tile(t);
                     c.next_stage();
                 }
-                Walk::NoPath | Walk::Stuck => return fail(format!("não chegou ao cocho a partir de {}", pos(c.g()))),
+                Walk::NoPath | Walk::Stuck => {
+                    return fail(format!("não chegou ao cocho a partir de {}", pos(c.g())))
+                }
                 Walk::Walking => {}
             }
         }
         if c.after(2, 0.7) {
             let (fodder, feed) = (count(c.g(), ITEM_FODDER), c.g().trough_feed as i32);
-            return if fodder + 1 == c.mem.count && feed == c.mem.energy + 3 { ok(format!("Andou até o cocho {:?} e o tocou: ração {} → {feed}, feno {} → {fodder}", c.mem.tile.unwrap(), c.mem.energy, c.mem.count)) } else { fail(format!("ração {} → {feed}, feno {} → {fodder}", c.mem.energy, c.mem.count)) };
+            return if fodder + 1 == c.mem.count && feed == c.mem.energy + 3 {
+                ok(format!(
+                    "Andou até o cocho {:?} e o tocou: ração {} → {feed}, feno {} → {fodder}",
+                    c.mem.tile.unwrap(),
+                    c.mem.energy,
+                    c.mem.count
+                ))
+            } else {
+                fail(format!(
+                    "ração {} → {feed}, feno {} → {fodder}",
+                    c.mem.energy, c.mem.count
+                ))
+            };
         }
         None
     }));
@@ -1455,18 +1795,32 @@ fn steps() -> Vec<JStep> {
             c.next_stage();
         }
         if c.in_stage(1) {
-            match c.go(&move |g, x, y| (x - nest.0).abs() <= 1 && (y - nest.1).abs() <= 1 && (x, y) != nest && !g.is_solid(g.map, x, y)) {
+            match c.go(&move |g, x, y| {
+                (x - nest.0).abs() <= 1
+                    && (y - nest.1).abs() <= 1
+                    && (x, y) != nest
+                    && !g.is_solid(g.map, x, y)
+            }) {
                 Walk::Arrived => {
                     c.tap_tile(nest);
                     c.next_stage();
                 }
-                Walk::NoPath | Walk::Stuck => return fail(format!("não chegou ao ninho a partir de {}", pos(c.g()))),
+                Walk::NoPath | Walk::Stuck => {
+                    return fail(format!("não chegou ao ninho a partir de {}", pos(c.g())))
+                }
                 Walk::Walking => {}
             }
         }
         if c.after(2, 0.7) {
             let now = count(c.g(), ITEM_EGG);
-            return if now == c.mem.count + 1 { ok(format!("Andou até o ninho do galinheiro e o tocou: ovos {} → {now}", c.mem.count)) } else { fail(format!("ovos {} → {now}", c.mem.count)) };
+            return if now == c.mem.count + 1 {
+                ok(format!(
+                    "Andou até o ninho do galinheiro e o tocou: ovos {} → {now}",
+                    c.mem.count
+                ))
+            } else {
+                fail(format!("ovos {} → {now}", c.mem.count))
+            };
         }
         None
     }));
@@ -1600,16 +1954,28 @@ fn steps() -> Vec<JStep> {
             fail(format!("resumo aberto {}, dia em disco {:?}", !c.g().morning_summary.is_empty(), on_disk))
         }
     }));
-    s.push(walk_out("20_walk_out_of_farmhouse_morning", MapId::Farm, 10.0));
+    s.push(walk_out(
+        "20_walk_out_of_farmhouse_morning",
+        MapId::Farm,
+        10.0,
+    ));
     // Borda leste da fazenda (x = largura - 2, y = 15) → Vila.
     s.push(step("21_walk_to_town", 30.0, reset, |c| {
         let out = c.go_then(&|_, x, y| x == FARM_W as i32 - 2 && y == 15, 8, MapId::Town);
         match out {
-            Some(Ok(_)) => ok(format!("Atravessou a fazenda a pé até a borda leste: chegou à Vila em {}", pos(c.g()))),
+            Some(Ok(_)) => ok(format!(
+                "Atravessou a fazenda a pé até a borda leste: chegou à Vila em {}",
+                pos(c.g())
+            )),
             other => other,
         }
     }));
-    s.push(walk_in("22_walk_into_general_store", (10, 8), MapId::GeneralStore, 14.0));
+    s.push(walk_in(
+        "22_walk_into_general_store",
+        (10, 8),
+        MapId::GeneralStore,
+        14.0,
+    ));
     // Balcão com E, comprar uma semente tocando "x1 (20g)" e conferir que S segurado não anda
     // com a loja aberta.
     s.push(step("23_counter_E_and_buy_by_tapping", 10.0, reset, |c| {
@@ -1711,11 +2077,27 @@ fn steps() -> Vec<JStep> {
         }
         None
     }));
-    s.push(step("24_close_shop_by_tapping", 3.0, |c| c.tap(Action::CloseAll), |c| {
-        (c.t > 0.7).then(|| if c.g().active_shop == 0 { Ok("Toque em “Fechar (Esc)” fechou a loja".into()) } else { Err("loja não fechou".into()) })
-    }));
+    s.push(step(
+        "24_close_shop_by_tapping",
+        3.0,
+        |c| c.tap(Action::CloseAll),
+        |c| {
+            (c.t > 0.7).then(|| {
+                if c.g().active_shop == 0 {
+                    Ok("Toque em “Fechar (Esc)” fechou a loja".into())
+                } else {
+                    Err("loja não fechou".into())
+                }
+            })
+        },
+    ));
     s.push(walk_out("25_walk_out_of_general_store", MapId::Town, 10.0));
-    s.push(walk_in("26_walk_into_ranch", (10, 25), MapId::RanchShop, 20.0));
+    s.push(walk_in(
+        "26_walk_into_ranch",
+        (10, 25),
+        MapId::RanchShop,
+        20.0,
+    ));
     // Balcão do rancho com E; "Adotar Galinha" custa 450 de ouro e põe um animal novo no fim da
     // lista.
     s.push(step("27_buy_chicken_at_ranch", 10.0, reset, |c| {
@@ -1746,9 +2128,19 @@ fn steps() -> Vec<JStep> {
         None
     }));
     s.push(walk_out("28_walk_out_of_ranch", MapId::Town, 10.0));
-    s.push(walk_in("29_walk_into_blacksmith", (31, 8), MapId::Blacksmith, 24.0));
+    s.push(walk_in(
+        "29_walk_into_blacksmith",
+        (31, 8),
+        MapId::Blacksmith,
+        24.0,
+    ));
     s.push(walk_out("30_walk_out_of_blacksmith", MapId::Town, 10.0));
-    s.push(walk_in("31_walk_into_tavern", (30, 25), MapId::Tavern, 24.0));
+    s.push(walk_in(
+        "31_walk_into_tavern",
+        (30, 25),
+        MapId::Tavern,
+        24.0,
+    ));
     s.push(walk_out("32_walk_out_of_tavern", MapId::Town, 10.0));
     s.push(step("33_talk_to_ann_by_tapping_her", 45.0, reset, |c| {
         // A Ann passeia pela vila de dia e fica na taverna à noite ou com chuva: procura-a onde
@@ -1840,7 +2232,10 @@ fn steps() -> Vec<JStep> {
     s.push(step("34_walk_west_edge_back_to_farm", 30.0, reset, |c| {
         let out = c.go_then(&|_, x, y| x == 1 && y == 15, 4, MapId::Farm);
         match out {
-            Some(Ok(_)) => ok(format!("Borda oeste da Vila levou à Fazenda em {}", pos(c.g()))),
+            Some(Ok(_)) => ok(format!(
+                "Borda oeste da Vila levou à Fazenda em {}",
+                pos(c.g())
+            )),
             other => other,
         }
     }));
@@ -1923,7 +2318,12 @@ fn steps() -> Vec<JStep> {
         }
         None
     }));
-    s.push(walk_in("36_walk_into_farmhouse_to_cook", (8, 6), MapId::Farmhouse, 20.0));
+    s.push(walk_in(
+        "36_walk_into_farmhouse_to_cook",
+        (8, 6),
+        MapId::Farmhouse,
+        20.0,
+    ));
     // Cozinha: preparar a omelete, fechar, levar o prato da mochila à hotbar e comê-lo tocando o
     // chão (fica o bônus Vigor).
     s.push(step("37_cook_and_eat_omelet", 14.0, |c| c.tap(Action::TogglePanel(Panel::Kitchen)), |c| {
@@ -2055,7 +2455,11 @@ fn steps() -> Vec<JStep> {
             }
         },
         |c| {
-            let out = c.go_then(&|_, x, y| x == TOWN_W as i32 - 2 && y == 15, 8, MapId::Mountain);
+            let out = c.go_then(
+                &|_, x, y| x == TOWN_W as i32 - 2 && y == 15,
+                8,
+                MapId::Mountain,
+            );
             match out {
                 Some(Ok(_)) => ok(format!("Borda leste da Vila → Montanha em {}", pos(c.g()))),
                 other => other,
@@ -2064,9 +2468,16 @@ fn steps() -> Vec<JStep> {
     ));
     // Entrada da caverna na montanha (x = 27, y 12..=13), segurando D: andar 1 da mina.
     s.push(step("43_walk_into_cave", 20.0, reset, |c| {
-        let out = c.go_then(&|g, x, y| x == 27 && (12..=13).contains(&y) && !g.is_solid(g.map, x, y), 8, MapId::Mine);
+        let out = c.go_then(
+            &|g, x, y| x == 27 && (12..=13).contains(&y) && !g.is_solid(g.map, x, y),
+            8,
+            MapId::Mine,
+        );
         match out {
-            Some(Ok(_)) if c.g().mine_floor == 1 => ok(format!("Andou pela trilha até a caverna: andar 1 ({})", pos(c.g()))),
+            Some(Ok(_)) if c.g().mine_floor == 1 => ok(format!(
+                "Andou pela trilha até a caverna: andar 1 ({})",
+                pos(c.g())
+            )),
             Some(Ok(_)) => fail(format!("andar {}", c.g().mine_floor)),
             other => other,
         }
@@ -2149,25 +2560,49 @@ fn steps() -> Vec<JStep> {
         }
         None
     }));
-    s.push(step("46_elevator_back_to_mountain", 5.0, |c| c.tap(Action::TogglePanel(Panel::MineLift)), |c| {
-        if c.after(0, 0.8) {
-            if c.ui.panel != Some(Panel::MineLift) {
-                return fail("toque em “Mina G” não abriu o elevador");
+    s.push(step(
+        "46_elevator_back_to_mountain",
+        5.0,
+        |c| c.tap(Action::TogglePanel(Panel::MineLift)),
+        |c| {
+            if c.after(0, 0.8) {
+                if c.ui.panel != Some(Panel::MineLift) {
+                    return fail("toque em “Mina G” não abriu o elevador");
+                }
+                c.tap(Action::MineTravel(0));
             }
-            c.tap(Action::MineTravel(0));
-        }
-        if c.after(1, 1.4) {
-            return if c.g().map == MapId::Mountain && c.ui.panel.is_none() { ok(format!("Toque em “Voltar à Montanha da Mina” → {}", pos(c.g()))) } else { fail(format!("mapa {}, painel {:?}", c.g().map.name(), c.ui.panel)) };
-        }
-        None
-    }));
-    s.push(step("46b_walk_mountain_west_edge_to_town", 40.0, reset, |c| {
-        let out = c.go_then(&|_, x, y| x == 1 && y == 15, 4, MapId::Town);
-        match out {
-            Some(Ok(_)) => ok(format!("Trilha da Montanha até a borda oeste → Vila em {}", pos(c.g()))),
-            other => other,
-        }
-    }));
+            if c.after(1, 1.4) {
+                return if c.g().map == MapId::Mountain && c.ui.panel.is_none() {
+                    ok(format!(
+                        "Toque em “Voltar à Montanha da Mina” → {}",
+                        pos(c.g())
+                    ))
+                } else {
+                    fail(format!(
+                        "mapa {}, painel {:?}",
+                        c.g().map.name(),
+                        c.ui.panel
+                    ))
+                };
+            }
+            None
+        },
+    ));
+    s.push(step(
+        "46b_walk_mountain_west_edge_to_town",
+        40.0,
+        reset,
+        |c| {
+            let out = c.go_then(&|_, x, y| x == 1 && y == 15, 4, MapId::Town);
+            match out {
+                Some(Ok(_)) => ok(format!(
+                    "Trilha da Montanha até a borda oeste → Vila em {}",
+                    pos(c.g())
+                )),
+                other => other,
+            }
+        },
+    ));
     s.push(step("47_sleep_through_spring_to_summer", 150.0, reset, |c| {
         // Repete atlas → "Dormir agora" → "Levantar da cama" até a estação virar. A sub-etapa
         // cicla de 3 em 3 (`stage % 3`) e volta a 0 depois de 120 para não estourar o `u8`.
@@ -2206,7 +2641,9 @@ fn steps() -> Vec<JStep> {
     s.push(walk_out("48_walk_out_into_summer", MapId::Farm, 10.0));
     s.push(step("49_summer_scene_is_built", 3.0, noop, |c| {
         (c.t > 1.0).then(|| match c.view.scene_key {
-            Some(k) if k.season == Season::Verao as u8 && k.map == MapId::Farm as u8 => Ok("A fazenda foi remontada com a paleta de Verão".into()),
+            Some(k) if k.season == Season::Verao as u8 && k.map == MapId::Farm as u8 => {
+                Ok("A fazenda foi remontada com a paleta de Verão".into())
+            }
             k => Err(format!("cena {k:?}")),
         })
     }));
@@ -2223,18 +2660,27 @@ fn steps() -> Vec<JStep> {
             other => fail(format!("falha ao ler: {:?}", other.err())),
         }
     }));
-    s.push(step("51_escape_pause_to_title", 4.0, |c| c.esc(), |c| {
-        if c.after(0, 0.7) {
-            if c.ui.screen != Screen::Paused {
-                return fail(format!("Esc não pausou (tela {:?})", c.ui.screen));
+    s.push(step(
+        "51_escape_pause_to_title",
+        4.0,
+        |c| c.esc(),
+        |c| {
+            if c.after(0, 0.7) {
+                if c.ui.screen != Screen::Paused {
+                    return fail(format!("Esc não pausou (tela {:?})", c.ui.screen));
+                }
+                c.tap(Action::ToMenu);
             }
-            c.tap(Action::ToMenu);
-        }
-        if c.after(1, 0.9) {
-            return if c.ui.screen == Screen::MainMenu && c.menu.page == MenuPage::Title { ok("Esc abriu a pausa; “Sair para o menu principal” salvou e voltou ao título") } else { fail(format!("tela {:?}", c.ui.screen)) };
-        }
-        None
-    }));
+            if c.after(1, 0.9) {
+                return if c.ui.screen == Screen::MainMenu && c.menu.page == MenuPage::Title {
+                    ok("Esc abriu a pausa; “Sair para o menu principal” salvou e voltou ao título")
+                } else {
+                    fail(format!("tela {:?}", c.ui.screen))
+                };
+            }
+            None
+        },
+    ));
     s.push(step(
         "52_continue_from_disk",
         5.0,
@@ -2371,28 +2817,42 @@ fn steps() -> Vec<JStep> {
         },
     ));
     // Esc → título → espaços → "Apagar save" pede confirmação → "Cancelar" mantém o save.
-    s.push(step("55_delete_asks_and_cancel_keeps", 6.0, |c| c.esc(), |c| {
-        if c.after(0, 0.6) {
-            c.tap(Action::ToMenu);
-        }
-        if c.after(1, 0.7) {
-            c.tap(Action::OpenSlots { load: true });
-        }
-        if c.after(2, 0.7) {
-            c.tap(Action::AskDelete(c.mem.profile_id.clone()));
-        }
-        if c.after(3, 0.7) {
-            if c.ui.confirm.is_none() {
-                return fail("toque em “Apagar save” não pediu confirmação");
+    s.push(step(
+        "55_delete_asks_and_cancel_keeps",
+        6.0,
+        |c| c.esc(),
+        |c| {
+            if c.after(0, 0.6) {
+                c.tap(Action::ToMenu);
             }
-            c.tap(Action::ConfirmNo);
-        }
-        if c.after(4, 0.8) {
-            let still = c.store.slots()[0].is_some() && c.reopened().load(&c.mem.profile_id).ok().flatten().is_some();
-            return if c.ui.confirm.is_none() && still { ok("“Apagar save” pediu confirmação; “Cancelar” manteve o save em disco") } else { fail("save sumiu após cancelar") };
-        }
-        None
-    }));
+            if c.after(1, 0.7) {
+                c.tap(Action::OpenSlots { load: true });
+            }
+            if c.after(2, 0.7) {
+                c.tap(Action::AskDelete(c.mem.profile_id.clone()));
+            }
+            if c.after(3, 0.7) {
+                if c.ui.confirm.is_none() {
+                    return fail("toque em “Apagar save” não pediu confirmação");
+                }
+                c.tap(Action::ConfirmNo);
+            }
+            if c.after(4, 0.8) {
+                let still = c.store.slots()[0].is_some()
+                    && c.reopened()
+                        .load(&c.mem.profile_id)
+                        .ok()
+                        .flatten()
+                        .is_some();
+                return if c.ui.confirm.is_none() && still {
+                    ok("“Apagar save” pediu confirmação; “Cancelar” manteve o save em disco")
+                } else {
+                    fail("save sumiu após cancelar")
+                };
+            }
+            None
+        },
+    ));
     // "Sim, apagar" remove a fazenda criada do índice e do disco e preserva a importada.
     s.push(step("56_delete_confirmed", 4.0, |c| c.tap(Action::AskDelete(c.mem.profile_id.clone())), |c| {
         if c.after(0, 0.7) {
@@ -2413,7 +2873,13 @@ fn steps() -> Vec<JStep> {
 }
 
 /// Teclas do Bevy para os bits de tecla segurada: (bit, código físico, texto da tecla lógica).
-const HELD_KEYS: [(u8, KeyCode, &str); 5] = [(1, KeyCode::KeyW, "w"), (2, KeyCode::KeyS, "s"), (4, KeyCode::KeyA, "a"), (8, KeyCode::KeyD, "d"), (16, KeyCode::Space, " ")];
+const HELD_KEYS: [(u8, KeyCode, &str); 5] = [
+    (1, KeyCode::KeyW, "w"),
+    (2, KeyCode::KeyS, "s"),
+    (4, KeyCode::KeyA, "a"),
+    (8, KeyCode::KeyD, "d"),
+    (16, KeyCode::Space, " "),
+];
 
 /// Conduz a jornada: um quadro da etapa atual e a entrega dos toques e teclas pedidos.
 ///
@@ -2455,14 +2921,31 @@ pub fn drive_journey(
     (hover, ui_scale, active, time): (Res<Hover>, Res<UiScale>, Res<ActiveScene>, Res<Time<Real>>),
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     cam_q: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-    buttons: Query<(&UiButton, &UiGlobalTransform, &InheritedVisibility, Option<&CalculatedClip>)>,
+    buttons: Query<(
+        &UiButton,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+        Option<&CalculatedClip>,
+    )>,
     animals: Query<(&AnimalSprite, &GlobalTransform, &InheritedVisibility)>,
     columns: Query<(&ScrollPosition, &ComputedNode, &InheritedVisibility), With<UiScroll>>,
-    (mut touch_out, mut key_out, mut exit): (MessageWriter<TouchInput>, MessageWriter<KeyboardInput>, MessageWriter<AppExit>),
-    (mut focus_in, mut cursor_in, mut mouse_in): (MessageReader<WindowFocused>, MessageReader<CursorMoved>, MessageReader<MouseButtonInput>),
+    (mut touch_out, mut key_out, mut exit): (
+        MessageWriter<TouchInput>,
+        MessageWriter<KeyboardInput>,
+        MessageWriter<AppExit>,
+    ),
+    (mut focus_in, mut cursor_in, mut mouse_in): (
+        MessageReader<WindowFocused>,
+        MessageReader<CursorMoved>,
+        MessageReader<MouseButtonInput>,
+    ),
 ) {
-    let Some(dir) = journey.dir.clone() else { return };
-    let Ok((window_entity, mut window)) = windows.single_mut() else { return };
+    let Some(dir) = journey.dir.clone() else {
+        return;
+    };
+    let Ok((window_entity, mut window)) = windows.single_mut() else {
+        return;
+    };
     let j = &mut *journey;
     // A parte do ambiente: janela minimizada, foco tomado por outro app, uma mão no mouse.
     // Contada para a etapa em curso, para o relatório separá-la de defeitos.
@@ -2481,11 +2964,20 @@ pub fn drive_journey(
             if j.held_mask != 0 {
                 for (bit, code, ch) in HELD_KEYS {
                     if j.held_mask & bit != 0 {
-                        key_out.write(KeyboardInput { key_code: code, logical_key: Key::Character(ch.into()), state: ButtonState::Pressed, text: None, repeat: false, window: window_entity });
+                        key_out.write(KeyboardInput {
+                            key_code: code,
+                            logical_key: Key::Character(ch.into()),
+                            state: ButtonState::Pressed,
+                            text: None,
+                            repeat: false,
+                            window: window_entity,
+                        });
                     }
                 }
                 j.mem.retries += 1;
-                j.mem.notes.push("a janela perdeu o foco: as teclas seguradas foram pressionadas de novo".into());
+                j.mem.notes.push(
+                    "a janela perdeu o foco: as teclas seguradas foram pressionadas de novo".into(),
+                );
             }
         }
     }
@@ -2509,7 +3001,13 @@ pub fn drive_journey(
             j.mem.reticle_at_tap = hover.tile;
             j.mem.cursor_at_tap = hover.cursor_sim;
         }
-        touch_out.write(TouchInput { phase: TouchPhase::Ended, position: Vec2::ZERO, window: window_entity, force: None, id: j.touch_id });
+        touch_out.write(TouchInput {
+            phase: TouchPhase::Ended,
+            position: Vec2::ZERO,
+            window: window_entity,
+            force: None,
+            id: j.touch_id,
+        });
         j.touch_down = false;
         lifted = true;
     }
@@ -2517,7 +3015,11 @@ pub fn drive_journey(
     if let Some(at) = j.exit_at {
         if now >= at {
             let failed = j.results.iter().any(|r| r.status != Status::Pass);
-            exit.write(if failed { AppExit::from_code(1) } else { AppExit::Success });
+            exit.write(if failed {
+                AppExit::from_code(1)
+            } else {
+                AppExit::Success
+            });
             j.dir = None;
         }
         return;
@@ -2531,21 +3033,48 @@ pub fn drive_journey(
     // Coluna rolável: deslocamento atual e máximo, `(conteúdo - visível)` convertido de pixels
     // físicos para pixels de UI. Botões cortados: o centro fica fora do retângulo de recorte.
     let view = View {
-        animal_sprites: animals.iter().filter(|(_, _, v)| v.get()).map(|(a, tf, _)| (a.index, tf.translation())).collect(),
+        animal_sprites: animals
+            .iter()
+            .filter(|(_, _, v)| v.get())
+            .map(|(a, tf, _)| (a.index, tf.translation()))
+            .collect(),
         ui_scale: ui_scale.0,
         scene_key: active.key,
         window: Vec2::new(window.width(), window.height()),
-        scroll: columns.iter().find(|(_, _, v)| v.get()).map(|(pos, node, _)| (pos.0.y, ((node.content_size.y - node.size.y) * node.inverse_scale_factor).max(0.0))),
+        scroll: columns
+            .iter()
+            .find(|(_, _, v)| v.get())
+            .map(|(pos, node, _)| {
+                (
+                    pos.0.y,
+                    ((node.content_size.y - node.size.y) * node.inverse_scale_factor).max(0.0),
+                )
+            }),
         clipped: buttons
             .iter()
-            .filter(|(b, tf, vis, clip)| vis.get() && b.enabled && clip.is_some_and(|c| !c.contains_point(tf.translation)))
+            .filter(|(b, tf, vis, clip)| {
+                vis.get() && b.enabled && clip.is_some_and(|c| !c.contains_point(tf.translation))
+            })
             .map(|(b, _, _, _)| b.action.clone())
             .collect(),
     };
     // Segundos reais desde a entrada da etapa (no quadro de entrada, ainda os da etapa anterior;
     // o `enter` não os usa).
-    let elapsed = j.started.map(|s| now.duration_since(s).as_secs_f32()).unwrap_or(0.0);
-    let mut cx = Ctx { sim: &mut sim, ui: &mut ui, menu: &mut menu, store: &mut store, mem: &mut j.mem, view: &view, dir: &dir, dt: time.delta_secs(), t: elapsed };
+    let elapsed = j
+        .started
+        .map(|s| now.duration_since(s).as_secs_f32())
+        .unwrap_or(0.0);
+    let mut cx = Ctx {
+        sim: &mut sim,
+        ui: &mut ui,
+        menu: &mut menu,
+        store: &mut store,
+        mem: &mut j.mem,
+        view: &view,
+        dir: &dir,
+        dt: time.delta_secs(),
+        t: elapsed,
+    };
     let mut outcome = None;
     if !j.entered {
         cx.mem.stage = 0;
@@ -2568,7 +3097,11 @@ pub fn drive_journey(
             if let Some(e) = cx.mem.tap_error.take() {
                 outcome = Some(Err(e));
             } else if elapsed > j.steps[j.index].timeout {
-                outcome = Some(Err(format!("tempo esgotado ({:.0} s) em {}", j.steps[j.index].timeout, pos(&cx.sim.game))));
+                outcome = Some(Err(format!(
+                    "tempo esgotado ({:.0} s) em {}",
+                    j.steps[j.index].timeout,
+                    pos(&cx.sim.game)
+                )));
             }
         }
     }
@@ -2579,19 +3112,48 @@ pub fn drive_journey(
     }
 
     // Teclas seguradas: aperta/solta só o que mudou (como um jogador segurando teclas).
-    let want = if outcome.is_some() { 0 } else { j.mem.want_mask };
+    let want = if outcome.is_some() {
+        0
+    } else {
+        j.mem.want_mask
+    };
     for (bit, code, ch) in HELD_KEYS {
         let (had, has) = (j.held_mask & bit != 0, want & bit != 0);
         if had != has {
-            key_out.write(KeyboardInput { key_code: code, logical_key: Key::Character(ch.into()), state: if has { ButtonState::Pressed } else { ButtonState::Released }, text: None, repeat: false, window: window_entity });
+            key_out.write(KeyboardInput {
+                key_code: code,
+                logical_key: Key::Character(ch.into()),
+                state: if has {
+                    ButtonState::Pressed
+                } else {
+                    ButtonState::Released
+                },
+                text: None,
+                repeat: false,
+                window: window_entity,
+            });
         }
     }
     j.held_mask = want;
 
     // Teclas de um toque e texto digitado: aperta e solta.
     for (code, key, text) in j.mem.keys.drain(..) {
-        key_out.write(KeyboardInput { key_code: code, logical_key: key.clone(), state: ButtonState::Pressed, text: text.map(Into::into), repeat: false, window: window_entity });
-        key_out.write(KeyboardInput { key_code: code, logical_key: key, state: ButtonState::Released, text: None, repeat: false, window: window_entity });
+        key_out.write(KeyboardInput {
+            key_code: code,
+            logical_key: key.clone(),
+            state: ButtonState::Pressed,
+            text: text.map(Into::into),
+            repeat: false,
+            window: window_entity,
+        });
+        key_out.write(KeyboardInput {
+            key_code: code,
+            logical_key: key,
+            state: ButtonState::Released,
+            text: None,
+            repeat: false,
+            window: window_entity,
+        });
     }
 
     // Toques: põe um dedo na posição do alvo na tela (pixels lógicos). `UiGlobalTransform` está
@@ -2604,14 +3166,19 @@ pub fn drive_journey(
             .filter(|(b, _, vis, _)| vis.get() && b.enabled && &b.action == action)
             .max_by_key(|(b, _, _, _)| b.layer)
             .ok_or_else(|| {
-                if buttons.iter().any(|(b, _, vis, _)| vis.get() && &b.action == action) {
+                if buttons
+                    .iter()
+                    .any(|(b, _, vis, _)| vis.get() && &b.action == action)
+                {
                     format!("botão {action:?} está na tela, mas desabilitado")
                 } else {
                     format!("botão {action:?} não está visível na tela")
                 }
             })
             .and_then(|(_, tf, _, clip)| match clip {
-                Some(c) if !c.contains_point(tf.translation) => Err(format!("botão {action:?} está fora da área visível do painel (precisa rolar)")),
+                Some(c) if !c.contains_point(tf.translation) => Err(format!(
+                    "botão {action:?} está fora da área visível do painel (precisa rolar)"
+                )),
                 _ => Ok(tf.translation / scale),
             })
     };
@@ -2624,7 +3191,13 @@ pub fn drive_journey(
                 j.tap_waits = 0;
                 j.touch_id += 1;
                 j.mem.finger_at = Some(p);
-                touch_out.write(TouchInput { phase: TouchPhase::Started, position: p, window: window_entity, force: None, id: j.touch_id });
+                touch_out.write(TouchInput {
+                    phase: TouchPhase::Started,
+                    position: p,
+                    window: window_entity,
+                    force: None,
+                    id: j.touch_id,
+                });
                 j.drag = Some((p, by, 0));
             }
             Err(_) if j.tap_waits < TAP_WAIT_FRAMES => {
@@ -2640,8 +3213,18 @@ pub fn drive_journey(
     } else if let Some((start, by, frame)) = j.drag.as_mut() {
         *frame += 1;
         let at = *start + *by * (*frame).min(DRAG_FRAMES) as f32 / DRAG_FRAMES as f32;
-        let phase = if *frame > DRAG_FRAMES { TouchPhase::Ended } else { TouchPhase::Moved };
-        touch_out.write(TouchInput { phase, position: at, window: window_entity, force: None, id: j.touch_id });
+        let phase = if *frame > DRAG_FRAMES {
+            TouchPhase::Ended
+        } else {
+            TouchPhase::Moved
+        };
+        touch_out.write(TouchInput {
+            phase,
+            position: at,
+            window: window_entity,
+            force: None,
+            id: j.touch_id,
+        });
         if phase == TouchPhase::Ended {
             j.drag = None;
             j.mem.dragging = false;
@@ -2651,18 +3234,34 @@ pub fn drive_journey(
     // `ground` projeta um ponto do chão (pixels da simulação → mundo 3D) na tela com a câmera.
     let pending_tap = if lifted { None } else { j.mem.tap.take() };
     if let Some(tap) = pending_tap {
-        let ground = |x: f32, y: f32| cam_q.single().ok().and_then(|(cam, cam_tf)| cam.world_to_viewport(cam_tf, sim_to_world(x, y)).ok());
+        let ground = |x: f32, y: f32| {
+            cam_q
+                .single()
+                .ok()
+                .and_then(|(cam, cam_tf)| cam.world_to_viewport(cam_tf, sim_to_world(x, y)).ok())
+        };
         let point = match &tap {
             Tap::Button(action) => button_point(action),
-            Tap::Tile(x, y) => ground(*x as f32 * 16.0 + 8.0, *y as f32 * 16.0 + 8.0).ok_or_else(|| format!("tile ({x}, {y}) fora da tela")),
-            Tap::Sim(x, y) => ground(*x, *y).ok_or_else(|| format!("ponto ({x:.0}, {y:.0}) fora da tela")),
+            Tap::Tile(x, y) => ground(*x as f32 * 16.0 + 8.0, *y as f32 * 16.0 + 8.0)
+                .ok_or_else(|| format!("tile ({x}, {y}) fora da tela")),
+            Tap::Sim(x, y) => {
+                ground(*x, *y).ok_or_else(|| format!("ponto ({x:.0}, {y:.0}) fora da tela"))
+            }
         };
         match point {
-            Ok(p) if p.x >= 0.0 && p.y >= 0.0 && p.x <= window.width() && p.y <= window.height() => {
+            Ok(p)
+                if p.x >= 0.0 && p.y >= 0.0 && p.x <= window.width() && p.y <= window.height() =>
+            {
                 j.tap_waits = 0;
                 j.touch_id += 1;
                 j.mem.finger_at = Some(p);
-                touch_out.write(TouchInput { phase: TouchPhase::Started, position: p, window: window_entity, force: None, id: j.touch_id });
+                touch_out.write(TouchInput {
+                    phase: TouchPhase::Started,
+                    position: p,
+                    window: window_entity,
+                    force: None,
+                    id: j.touch_id,
+                });
                 j.touch_down = true;
                 if !matches!(tap, Tap::Button(_)) {
                     j.mem.reticle_at_tap = None;
@@ -2683,25 +3282,42 @@ pub fn drive_journey(
     let Some(result) = outcome else { return };
     // Segundas tentativas dos auxiliares de caminhada: escritas, nunca escondidas num PASS.
     if j.mem.replans > 1 {
-        j.mem.notes.push(format!("replanejou o caminho {} vezes", j.mem.replans));
+        j.mem
+            .notes
+            .push(format!("replanejou o caminho {} vezes", j.mem.replans));
     }
     if j.mem.approach_retries > 0 {
-        j.mem.notes.push(format!("esbarrou no alvo e se aproximou de novo {} vez(es)", j.mem.approach_retries));
+        j.mem.notes.push(format!(
+            "esbarrou no alvo e se aproximou de novo {} vez(es)",
+            j.mem.approach_retries
+        ));
     }
     if j.mem.blocked_for > 0.0 {
-        j.mem.notes.push(format!("{:.1} s com o caminho bloqueado", j.mem.blocked_for));
+        j.mem.notes.push(format!(
+            "{:.1} s com o caminho bloqueado",
+            j.mem.blocked_for
+        ));
     }
     let retries = j.mem.retries + j.mem.replans + j.mem.approach_retries;
     let name = j.steps[j.index].name.clone();
     let env = j.env;
     if env.unsized_frames > 0 {
-        j.mem.notes.push(format!("ambiente: a janela ficou sem tamanho por {} quadro(s)", env.unsized_frames));
+        j.mem.notes.push(format!(
+            "ambiente: a janela ficou sem tamanho por {} quadro(s)",
+            env.unsized_frames
+        ));
     }
     if env.focus_lost > 0 {
-        j.mem.notes.push(format!("ambiente: a janela perdeu o foco {} vez(es)", env.focus_lost));
+        j.mem.notes.push(format!(
+            "ambiente: a janela perdeu o foco {} vez(es)",
+            env.focus_lost
+        ));
     }
     if env.os_mouse_events > 0 {
-        j.mem.notes.push(format!("ambiente: {} evento(s) do mouse real chegaram à janela", env.os_mouse_events));
+        j.mem.notes.push(format!(
+            "ambiente: {} evento(s) do mouse real chegaram à janela",
+            env.os_mouse_events
+        ));
     }
     let notes = std::mem::take(&mut j.mem.notes);
     j.mem.want_mask = 0;
@@ -2713,14 +3329,25 @@ pub fn drive_journey(
     if !notes.is_empty() {
         detail.push_str(&format!(" [{}]", notes.join("; ")));
     }
-    let caused_by = if passed { None } else { failed_prerequisite(&j.results, &name) };
+    let caused_by = if passed {
+        None
+    } else {
+        failed_prerequisite(&j.results, &name)
+    };
     let status = match (passed, &caused_by) {
         (true, _) => Status::Pass,
         (false, None) => Status::Fail,
         (false, Some(_)) => Status::Cascade,
     };
-    let cause = caused_by.as_ref().map(|c| format!(" (cascata de {c})")).unwrap_or_default();
-    info!("journey {name}: {}{cause} — {detail} ({})", status.label(), clock(&sim.game));
+    let cause = caused_by
+        .as_ref()
+        .map(|c| format!(" (cascata de {c})"))
+        .unwrap_or_default();
+    info!(
+        "journey {name}: {}{cause} — {detail} ({})",
+        status.label(),
+        clock(&sim.game)
+    );
     #[cfg(not(target_arch = "wasm32"))]
     {
         // Uma janela sem tamanho não tem o que mostrar: pula a captura (e diz isso) em vez de
@@ -2730,12 +3357,25 @@ pub fn drive_journey(
         } else {
             let shots = dir.join("shots");
             let _ = std::fs::create_dir_all(&shots);
-            commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(shots.join(format!("{name}.png"))));
+            commands
+                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .observe(bevy::render::view::screenshot::save_to_disk(
+                    shots.join(format!("{name}.png")),
+                ));
         }
     }
     #[cfg(target_arch = "wasm32")]
     let _ = &mut commands;
-    j.results.push(StepResult { name, status, caused_by, detail, seconds: elapsed, clock: clock(&sim.game), retries, env: j.env });
+    j.results.push(StepResult {
+        name,
+        status,
+        caused_by,
+        detail,
+        seconds: elapsed,
+        clock: clock(&sim.game),
+        retries,
+        env: j.env,
+    });
     j.index += 1;
     j.entered = false;
 }
@@ -2754,7 +3394,11 @@ fn esc(s: &str) -> String {
 /// segundos, relógio do jogo, tentativas, ambiente e detalhe). No navegador não grava nada.
 fn write_report(journey: &Journey, dir: &std::path::Path) {
     let tally = |s: Status| journey.results.iter().filter(|r| r.status == s).count();
-    let (passed, failed, cascade) = (tally(Status::Pass), tally(Status::Fail), tally(Status::Cascade));
+    let (passed, failed, cascade) = (
+        tally(Status::Pass),
+        tally(Status::Fail),
+        tally(Status::Cascade),
+    );
     let steps: Vec<String> = journey
         .results
         .iter()
@@ -2778,7 +3422,12 @@ fn write_report(journey: &Journey, dir: &std::path::Path) {
         .collect();
     let (rw, rh) = journey.requested;
     let (sw, sh) = journey.window_at_start.unwrap_or((0, 0));
-    let roots: Vec<String> = journey.results.iter().filter(|r| r.status == Status::Fail).map(|r| format!("\"{}\"", esc(&r.name))).collect();
+    let roots: Vec<String> = journey
+        .results
+        .iter()
+        .filter(|r| r.status == Status::Fail)
+        .map(|r| format!("\"{}\"", esc(&r.name)))
+        .collect();
     let json = format!(
         "{{\n\"passed\":{passed},\n\"failed\":{failed},\n\"cascade\":{cascade},\n\"root_failures\":[{}],\n\"retries\":{},\n\"window\":{{\"requested\":[{rw},{rh}],\"at_start\":[{sw},{sh}],\"matches\":{}}},\n\"total\":{},\n\"input\":\"taps (TouchInput) on button centres and on-screen tiles, animals and villagers; injected key presses (KeyboardInput) for walking, E, Esc, Space and typing; the OS mouse pointer is never moved and no gameplay state is written (teleports are listed per step)\",\n\"save_dir\":\"{}\",\n\"steps\":[\n{}\n]\n}}\n",
         roots.join(","),
@@ -2806,15 +3455,24 @@ mod tests {
     fn journey_needs_name_real_earlier_steps() {
         let names: Vec<String> = steps().into_iter().map(|s| s.name).collect();
         for (step, needs) in NEEDS {
-            let at = names.iter().position(|n| n == step).unwrap_or_else(|| panic!("NEEDS names a step that does not exist: {step}"));
+            let at = names
+                .iter()
+                .position(|n| n == step)
+                .unwrap_or_else(|| panic!("NEEDS names a step that does not exist: {step}"));
             for need in *needs {
-                let before = names.iter().position(|n| n == need).unwrap_or_else(|| panic!("{step} needs a step that does not exist: {need}"));
+                let before = names
+                    .iter()
+                    .position(|n| n == need)
+                    .unwrap_or_else(|| panic!("{step} needs a step that does not exist: {need}"));
                 assert!(before < at, "{step} needs {need}, which runs after it");
             }
         }
         // Toda etapa, exceto a primeira, depende de alguma.
         for name in names.iter().skip(1) {
-            assert!(NEEDS.iter().any(|(n, _)| n == name), "{name} has no entry in NEEDS");
+            assert!(
+                NEEDS.iter().any(|(n, _)| n == name),
+                "{name} has no entry in NEEDS"
+            );
         }
     }
 
@@ -2835,12 +3493,26 @@ mod tests {
         let results = vec![
             r("13_walk_out_of_barn", Status::Pass, None),
             r("14_walk_into_coop", Status::Fail, None),
-            r("15_collect_nest_egg", Status::Cascade, Some("14_walk_into_coop")),
-            r("16_walk_out_of_coop", Status::Cascade, Some("14_walk_into_coop")),
+            r(
+                "15_collect_nest_egg",
+                Status::Cascade,
+                Some("14_walk_into_coop"),
+            ),
+            r(
+                "16_walk_out_of_coop",
+                Status::Cascade,
+                Some("14_walk_into_coop"),
+            ),
             r("36_walk_into_farmhouse_to_cook", Status::Pass, None),
         ];
-        assert_eq!(failed_prerequisite(&results, "17_fish_at_the_pond").as_deref(), Some("14_walk_into_coop"));
-        assert_eq!(failed_prerequisite(&results, "37_cook_and_eat_omelet").as_deref(), Some("14_walk_into_coop"));
+        assert_eq!(
+            failed_prerequisite(&results, "17_fish_at_the_pond").as_deref(),
+            Some("14_walk_into_coop")
+        );
+        assert_eq!(
+            failed_prerequisite(&results, "37_cook_and_eat_omelet").as_deref(),
+            Some("14_walk_into_coop")
+        );
         assert_eq!(failed_prerequisite(&results, "14_walk_into_coop"), None);
     }
 }

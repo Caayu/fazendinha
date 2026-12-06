@@ -410,7 +410,14 @@ pub fn update_lighting(
 
     // Lux do sol, cor do sol, sombras ligadas, cor e brilho do ambiente, cor do céu.
     let (sun_lux, sun_col, sun_shadows, amb_col, amb_bright, clear) = match kind {
-        LightingKind::Outdoor => (kf.sun_illuminance, kf.sun_color, true, kf.ambient_color, kf.ambient_brightness, kf.clear_color),
+        LightingKind::Outdoor => (
+            kf.sun_illuminance,
+            kf.sun_color,
+            true,
+            kf.ambient_color,
+            kf.ambient_brightness,
+            kf.clear_color,
+        ),
         LightingKind::Interior => {
             // Luz do dia suave pelas janelas durante o dia, luz quente de lampião à noite:
             // sol de 3000 lux (dia) a 400 lux (noite), sem sombras; ambiente quente que puxa
@@ -427,7 +434,14 @@ pub fn update_lighting(
         }
         // Luz de trabalho neutra e razoavelmente forte, para cada bioma manter a própria paleta
         // (musgo, âmbar, azul, violeta); tochas e a lanterna acrescentam as poças de luz quente.
-        LightingKind::Mine => (1_300.0, Vec3::new(1.0, 0.94, 0.86), false, Vec3::new(0.88, 0.88, 0.92), 540.0, Vec3::new(0.02, 0.02, 0.03)),
+        LightingKind::Mine => (
+            1_300.0,
+            Vec3::new(1.0, 0.94, 0.86),
+            false,
+            Vec3::new(0.88, 0.88, 0.92),
+            540.0,
+            Vec3::new(0.02, 0.02, 0.03),
+        ),
     };
 
     if let Ok((mut light, mut tf)) = sun_q.single_mut() {
@@ -440,7 +454,11 @@ pub fn update_lighting(
         }
         // Ao ar livre a direção vem da curva; em interiores e na mina (ou se a direção degenerou
         // em zero), uma direção fixa vinda de cima.
-        let dir = if kind == LightingKind::Outdoor && kf.sun_dir.length_squared() > 0.001 { kf.sun_dir } else { Vec3::new(-0.3, -0.9, -0.3).normalize() };
+        let dir = if kind == LightingKind::Outdoor && kf.sun_dir.length_squared() > 0.001 {
+            kf.sun_dir
+        } else {
+            Vec3::new(-0.3, -0.9, -0.3).normalize()
+        };
         // `looking_to(dir, Y)` gira a entidade para que a sua frente (-Z local, para onde uma
         // luz direcional ilumina) aponte em `dir`. A posição não afeta uma luz direcional.
         let want = Transform::from_xyz(22.0, 25.0, 16.0).looking_to(dir, Vec3::Y);
@@ -469,7 +487,12 @@ pub fn update_lighting(
 
     // Materiais compartilhados: só quando o estado quantizado muda (nada de reenviar materiais
     // para a GPU a cada quadro).
-    let key = (kind as u8, (game.minutes / 2.0) as i32, rain as u8, active.transitions as usize);
+    let key = (
+        kind as u8,
+        (game.minutes / 2.0) as i32,
+        rain as u8,
+        active.transitions as usize,
+    );
     if state.material_key == Some(key) {
         return;
     }
@@ -478,7 +501,11 @@ pub fn update_lighting(
         // Janelas vistas de fora: azul-claro (reflexo do céu) de dia, âmbar à noite. O emissivo
         // (luz própria, em RGB linear, somada à cor iluminada) cresce com o brilho e tem a
         // proporção 1 : 0,68 : 0,28, um laranja quente.
-        let glow = if kind == LightingKind::Outdoor { night } else { lamp };
+        let glow = if kind == LightingKind::Outdoor {
+            night
+        } else {
+            lamp
+        };
         let c = Vec3::new(0.58, 0.78, 0.94).lerp(Vec3::new(1.00, 0.84, 0.54), glow);
         m.base_color = rgb(c);
         let e = glow * 4.2;
@@ -530,7 +557,9 @@ fn grade(kind: LightingKind, minutes: f32, night: f32, season: Season, rain: boo
     let mut g = ColorGrading::default();
     let m = minutes.rem_euclid(1440.0);
     // Horas douradas com pico perto das 06:30 e das 18:00 (ver a fórmula acima).
-    let golden = (1.0 - ((m - 390.0) / 70.0).abs()).max(0.0).max((1.0 - ((m - 1080.0) / 80.0).abs()).max(0.0));
+    let golden = (1.0 - ((m - 390.0) / 70.0).abs())
+        .max(0.0)
+        .max((1.0 - ((m - 1080.0) / 80.0).abs()).max(0.0));
     // Valores de partida: temperatura neutra, saturação +5%, contraste dos meios-tons +3%.
     let (mut temp, mut sat, mut contrast) = (0.0f32, 1.05f32, 1.03f32);
     match kind {

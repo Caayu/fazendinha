@@ -18,8 +18,8 @@ use bevy::{
     prelude::*,
 };
 use fazendinha_wasm::world::{
-    SFX_CHICKEN, SFX_CHOP, SFX_COIN, SFX_COW, SFX_DOOR, SFX_EAT, SFX_ERROR, SFX_HARVEST, SFX_HEART, SFX_HOE, SFX_PICK, SFX_PLANT, SFX_SCYTHE, SFX_SHEEP, SFX_UPGRADE,
-    SFX_WATER,
+    SFX_CHICKEN, SFX_CHOP, SFX_COIN, SFX_COW, SFX_DOOR, SFX_EAT, SFX_ERROR, SFX_HARVEST, SFX_HEART,
+    SFX_HOE, SFX_PICK, SFX_PLANT, SFX_SCYTHE, SFX_SHEEP, SFX_UPGRADE, SFX_WATER,
 };
 
 use crate::{
@@ -50,7 +50,12 @@ pub struct AudioState {
 impl Default for AudioState {
     /// Estado inicial: a primeira nota da ambiência toca 1,5 s depois do início.
     fn default() -> Self {
-        Self { note_timer: 1.5, step: 0, pitches: HashMap::new(), sfx_played: 0 }
+        Self {
+            note_timer: 1.5,
+            step: 0,
+            pitches: HashMap::new(),
+            sfx_played: 0,
+        }
     }
 }
 
@@ -62,7 +67,10 @@ impl AudioState {
     /// para distinguir todas as notas usadas aqui. `Assets<Pitch>` é a coleção de assets desse
     /// tipo; `assets.add` guarda o valor e devolve o `Handle` que a entidade de áudio usa.
     fn pitch(&mut self, assets: &mut Assets<Pitch>, freq: f32, ms: u64) -> Handle<Pitch> {
-        self.pitches.entry(((freq * 10.0) as u32, ms)).or_insert_with(|| assets.add(Pitch::new(freq, Duration::from_millis(ms)))).clone()
+        self.pitches
+            .entry(((freq * 10.0) as u32, ms))
+            .or_insert_with(|| assets.add(Pitch::new(freq, Duration::from_millis(ms))))
+            .clone()
     }
 }
 
@@ -97,15 +105,42 @@ pub fn sfx_tone(sfx: u8) -> (f32, u64) {
 /// Notas: dó5 (523,25), mi5 (659,25), sol5 (783,99), ré5 (587,33), si4 (493,88), sol4 (392),
 /// lá4 (440). Os intervalos longos (1,4–2,8 s) deixam silêncio entre as notas: é ambiência,
 /// não música contínua. Aumentar o segundo valor deixa a ambiência mais esparsa.
-const DAY: &[(f32, f32, u64)] = &[(523.25, 1.8, 220), (659.25, 1.4, 200), (783.99, 2.2, 260), (659.25, 1.6, 200), (587.33, 1.5, 210), (493.88, 2.6, 250), (392.00, 2.8, 260), (440.00, 1.9, 210)];
+const DAY: &[(f32, f32, u64)] = &[
+    (523.25, 1.8, 220),
+    (659.25, 1.4, 200),
+    (783.99, 2.2, 260),
+    (659.25, 1.6, 200),
+    (587.33, 1.5, 210),
+    (493.88, 2.6, 250),
+    (392.00, 2.8, 260),
+    (440.00, 1.9, 210),
+];
 /// Melodia da noite ao ar livre: sol4, si4, lá4 e mi4, mais grave, lenta (2,9–4 s) e com notas
 /// mais longas que a do dia. Mesmo formato de `DAY`.
-const NIGHT: &[(f32, f32, u64)] = &[(392.00, 3.2, 320), (493.88, 2.9, 300), (440.00, 3.6, 340), (329.63, 4.0, 360)];
+const NIGHT: &[(f32, f32, u64)] = &[
+    (392.00, 3.2, 320),
+    (493.88, 2.9, 300),
+    (440.00, 3.6, 340),
+    (329.63, 4.0, 360),
+];
 /// Caixinha de música dos interiores: notas agudas e curtas (mi5 a lá5). Mesmo formato de `DAY`.
-const INDOOR: &[(f32, f32, u64)] = &[(659.25, 2.0, 180), (783.99, 2.0, 180), (880.00, 2.4, 200), (783.99, 2.2, 180), (698.46, 2.6, 200), (587.33, 3.0, 220)];
+const INDOOR: &[(f32, f32, u64)] = &[
+    (659.25, 2.0, 180),
+    (783.99, 2.0, 180),
+    (880.00, 2.4, 200),
+    (783.99, 2.2, 180),
+    (698.46, 2.6, 200),
+    (587.33, 3.0, 220),
+];
 /// Mina: notas graves (sol3, lá3, fá3, mi3) e uma "gota" aguda e curtíssima (mi6, 40 ms).
 /// Mesmo formato de `DAY`.
-const MINE: &[(f32, f32, u64)] = &[(196.00, 3.6, 240), (220.00, 4.4, 220), (174.61, 3.2, 260), (1318.5, 5.0, 40), (164.81, 4.0, 260)];
+const MINE: &[(f32, f32, u64)] = &[
+    (196.00, 3.6, 240),
+    (220.00, 4.4, 220),
+    (174.61, 3.2, 260),
+    (1318.5, 5.0, 40),
+    (164.81, 4.0, 260),
+];
 
 /// Toca os SFX enfileirados pela simulação e a próxima nota da ambiência, quando for a hora.
 ///
@@ -142,7 +177,11 @@ pub fn update_audio(
     mut pitches: ResMut<Assets<Pitch>>,
 ) {
     // Volume linear 0..1 escolhido pelo jogador (0 quando mudo).
-    let volume = if ui.muted { 0.0 } else { ui.volume.clamp(0.0, 1.0) };
+    let volume = if ui.muted {
+        0.0
+    } else {
+        ui.volume.clamp(0.0, 1.0)
+    };
     // Sempre esvazia a fila: assim os sons não se acumulam enquanto o jogo está mudo ou pausado
     // (senão, ao voltar, todos tocariam de uma vez).
     loop {
@@ -157,7 +196,10 @@ pub fn update_audio(
         let (freq, ms) = sfx_tone(sfx);
         let handle = state.pitch(&mut pitches, freq, ms);
         state.sfx_played += 1;
-        commands.spawn((AudioPlayer(handle), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.14 * volume))));
+        commands.spawn((
+            AudioPlayer(handle),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.14 * volume)),
+        ));
     }
     // A ambiência continua no menu principal, mas para na pausa.
     if volume <= 0.0 || ui.screen == Screen::Paused {
@@ -184,5 +226,8 @@ pub fn update_audio(
     state.step = state.step.wrapping_add(1);
     state.note_timer = wait;
     let handle = state.pitch(&mut pitches, freq, ms);
-    commands.spawn((AudioPlayer(handle), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain * volume))));
+    commands.spawn((
+        AudioPlayer(handle),
+        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain * volume)),
+    ));
 }

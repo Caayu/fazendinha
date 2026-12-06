@@ -108,9 +108,15 @@ use std::collections::HashMap;
 use bevy::{light::NotShadowCaster, prelude::*};
 use fazendinha_wasm::{
     hd2d_sprites::render_item_icon_rgba,
-    types::{ITEM_AXE, ITEM_CROP_BASE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_MILKER, ITEM_PICKAXE, ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_SHEARS, ITEM_WATERING_CAN},
     types::{FishingMode, MapId},
-    world::{Game, SFX_CHICKEN, SFX_CHOP, SFX_COIN, SFX_COW, SFX_DOOR, SFX_EAT, SFX_HARVEST, SFX_HEART, SFX_HOE, SFX_PICK, SFX_PLANT, SFX_SCYTHE, SFX_SHEEP, SFX_WATER},
+    types::{
+        ITEM_AXE, ITEM_CROP_BASE, ITEM_FISHING_ROD, ITEM_HOE, ITEM_MILKER, ITEM_PICKAXE,
+        ITEM_SCYTHE, ITEM_SEED_BASE, ITEM_SHEARS, ITEM_WATERING_CAN,
+    },
+    world::{
+        Game, SFX_CHICKEN, SFX_CHOP, SFX_COIN, SFX_COW, SFX_DOOR, SFX_EAT, SFX_HARVEST, SFX_HEART,
+        SFX_HOE, SFX_PICK, SFX_PLANT, SFX_SCYTHE, SFX_SHEEP, SFX_WATER,
+    },
 };
 
 use crate::{
@@ -136,7 +142,15 @@ pub const PXN: f32 = 0.032;
 /// rodízio (repetir um material aumenta a proporção dele); velocidade horizontal máxima (unidades
 /// de mundo/s); impulso vertical base (unidades/s); vida nominal (s); escala base da malha. O
 /// lifetime `'a` amarra as referências a `FxAssets`.
-type FxRecipe<'a> = (u32, &'a Handle<Mesh>, Vec<&'a Handle<StandardMaterial>>, f32, f32, f32, f32);
+type FxRecipe<'a> = (
+    u32,
+    &'a Handle<Mesh>,
+    Vec<&'a Handle<StandardMaterial>>,
+    f32,
+    f32,
+    f32,
+    f32,
+);
 
 /// Identifica um quadro rasterizado do fazendeiro; é também a chave do cache de pixels.
 ///
@@ -307,7 +321,8 @@ impl PlayerAnim {
     pub fn pixels(&mut self, key: FrameKey) -> &Vec<u8> {
         if !self.cache.contains_key(&key) {
             self.frames_rendered += 1;
-            let layer = pixelart::render_humanoid(&self.look, key.clip, key.frame, key.dir, key.extra);
+            let layer =
+                pixelart::render_humanoid(&self.look, key.clip, key.frame, key.dir, key.extra);
             self.cache.insert(key, layer.bytes());
         }
         &self.cache[&key]
@@ -343,7 +358,13 @@ impl PlayerAnim {
     /// A fila de sons não é consumida aqui: quem a esvazia é `audio::update_audio`, que roda mais
     /// tarde no mesmo quadro, então cada som é visto aqui exatamente uma vez. Custo: O(tamanho da
     /// fila + espaços do inventário) por quadro, com um `Vec` do inventário alocado por quadro.
-    pub fn observe(&mut self, game: &Game, now: f32, target: Vec3, gate: &mut ImpactGate) -> Observed {
+    pub fn observe(
+        &mut self,
+        game: &Game,
+        now: f32,
+        target: Vec3,
+        gate: &mut ImpactGate,
+    ) -> Observed {
         let mut out = Observed::default();
         // Id do item no espaço selecionado da barra.
         let held = game.inv[game.selected_slot].item;
@@ -382,7 +403,11 @@ impl PlayerAnim {
         let mut best: Option<(Clip, u8)> = None;
         // A fila de sons é um buffer circular (`sfx_queue[sfx_head..sfx_tail]`, com volta). Começar
         // em `sfx_tail` pula o laço inteiro: é assim que a pesca ignora os sons.
-        let mut i = if fishing { game.sfx_tail } else { game.sfx_head };
+        let mut i = if fishing {
+            game.sfx_tail
+        } else {
+            game.sfx_head
+        };
         while i != game.sfx_tail {
             if let Some(c) = clip_for_sfx(game.sfx_queue[i], held, swung) {
                 // Prioridade estritamente maior: num empate vence o som mais antigo.
@@ -402,14 +427,22 @@ impl PlayerAnim {
             // (enxada no caminho, regador vazio) ainda balança, mas não lança partículas nem segura
             // nada.
             let valid = match clip {
-                Clip::Hoe | Clip::Axe | Clip::Pickaxe | Clip::Scythe => game.energy < self.prev_energy,
-                Clip::Water => game.energy < self.prev_energy || game.water_charges != self.prev_water,
+                Clip::Hoe | Clip::Axe | Clip::Pickaxe | Clip::Scythe => {
+                    game.energy < self.prev_energy
+                }
+                Clip::Water => {
+                    game.energy < self.prev_energy || game.water_charges != self.prev_water
+                }
                 _ => true,
             };
             out.started = Some(clip);
             out.valid = valid;
             // Começa (ou recomeça) o one-shot agora; o nível é o da ferramenta na mão neste quadro.
-            self.oneshot = Some(OneShot { clip, start: now, tier: tier_of(game, held) });
+            self.oneshot = Some(OneShot {
+                clip,
+                start: now,
+                tier: tier_of(game, held),
+            });
             self.shown_item = None;
             if clip == Clip::Harvest {
                 // Ergue o item que acabou de entrar na mochila (a cultura colhida).
@@ -423,7 +456,11 @@ impl PlayerAnim {
             self.impact = None;
             if valid {
                 if let Some(fx) = fx_for(clip) {
-                    self.impact = Some(PendingImpact { at: now + impact, fx, pos: target });
+                    self.impact = Some(PendingImpact {
+                        at: now + impact,
+                        fx,
+                        pos: target,
+                    });
                 }
                 // Fecha o portão até o impacto. `Interact` (porta, venda) não segura o mundo.
                 if impact > 0.0 && clip != Clip::Interact {
@@ -436,15 +473,28 @@ impl PlayerAnim {
         if mode != self.prev_fish {
             if self.prev_fish == FishingMode::Idle && mode != FishingMode::Idle {
                 // Linha na água: anima o lançamento (sem partículas nem portão).
-                self.oneshot = Some(OneShot { clip: Clip::Cast, start: now, tier: tier_of(game, held) });
+                self.oneshot = Some(OneShot {
+                    clip: Clip::Cast,
+                    start: now,
+                    tier: tier_of(game, held),
+                });
                 self.fish_cast_until = now + Clip::Cast.duration();
                 out.started = Some(Clip::Cast);
                 out.valid = true;
-            } else if mode == FishingMode::Idle && matches!(self.prev_fish, FishingMode::BiteAlert | FishingMode::Reeling) {
+            } else if mode == FishingMode::Idle
+                && matches!(
+                    self.prev_fish,
+                    FishingMode::BiteAlert | FishingMode::Reeling
+                )
+            {
                 // A pesca terminou depois da mordida: só é captura se um item novo entrou na
                 // mochila neste quadro (o peixe), que é erguido sobre a cabeça.
                 if let Some(item) = gained(&self.prev_inv, &inv) {
-                    self.oneshot = Some(OneShot { clip: Clip::Catch, start: now, tier: tier_of(game, held) });
+                    self.oneshot = Some(OneShot {
+                        clip: Clip::Catch,
+                        start: now,
+                        tier: tier_of(game, held),
+                    });
                     self.shown_item = Some((item, 1));
                     out.started = Some(Clip::Catch);
                     out.valid = true;
@@ -526,8 +576,12 @@ impl PlayerAnim {
     pub fn current(&mut self, game: &Game, now: f32) -> (Clip, u8, Extra) {
         let held = game.inv[game.selected_slot].item;
         // Andando de fato: tecla de direção apertada, passada avançando e fora da pesca.
-        let moving = game.input_mask != 0 && game.walk_anim > 0.0 && game.fishing.mode == FishingMode::Idle;
-        let mut extra = Extra { tier: tier_of(game, held), blink: false };
+        let moving =
+            game.input_mask != 0 && game.walk_anim > 0.0 && game.fishing.mode == FishingMode::Idle;
+        let mut extra = Extra {
+            tier: tier_of(game, held),
+            blink: false,
+        };
         // `Option::filter` numa cópia (`OneShot` é `Copy`): mantém o one-shot só se ainda vale.
         let (clip, frame) = if let Some(os) = self.oneshot.filter(|os| {
             let t = now - os.start;
@@ -554,7 +608,19 @@ impl PlayerAnim {
             }
         };
         // Clipes sem ferramenta na mão desenham sempre o nível 1.
-        if !matches!(clip, Clip::Hoe | Clip::Axe | Clip::Pickaxe | Clip::Scythe | Clip::Water | Clip::Cast | Clip::FishWait | Clip::FishBite | Clip::FishReel | Clip::Catch) {
+        if !matches!(
+            clip,
+            Clip::Hoe
+                | Clip::Axe
+                | Clip::Pickaxe
+                | Clip::Scythe
+                | Clip::Water
+                | Clip::Cast
+                | Clip::FishWait
+                | Clip::FishBite
+                | Clip::FishReel
+                | Clip::Catch
+        ) {
             extra.tier = 1;
         }
         (clip, frame, extra)
@@ -668,9 +734,19 @@ pub struct FxAssets {
 /// `ResMut<Assets<Mesh>>` e `ResMut<Assets<StandardMaterial>>` são os armazéns de assets, e `add`
 /// devolve um `Handle`. Essas entidades não levam `SceneEntity`, então sobrevivem às trocas de
 /// cena.
-pub fn setup_animator(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+pub fn setup_animator(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+) {
     // Atalho para um material fosco de cor sólida (sRGB), rugosidade 0,9.
-    let solid = |mats: &mut Assets<StandardMaterial>, r: f32, g: f32, b: f32| mats.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, ..Default::default() });
+    let solid = |mats: &mut Assets<StandardMaterial>, r: f32, g: f32, b: f32| {
+        mats.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            perceptual_roughness: 0.9,
+            ..Default::default()
+        })
+    };
     let fx = FxAssets {
         chip: meshes.add(Cuboid::new(0.07, 0.05, 0.06)),
         mote: meshes.add(Sphere::new(0.04).mesh().ico(0).unwrap()),
@@ -678,24 +754,60 @@ pub fn setup_animator(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, 
         soil: solid(&mut mats, 0.42, 0.29, 0.18),
         wood: solid(&mut mats, 0.86, 0.66, 0.42),
         stone: solid(&mut mats, 0.62, 0.62, 0.66),
-        spark: mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.86, 0.45), emissive: LinearRgba::rgb(2.4, 1.6, 0.5), unlit: true, ..Default::default() }),
+        spark: mats.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.86, 0.45),
+            emissive: LinearRgba::rgb(2.4, 1.6, 0.5),
+            unlit: true,
+            ..Default::default()
+        }),
         leaf: solid(&mut mats, 0.42, 0.70, 0.30),
-        water: mats.add(StandardMaterial { base_color: Color::srgba(0.62, 0.86, 1.0, 0.8), alpha_mode: AlphaMode::Blend, unlit: true, ..Default::default() }),
+        water: mats.add(StandardMaterial {
+            base_color: Color::srgba(0.62, 0.86, 1.0, 0.8),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..Default::default()
+        }),
         seed: solid(&mut mats, 0.80, 0.66, 0.40),
-        dust: mats.add(StandardMaterial { base_color: Color::srgba(0.86, 0.78, 0.64, 0.55), alpha_mode: AlphaMode::Blend, unlit: true, ..Default::default() }),
+        dust: mats.add(StandardMaterial {
+            base_color: Color::srgba(0.86, 0.78, 0.64, 0.55),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..Default::default()
+        }),
         wool: solid(&mut mats, 0.97, 0.95, 0.90),
         icon_quad: meshes.add(Rectangle::new(0.46, 0.46)),
         icons: HashMap::new(),
     };
     // O ícone erguido: uma única entidade, escondida até haver item para mostrar. Sem sombra
     // (`NotShadowCaster`), como os demais sprites.
-    commands.spawn((Name::new("HeldIcon"), HeldIcon, Mesh3d(fx.icon_quad.clone()), MeshMaterial3d(fx.dust.clone()), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden));
+    commands.spawn((
+        Name::new("HeldIcon"),
+        HeldIcon,
+        Mesh3d(fx.icon_quad.clone()),
+        MeshMaterial3d(fx.dust.clone()),
+        NotShadowCaster,
+        Transform::IDENTITY,
+        Visibility::Hidden,
+    ));
     // Linha de pesca: uma caixa fina de comprimento 1 em Z, esticada em Z até o comprimento de
     // cada segmento por `actors::sync_fishing`. Branca, translúcida e sem iluminação.
     let seg = meshes.add(Cuboid::new(0.012, 0.012, 1.0));
-    let line_mat = mats.add(StandardMaterial { base_color: Color::srgba(0.95, 0.97, 1.0, 0.85), alpha_mode: AlphaMode::Blend, unlit: true, ..Default::default() });
+    let line_mat = mats.add(StandardMaterial {
+        base_color: Color::srgba(0.95, 0.97, 1.0, 0.85),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..Default::default()
+    });
     for i in 0..FISH_LINE_SEGMENTS {
-        commands.spawn((Name::new("FishLine"), FishLine(i), Mesh3d(seg.clone()), MeshMaterial3d(line_mat.clone()), NotShadowCaster, Transform::IDENTITY, Visibility::Hidden));
+        commands.spawn((
+            Name::new("FishLine"),
+            FishLine(i),
+            Mesh3d(seg.clone()),
+            MeshMaterial3d(line_mat.clone()),
+            NotShadowCaster,
+            Transform::IDENTITY,
+            Visibility::Hidden,
+        ));
     }
     commands.insert_resource(fx);
 }
@@ -782,7 +894,17 @@ fn override_clip(item: u16, progress: f32, fishing: FishingMode) -> (Clip, u8) {
     let frames = clip.frames();
     // Índice do quadro cujo `u` (`.1 .0` = primeiro campo da tupla do quadro) está mais perto de
     // `progress`.
-    let best = frames.iter().enumerate().min_by(|a, b| (a.1 .0 - progress).abs().partial_cmp(&(b.1 .0 - progress).abs()).unwrap()).map(|(i, _)| i).unwrap_or(0);
+    let best = frames
+        .iter()
+        .enumerate()
+        .min_by(|a, b| {
+            (a.1 .0 - progress)
+                .abs()
+                .partial_cmp(&(b.1 .0 - progress).abs())
+                .unwrap()
+        })
+        .map(|(i, _)| i)
+        .unwrap_or(0);
     (clip, best as u8)
 }
 
@@ -810,8 +932,16 @@ fn inventory(game: &Game) -> Vec<(u16, u16)> {
 /// cresceu, ignorando espaços vazios (id 0). Custo O(n²), com n = número de espaços do inventário.
 fn gained(prev: &[(u16, u16)], now: &[(u16, u16)]) -> Option<u16> {
     // Soma das quantidades de `item` em todos os espaços da lista.
-    let total = |list: &[(u16, u16)], item: u16| list.iter().filter(|s| s.0 == item).map(|s| s.1 as u32).sum::<u32>();
-    now.iter().map(|s| s.0).filter(|&i| i != 0).find(|&i| total(now, i) > total(prev, i))
+    let total = |list: &[(u16, u16)], item: u16| {
+        list.iter()
+            .filter(|s| s.0 == item)
+            .map(|s| s.1 as u32)
+            .sum::<u32>()
+    };
+    now.iter()
+        .map(|s| s.0)
+        .filter(|&i| i != 0)
+        .find(|&i| total(now, i) > total(prev, i))
 }
 
 /// Tile em que a ação trabalha: o tile da retícula quando está ao alcance; senão, o tile à frente.
@@ -871,7 +1001,14 @@ pub fn animate_player(
     mut images: ResMut<Assets<Image>>,
     mut std_mats: ResMut<Assets<StandardMaterial>>,
     player_q: Query<&Transform, (With<PlayerSprite>, Without<HeldIcon>)>,
-    mut icon_q: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut Visibility), With<HeldIcon>>,
+    mut icon_q: Query<
+        (
+            &mut Transform,
+            &mut MeshMaterial3d<StandardMaterial>,
+            &mut Visibility,
+        ),
+        With<HeldIcon>,
+    >,
 ) {
     // Segundos desde o início do app: o relógio de todas as animações.
     let now = time.elapsed_secs();
@@ -901,12 +1038,24 @@ pub fn animate_player(
             st.shown_item = Some((ITEM_CROP_BASE, 1));
         }
         let (clip, frame) = override_clip(item, progress, game.fishing.mode);
-        (clip, frame, Extra { tier: tier_of(game, item), blink: false })
+        (
+            clip,
+            frame,
+            Extra {
+                tier: tier_of(game, item),
+                blink: false,
+            },
+        )
     } else {
         st.current(game, now)
     };
     // `& 3` garante direção 0..3.
-    let key = FrameKey { clip, frame, dir: game.pdir & 3, extra };
+    let key = FrameKey {
+        clip,
+        frame,
+        dir: game.pdir & 3,
+        extra,
+    };
     if st.key != Some(key) {
         st.key = Some(key);
         // Cópia dos bytes do cache (uma alocação por troca de quadro): a imagem fica dona dos
@@ -922,15 +1071,21 @@ pub fn animate_player(
     // Pose do esqueleto do quadro atual (inclui a ferramenta, se houver).
     let pose = anim::pose(clip, frame, key.dir, extra);
     // Posição do sprite do jogador no mundo (o pé, no chão).
-    let base = player_q.single().map(|t| t.translation).unwrap_or(Vec3::ZERO);
+    let base = player_q
+        .single()
+        .map(|t| t.translation)
+        .unwrap_or(Vec3::ZERO);
     // Se a ferramenta da pose é a vara: ponta 3D no espaço do personagem -> pixel do sprite
     // (`project`, x para a direita e y para baixo) -> deslocamento no mundo a partir do pé
     // (`s.x - CELL_W/2` pixels à direita do centro, `FEET_Y + 1 - s.y` pixels acima da linha dos
     // pés, convertidos por `upright_sprite_offset` com a inclinação do sprite e `PXN`).
-    st.rod_tip = pose.tool.filter(|t| t.kind == humanoid::ToolKind::Rod).map(|t| {
-        let s = humanoid::project(key.dir, tools::rod_tip(&t));
-        base + upright_sprite_offset(s.x - CELL_W as f32 * 0.5, FEET_Y + 1.0 - s.y, PXN)
-    });
+    st.rod_tip = pose
+        .tool
+        .filter(|t| t.kind == humanoid::ToolKind::Rod)
+        .map(|t| {
+            let s = humanoid::project(key.dir, tools::rod_tip(&t));
+            base + upright_sprite_offset(s.x - CELL_W as f32 * 0.5, FEET_Y + 1.0 - s.y, PXN)
+        });
     if let Ok((mut tf, mut mat, mut vis)) = icon_q.single_mut() {
         // Ponto da mão onde o item fica (só em trechos de `Harvest` e `Catch`).
         let anchor = anim::shown_item_anchor(clip, frame);
@@ -939,10 +1094,16 @@ pub fn animate_player(
                 let s = humanoid::project(key.dir, a);
                 // Efeito "pop": a escala vai de 40% a 100% entre ~0,07 s e ~0,17 s depois do
                 // impacto; sem one-shot (pose congelada), tamanho cheio.
-                let pop = if let Some(os) = st.oneshot { ((now - os.start - clip.impact_time()) * 6.0).clamp(0.4, 1.0) } else { 1.0 };
+                let pop = if let Some(os) = st.oneshot {
+                    ((now - os.start - clip.impact_time()) * 6.0).clamp(0.4, 1.0)
+                } else {
+                    1.0
+                };
                 // Mesmo cálculo de posição da vara, mais 0,05 em +Z (em direção à câmera) para o
                 // ícone ficar na frente do sprite.
-                tf.translation = base + upright_sprite_offset(s.x - CELL_W as f32 * 0.5, FEET_Y + 1.0 - s.y, PXN) + Vec3::new(0.0, 0.0, 0.05);
+                tf.translation = base
+                    + upright_sprite_offset(s.x - CELL_W as f32 * 0.5, FEET_Y + 1.0 - s.y, PXN)
+                    + Vec3::new(0.0, 0.0, 0.05);
                 // Inclina o quad para trás no ângulo da câmera (40 graus): fica de frente para ela.
                 tf.rotation = Quat::from_rotation_x(-PITCH_DEG.to_radians());
                 tf.scale = Vec3::splat(pop);
@@ -953,8 +1114,18 @@ pub fn animate_player(
                     .icons
                     .entry((item, tier))
                     .or_insert_with(|| {
-                        let img = images.add(make_pixel_art_image(16, 16, render_item_icon_rgba(item, tier).to_vec()));
-                        std_mats.add(StandardMaterial { base_color_texture: Some(img), alpha_mode: AlphaMode::Mask(0.5), unlit: true, cull_mode: None, ..Default::default() })
+                        let img = images.add(make_pixel_art_image(
+                            16,
+                            16,
+                            render_item_icon_rgba(item, tier).to_vec(),
+                        ));
+                        std_mats.add(StandardMaterial {
+                            base_color_texture: Some(img),
+                            alpha_mode: AlphaMode::Mask(0.5),
+                            unlit: true,
+                            cull_mode: None,
+                            ..Default::default()
+                        })
                     })
                     .clone();
                 // Só escreve se mudou: qualquer escrita via `Mut` (mesmo com o mesmo valor) dispara
@@ -1003,26 +1174,77 @@ fn spawn_fx(commands: &mut Commands, fx: &FxAssets, kind: Fx, at: Vec3, now: f32
     };
     // Receitas: (quantidade, malha, materiais, velocidade, impulso vertical, vida, tamanho).
     let (count, mesh, mats, speed, up, life, size): FxRecipe = match kind {
-        Fx::Soil => (12, &fx.chip, vec![&fx.soil, &fx.soil, &fx.dust], 1.5, 2.6, 0.55, 0.9),
-        Fx::Wood => (10, &fx.chip, vec![&fx.wood, &fx.wood, &fx.soil], 2.0, 2.8, 0.6, 0.85),
-        Fx::Stone => (12, &fx.chip, vec![&fx.stone, &fx.stone, &fx.spark], 2.2, 2.6, 0.5, 0.8),
+        Fx::Soil => (
+            12,
+            &fx.chip,
+            vec![&fx.soil, &fx.soil, &fx.dust],
+            1.5,
+            2.6,
+            0.55,
+            0.9,
+        ),
+        Fx::Wood => (
+            10,
+            &fx.chip,
+            vec![&fx.wood, &fx.wood, &fx.soil],
+            2.0,
+            2.8,
+            0.6,
+            0.85,
+        ),
+        Fx::Stone => (
+            12,
+            &fx.chip,
+            vec![&fx.stone, &fx.stone, &fx.spark],
+            2.2,
+            2.6,
+            0.5,
+            0.8,
+        ),
         Fx::Grass => (12, &fx.blade, vec![&fx.leaf], 2.0, 1.8, 0.6, 1.0),
         Fx::Water => (14, &fx.mote, vec![&fx.water], 1.0, 1.4, 0.45, 0.9),
         Fx::Seeds => (6, &fx.mote, vec![&fx.seed], 0.6, 1.0, 0.4, 0.6),
-        Fx::Harvest => (10, &fx.mote, vec![&fx.leaf, &fx.spark, &fx.soil], 1.4, 2.4, 0.6, 0.8),
+        Fx::Harvest => (
+            10,
+            &fx.mote,
+            vec![&fx.leaf, &fx.spark, &fx.soil],
+            1.4,
+            2.4,
+            0.6,
+            0.8,
+        ),
         Fx::Wool => (8, &fx.mote, vec![&fx.wool], 0.8, 1.2, 0.8, 1.6),
     };
     for i in 0..count {
         // Direção horizontal (radianos) e fração da velocidade máxima.
         let a = rnd(i, 1) * std::f32::consts::TAU;
         let r = 0.2 + rnd(i, 2) * 0.8;
-        let vel = Vec3::new(a.cos() * speed * r, up * (0.6 + rnd(i, 3) * 0.6), a.sin() * speed * r * 0.8);
-        let start = at + Vec3::new((rnd(i, 4) - 0.5) * 0.4, 0.08 + rnd(i, 5) * 0.1, (rnd(i, 6) - 0.5) * 0.4) + if kind == Fx::Water { Vec3::Y * 0.4 } else { Vec3::ZERO };
+        let vel = Vec3::new(
+            a.cos() * speed * r,
+            up * (0.6 + rnd(i, 3) * 0.6),
+            a.sin() * speed * r * 0.8,
+        );
+        let start =
+            at + Vec3::new(
+                (rnd(i, 4) - 0.5) * 0.4,
+                0.08 + rnd(i, 5) * 0.1,
+                (rnd(i, 6) - 0.5) * 0.4,
+            ) + if kind == Fx::Water {
+                Vec3::Y * 0.4
+            } else {
+                Vec3::ZERO
+            };
         let mat = mats[(i as usize) % mats.len()].clone();
         let s = size * (0.7 + rnd(i, 7) * 0.6);
         commands.spawn((
             SceneEntity,
-            FxParticle { vel, life: life * (0.8 + rnd(i, 8) * 0.4), max: life, spin: (rnd(i, 9) - 0.5) * 18.0, size: s },
+            FxParticle {
+                vel,
+                life: life * (0.8 + rnd(i, 8) * 0.4),
+                max: life,
+                spin: (rnd(i, 9) - 0.5) * 18.0,
+                size: s,
+            },
             Mesh3d(mesh.clone()),
             MeshMaterial3d(mat),
             NotShadowCaster,
@@ -1047,7 +1269,11 @@ fn spawn_fx(commands: &mut Commands, fx: &FxAssets, kind: Fx, at: Vec3, now: f32
 /// ```
 ///
 /// Custo: O(partículas vivas) por quadro.
-pub fn update_fx_particles(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut FxParticle, &mut Transform)>) {
+pub fn update_fx_particles(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut q: Query<(Entity, &mut FxParticle, &mut Transform)>,
+) {
     let dt = time.delta_secs().min(0.05);
     for (e, mut p, mut tf) in &mut q {
         p.life -= dt;

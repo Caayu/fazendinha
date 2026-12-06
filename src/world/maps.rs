@@ -56,7 +56,7 @@ impl Game {
         }
         for y in 0..FARM_H {
             self.farm_tiles[y * FARM_W] = tiles::TREE; // Borda esquerda
-            // Borda direita, menos as linhas 14..=17: a saída leste para a vila (`world/warps.rs`).
+                                                       // Borda direita, menos as linhas 14..=17: a saída leste para a vila (`world/warps.rs`).
             if !(14..=17).contains(&y) {
                 self.farm_tiles[y * FARM_W + (FARM_W - 1)] = tiles::TREE; // Borda direita
             }
@@ -129,7 +129,7 @@ impl Game {
         }
         self.farm_tiles[5 * FARM_W + 30] = tiles::DOOR_MAT; // Porta do celeiro
         self.farm_tiles[5 * FARM_W + 36] = tiles::DOOR_MAT; // Porta do galinheiro
-        // Cochos dentro do pasto, deixando livres as entradas (30, 6) e (36, 6)
+                                                            // Cochos dentro do pasto, deixando livres as entradas (30, 6) e (36, 6)
         for tx in [28, 32, 38] {
             self.farm_tiles[6 * FARM_W + tx] = tiles::TROUGH;
         }
@@ -137,13 +137,26 @@ impl Game {
         // Pequenos marcos quebram o campo aberto sem fechar os caminhos: só entram onde ainda há
         // grama, então nunca sobrescrevem estrada, cerca ou prédio.
         for (x, y, tile) in [
-            (18, 5, tiles::TREE), (22, 7, tiles::TREE), (4, 19, tiles::TREE), (16, 25, tiles::TREE),
-            (20, 5, tiles::BERRY_BUSH), (23, 9, tiles::BERRY_BUSH), (18, 11, tiles::BERRY_BUSH), (21, 21, tiles::BERRY_BUSH),
-            (35, 18, tiles::BERRY_BUSH), (38, 20, tiles::BERRY_BUSH), (17, 8, tiles::LOG_PILE), (20, 12, tiles::LOG_PILE),
-            (27, 7, tiles::HAY_BALE), (37, 8, tiles::HAY_BALE), (13, 7, tiles::BENCH),
+            (18, 5, tiles::TREE),
+            (22, 7, tiles::TREE),
+            (4, 19, tiles::TREE),
+            (16, 25, tiles::TREE),
+            (20, 5, tiles::BERRY_BUSH),
+            (23, 9, tiles::BERRY_BUSH),
+            (18, 11, tiles::BERRY_BUSH),
+            (21, 21, tiles::BERRY_BUSH),
+            (35, 18, tiles::BERRY_BUSH),
+            (38, 20, tiles::BERRY_BUSH),
+            (17, 8, tiles::LOG_PILE),
+            (20, 12, tiles::LOG_PILE),
+            (27, 7, tiles::HAY_BALE),
+            (37, 8, tiles::HAY_BALE),
+            (13, 7, tiles::BENCH),
         ] {
             let idx = y * FARM_W + x;
-            if self.farm_tiles[idx] == tiles::GRASS { self.farm_tiles[idx] = tile; }
+            if self.farm_tiles[idx] == tiles::GRASS {
+                self.farm_tiles[idx] = tile;
+            }
         }
 
         // Obstáculos naturais sorteados sobre a grama de x 3..=38, y 8..=28. O obstáculo fica em
@@ -259,7 +272,11 @@ impl Game {
         // Rio Cristal (x 39..=41), com ponte de madeira onde cruza a rua (y 14..=17)
         for y in 1..(TOWN_H - 1) {
             for x in 39..=41 {
-                self.town_tiles[y * TOWN_W + x] = if (14..=17).contains(&y) { tiles::WOOD_FLOOR } else { tiles::WATER };
+                self.town_tiles[y * TOWN_W + x] = if (14..=17).contains(&y) {
+                    tiles::WOOD_FLOOR
+                } else {
+                    tiles::WATER
+                };
             }
         }
         // Jardim a leste do rio: canteiros de flores em y = 11 e y = 20
@@ -287,25 +304,58 @@ impl Game {
         self.place_town_building(27, 21, 8, 5, 30, 25);
 
         // Postes da vila: sobrescrevem o que houver (o de (43, 15) fica no meio da rua leste)
-        for (lx, ly) in [(15, 13), (15, 19), (33, 13), (33, 19), (12, 9), (33, 9), (12, 26), (33, 26), (43, 15)] {
+        for (lx, ly) in [
+            (15, 13),
+            (15, 19),
+            (33, 13),
+            (33, 19),
+            (12, 9),
+            (33, 9),
+            (12, 26),
+            (33, 26),
+            (43, 15),
+        ] {
             self.town_tiles[ly * TOWN_W + lx] = tiles::STREETLAMP;
         }
 
         // Árvores decorativas nos cantos da vila
-        for (tx, ty) in [(4, 5), (4, 10), (19, 5), (24, 5), (4, 24), (19, 24), (44, 8), (44, 23)] {
+        for (tx, ty) in [
+            (4, 5),
+            (4, 10),
+            (19, 5),
+            (24, 5),
+            (4, 24),
+            (19, 24),
+            (44, 8),
+            (44, 23),
+        ] {
             self.town_tiles[ty * TOWN_W + tx] = tiles::TREE;
         }
 
         // Bancos à sombra e cantinhos plantados em volta da praça e do rio (só sobre grama).
         for (x, y, tile) in [
-            (5, 12, tiles::TREE), (6, 20, tiles::TREE), (14, 11, tiles::TREE), (14, 22, tiles::TREE),
-            (35, 11, tiles::TREE), (36, 21, tiles::TREE), (43, 19, tiles::TREE), (45, 27, tiles::TREE),
-            (13, 18, tiles::BENCH), (35, 19, tiles::BENCH), (36, 25, tiles::BENCH),
-            (13, 13, tiles::BERRY_BUSH), (34, 12, tiles::BERRY_BUSH), (35, 23, tiles::BERRY_BUSH), (42, 12, tiles::BERRY_BUSH),
-            (5, 18, tiles::BERRY_BUSH), (15, 28, tiles::BERRY_BUSH),
+            (5, 12, tiles::TREE),
+            (6, 20, tiles::TREE),
+            (14, 11, tiles::TREE),
+            (14, 22, tiles::TREE),
+            (35, 11, tiles::TREE),
+            (36, 21, tiles::TREE),
+            (43, 19, tiles::TREE),
+            (45, 27, tiles::TREE),
+            (13, 18, tiles::BENCH),
+            (35, 19, tiles::BENCH),
+            (36, 25, tiles::BENCH),
+            (13, 13, tiles::BERRY_BUSH),
+            (34, 12, tiles::BERRY_BUSH),
+            (35, 23, tiles::BERRY_BUSH),
+            (42, 12, tiles::BERRY_BUSH),
+            (5, 18, tiles::BERRY_BUSH),
+            (15, 28, tiles::BERRY_BUSH),
         ] {
             let idx = y * TOWN_W + x;
-            if self.town_tiles[idx] == tiles::GRASS { self.town_tiles[idx] = tile; }
+            if self.town_tiles[idx] == tiles::GRASS {
+                self.town_tiles[idx] = tile;
+            }
         }
         for (x, y) in [(21, 14), (28, 14), (21, 19), (28, 19)] {
             self.town_tiles[y * TOWN_W + x] = tiles::ROSE_INLAY; // Mosaicos de rosa na praça
@@ -330,24 +380,34 @@ impl Game {
         }
         // Oeste: árvores, menos a entrada vinda da vila (14..=17). Leste: paredão inteiro.
         for y in 0..MOUNTAIN_H {
-            if !(14..=17).contains(&y) { self.mountain_tiles[y * MOUNTAIN_W] = tiles::TREE; }
+            if !(14..=17).contains(&y) {
+                self.mountain_tiles[y * MOUNTAIN_W] = tiles::TREE;
+            }
             self.mountain_tiles[y * MOUNTAIN_W + MOUNTAIN_W - 1] = tiles::CLIFF;
         }
         // Trilha de terra em três trechos, cada um mais ao norte: (x 0..=11, y 14..=16),
         // (10..=21, 12..=15) e (20..=27, 11..=13).
         for x in 0..=11 {
-            for y in 14..=16 { self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::DIRT_PATH; }
+            for y in 14..=16 {
+                self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::DIRT_PATH;
+            }
         }
         for x in 10..=21 {
-            for y in 12..=15 { self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::DIRT_PATH; }
+            for y in 12..=15 {
+                self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::DIRT_PATH;
+            }
         }
         for x in 20..=27 {
-            for y in 11..=13 { self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::DIRT_PATH; }
+            for y in 11..=13 {
+                self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::DIRT_PATH;
+            }
         }
         // Maciço de paredão a leste (x ≥ 27, y 6..=20) e uma faixa de transição em x 25..=26 (só
         // onde ainda é grama, preservando a trilha).
         for y in 6..=20 {
-            for x in 27..MOUNTAIN_W { self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::CLIFF; }
+            for x in 27..MOUNTAIN_W {
+                self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::CLIFF;
+            }
         }
         for y in 8..=14 {
             for x in 25..=26 {
@@ -358,23 +418,50 @@ impl Game {
         }
         // Reabre a trilha em x = 27 e abre a boca da caverna (x 28..=29, y 12..=13) no paredão;
         // `draw_mountain_cave` pinta a fachada por cima (5×5 tiles a partir de (27, 9)).
-        for y in 11..=13 { self.mountain_tiles[y * MOUNTAIN_W + 27] = tiles::DIRT_PATH; }
+        for y in 11..=13 {
+            self.mountain_tiles[y * MOUNTAIN_W + 27] = tiles::DIRT_PATH;
+        }
         for y in 12..=13 {
-            for x in 28..=29 { self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::CAVE_ENTRANCE; }
+            for x in 28..=29 {
+                self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::CAVE_ENTRANCE;
+            }
         }
         // Placa da mina na beira da trilha.
         self.mountain_tiles[13 * MOUNTAIN_W + 22] = tiles::SIGN;
         // Árvores, canteiros de flores, arbustos, toras e uma nascente emolduram a trilha.
-        for (x, y) in [(3, 5), (6, 7), (9, 5), (14, 6), (18, 8), (22, 5),
-            (4, 19), (8, 21), (13, 20), (18, 22), (22, 18), (24, 21)] {
+        for (x, y) in [
+            (3, 5),
+            (6, 7),
+            (9, 5),
+            (14, 6),
+            (18, 8),
+            (22, 5),
+            (4, 19),
+            (8, 21),
+            (13, 20),
+            (18, 22),
+            (22, 18),
+            (24, 21),
+        ] {
             self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::TREE;
         }
         // Nascente (água 4×4) no sudoeste.
         for y in 18..=21 {
-            for x in 2..=5 { self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::WATER; }
+            for x in 2..=5 {
+                self.mountain_tiles[y * MOUNTAIN_W + x] = tiles::WATER;
+            }
         }
-        for (x, y, tile) in [(5, 12, tiles::FLOWERBED), (7, 11, tiles::FLOWERBED), (15, 17, tiles::FLOWERBED), (20, 17, tiles::FLOWERBED),
-            (11, 8, tiles::BERRY_BUSH), (17, 19, tiles::BERRY_BUSH), (23, 9, tiles::BERRY_BUSH), (12, 18, tiles::LOG_PILE), (21, 8, tiles::LOG_PILE)] {
+        for (x, y, tile) in [
+            (5, 12, tiles::FLOWERBED),
+            (7, 11, tiles::FLOWERBED),
+            (15, 17, tiles::FLOWERBED),
+            (20, 17, tiles::FLOWERBED),
+            (11, 8, tiles::BERRY_BUSH),
+            (17, 19, tiles::BERRY_BUSH),
+            (23, 9, tiles::BERRY_BUSH),
+            (12, 18, tiles::LOG_PILE),
+            (21, 8, tiles::LOG_PILE),
+        ] {
             self.mountain_tiles[y * MOUNTAIN_W + x] = tile;
         }
 
@@ -387,7 +474,11 @@ impl Game {
             // (variáveis). Ainda assim, um nome diferente evitaria a confusão para quem lê.
             let tiles = &mut self.indoor_tiles[m];
             // Piso: palha no celeiro e no galinheiro (m ≥ 5), tábuas na casa e nas lojas.
-            tiles.fill(if m >= 5 { tiles::STRAW_FLOOR } else { tiles::WOOD_FLOOR });
+            tiles.fill(if m >= 5 {
+                tiles::STRAW_FLOOR
+            } else {
+                tiles::WOOD_FLOOR
+            });
             // Paredes: as duas fileiras de cima (parede alta, onde `draw_tile` põe janelas e
             // quadros), a de baixo e as duas laterais.
             for x in 0..INDOOR_W {
@@ -442,13 +533,48 @@ impl Game {
 
             // Mobília fixa de cada interior: (x, y, tile).
             let furnishings: &[(usize, usize, u8)] = match m {
-                0 => &[(10, 4, tiles::TABLE), (12, 2, tiles::BOOKSHELF), (13, 7, tiles::POTTED_PLANT), (4, 7, tiles::CRATE)],
-                1 => &[(2, 5, tiles::BOOKSHELF), (13, 5, tiles::BOOKSHELF), (3, 8, tiles::CRATE), (12, 8, tiles::BARREL)],
-                2 => &[(2, 5, tiles::HAY_BALE), (13, 5, tiles::BARREL), (3, 8, tiles::CRATE), (12, 8, tiles::HAY_BALE)],
-                3 => &[(2, 5, tiles::BARREL), (13, 5, tiles::CRATE), (3, 8, tiles::CRATE), (12, 8, tiles::BARREL)],
-                4 => &[(3, 6, tiles::TABLE), (12, 6, tiles::TABLE), (3, 8, tiles::BARREL), (12, 8, tiles::BARREL)],
-                5 => &[(2, 5, tiles::HAY_BALE), (13, 5, tiles::HAY_BALE), (3, 8, tiles::HAY_BALE), (12, 8, tiles::BARREL)],
-                _ => &[(2, 5, tiles::HAY_BALE), (13, 5, tiles::HAY_BALE), (3, 8, tiles::BARREL), (12, 8, tiles::CRATE)],
+                0 => &[
+                    (10, 4, tiles::TABLE),
+                    (12, 2, tiles::BOOKSHELF),
+                    (13, 7, tiles::POTTED_PLANT),
+                    (4, 7, tiles::CRATE),
+                ],
+                1 => &[
+                    (2, 5, tiles::BOOKSHELF),
+                    (13, 5, tiles::BOOKSHELF),
+                    (3, 8, tiles::CRATE),
+                    (12, 8, tiles::BARREL),
+                ],
+                2 => &[
+                    (2, 5, tiles::HAY_BALE),
+                    (13, 5, tiles::BARREL),
+                    (3, 8, tiles::CRATE),
+                    (12, 8, tiles::HAY_BALE),
+                ],
+                3 => &[
+                    (2, 5, tiles::BARREL),
+                    (13, 5, tiles::CRATE),
+                    (3, 8, tiles::CRATE),
+                    (12, 8, tiles::BARREL),
+                ],
+                4 => &[
+                    (3, 6, tiles::TABLE),
+                    (12, 6, tiles::TABLE),
+                    (3, 8, tiles::BARREL),
+                    (12, 8, tiles::BARREL),
+                ],
+                5 => &[
+                    (2, 5, tiles::HAY_BALE),
+                    (13, 5, tiles::HAY_BALE),
+                    (3, 8, tiles::HAY_BALE),
+                    (12, 8, tiles::BARREL),
+                ],
+                _ => &[
+                    (2, 5, tiles::HAY_BALE),
+                    (13, 5, tiles::HAY_BALE),
+                    (3, 8, tiles::BARREL),
+                    (12, 8, tiles::CRATE),
+                ],
             };
             for &(x, y, tile) in furnishings {
                 tiles[y * INDOOR_W + x] = tile;
@@ -472,7 +598,15 @@ impl Game {
     /// a colisão; a fachada é pintada por `draw_building` (`render/frame.rs`) com as mesmas
     /// medidas, e o capacho é o gatilho da porta em `world/warps.rs`. Só escreve em `town_tiles`;
     /// chamada por `build_maps`.
-    fn place_town_building(&mut self, bx: usize, by: usize, bw: usize, bh: usize, dx: usize, dy: usize) {
+    fn place_town_building(
+        &mut self,
+        bx: usize,
+        by: usize,
+        bw: usize,
+        bh: usize,
+        dx: usize,
+        dy: usize,
+    ) {
         for y in by..(by + bh) {
             for x in bx..(bx + bw) {
                 self.town_tiles[y * TOWN_W + x] = tiles::WALL;
@@ -493,19 +627,55 @@ impl Game {
     /// `build_maps` (o ovo do pasto vai para `farm_plots`, que precisa já existir).
     pub(super) fn setup_starter_state(&mut self) {
         // Barra de itens: 5 ferramentas básicas, 2 de animais e a vara de pesca (ids 1..=8).
-        self.inv[0] = InvSlot { item: ITEM_HOE, count: 1 };
-        self.inv[1] = InvSlot { item: ITEM_WATERING_CAN, count: 1 };
-        self.inv[2] = InvSlot { item: ITEM_AXE, count: 1 };
-        self.inv[3] = InvSlot { item: ITEM_PICKAXE, count: 1 };
-        self.inv[4] = InvSlot { item: ITEM_SCYTHE, count: 1 };
-        self.inv[5] = InvSlot { item: ITEM_MILKER, count: 1 };
-        self.inv[6] = InvSlot { item: ITEM_SHEARS, count: 1 };
-        self.inv[7] = InvSlot { item: ITEM_FISHING_ROD, count: 1 };
+        self.inv[0] = InvSlot {
+            item: ITEM_HOE,
+            count: 1,
+        };
+        self.inv[1] = InvSlot {
+            item: ITEM_WATERING_CAN,
+            count: 1,
+        };
+        self.inv[2] = InvSlot {
+            item: ITEM_AXE,
+            count: 1,
+        };
+        self.inv[3] = InvSlot {
+            item: ITEM_PICKAXE,
+            count: 1,
+        };
+        self.inv[4] = InvSlot {
+            item: ITEM_SCYTHE,
+            count: 1,
+        };
+        self.inv[5] = InvSlot {
+            item: ITEM_MILKER,
+            count: 1,
+        };
+        self.inv[6] = InvSlot {
+            item: ITEM_SHEARS,
+            count: 1,
+        };
+        self.inv[7] = InvSlot {
+            item: ITEM_FISHING_ROD,
+            count: 1,
+        };
         // Sementes iniciais, para plantar já no primeiro dia (id = ITEM_SEED_BASE + cultura).
-        self.inv[8] = InvSlot { item: ITEM_SEED_BASE + CropKind::Turnip as u16, count: 8 };
-        self.inv[9] = InvSlot { item: ITEM_SEED_BASE + CropKind::Strawberry as u16, count: 4 };
-        self.inv[10] = InvSlot { item: ITEM_SEED_BASE + CropKind::Potato as u16, count: 4 };
-        self.inv[11] = InvSlot { item: ITEM_FODDER, count: 10 };
+        self.inv[8] = InvSlot {
+            item: ITEM_SEED_BASE + CropKind::Turnip as u16,
+            count: 8,
+        };
+        self.inv[9] = InvSlot {
+            item: ITEM_SEED_BASE + CropKind::Strawberry as u16,
+            count: 4,
+        };
+        self.inv[10] = InvSlot {
+            item: ITEM_SEED_BASE + CropKind::Potato as u16,
+            count: 4,
+        };
+        self.inv[11] = InvSlot {
+            item: ITEM_FODDER,
+            count: 10,
+        };
 
         // Vaca, galinha e ovelha iniciais no pasto (x, y em pixels: tile × 16).
         self.animals.push(Animal {

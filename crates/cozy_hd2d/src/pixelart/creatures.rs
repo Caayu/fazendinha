@@ -165,7 +165,20 @@ struct Phase {
 ///   felizes e cauda balançando de um lado para o outro.
 fn phase(act: Act, frame: u8) -> Phase {
     let f = frame as f32;
-    let mut p = Phase { bob: 0.0, breath: 0.0, legs: [0.0; 4], lift: [0.0; 4], head_down: 0.0, chew: false, tail: 0.0, ear: 0.0, blink: false, happy: false, hop: 0.0, wing: 0.0 };
+    let mut p = Phase {
+        bob: 0.0,
+        breath: 0.0,
+        legs: [0.0; 4],
+        lift: [0.0; 4],
+        head_down: 0.0,
+        chew: false,
+        tail: 0.0,
+        ear: 0.0,
+        blink: false,
+        happy: false,
+        hop: 0.0,
+        wing: 0.0,
+    };
     match act {
         Act::Idle => {
             let b = (f * std::f32::consts::FRAC_PI_2).sin();
@@ -181,7 +194,12 @@ fn phase(act: Act, frame: u8) -> Phase {
             let c = a.cos();
             // Pares diagonais se movem juntos (padrão de trote, usado aqui como andar).
             p.legs = [2.6 * s, -2.6 * s, -2.6 * s, 2.6 * s];
-            p.lift = [c.max(0.0) * 1.6, (-c).max(0.0) * 1.6, (-c).max(0.0) * 1.6, c.max(0.0) * 1.6];
+            p.lift = [
+                c.max(0.0) * 1.6,
+                (-c).max(0.0) * 1.6,
+                (-c).max(0.0) * 1.6,
+                c.max(0.0) * 1.6,
+            ];
             p.bob = 0.8 * s.abs() - 0.4;
             p.tail = 0.6 * c;
             p.wing = 0.3 * s.abs();
@@ -211,7 +229,14 @@ fn phase(act: Act, frame: u8) -> Phase {
 /// * `variant`: muda um pouco a pelagem de cada vaca (cor e posição das manchas).
 ///
 /// Função pura; `actors.rs` guarda o resultado em cache por combinação de parâmetros.
-pub fn render(species: Species, act: Act, frame: u8, right: bool, wool: bool, variant: u8) -> Layer {
+pub fn render(
+    species: Species,
+    act: Act,
+    frame: u8,
+    right: bool,
+    wool: bool,
+    variant: u8,
+) -> Layer {
     let (w, h) = species.cell();
     let mut l = Layer::new(w, h);
     let m = M { right, w: w as f32 };
@@ -241,16 +266,41 @@ fn outline_into(dst: &mut Layer, mut src: Layer, ramp: &Ramp) {
 /// afinando; casco = `cylinder` de cantos arredondados. Na visão 3/4, o lado de lá fica 1,6 px
 /// mais alto na tela (mais longe da câmera) e 10% mais fino; quem chama também escurece a rampa.
 #[allow(clippy::too_many_arguments)]
-fn leg(l: &mut Layer, m: M, x: f32, top: f32, ground: f32, swing: f32, lift: f32, far: bool, ramp: &Ramp, hoof: &Ramp, r: f32) {
+fn leg(
+    l: &mut Layer,
+    m: M,
+    x: f32,
+    top: f32,
+    ground: f32,
+    swing: f32,
+    lift: f32,
+    far: bool,
+    ramp: &Ramp,
+    hoof: &Ramp,
+    r: f32,
+) {
     let up = if far { 1.6 } else { 0.0 };
     let foot = Vec2::new(x - swing, ground - 0.6 - up - lift);
     let knee = Vec2::new(x - swing * 0.4 + 0.4, (top + foot.y) * 0.5);
     let r_used = if far { r * 0.9 } else { r };
     l.capsule2(m.v(x, top), m.v(knee.x, knee.y), r_used + 0.4, r_used, ramp);
-    l.capsule2(m.v(knee.x, knee.y), m.v(foot.x, foot.y - 1.6), r_used, r_used * 0.85, ramp);
+    l.capsule2(
+        m.v(knee.x, knee.y),
+        m.v(foot.x, foot.y - 1.6),
+        r_used,
+        r_used * 0.85,
+        ramp,
+    );
     // Casco.
     let hx = m.x(foot.x);
-    l.cylinder(hx - r_used, foot.y - 2.2, hx + r_used, foot.y + 0.6, 0.6, hoof);
+    l.cylinder(
+        hx - r_used,
+        foot.y - 2.2,
+        hx + r_used,
+        foot.y + 0.6,
+        0.6,
+        hoof,
+    );
 }
 
 /// Rampa escurecida para partes do lado de lá: cada tom 1..5 vai 42% em direção ao tom mais
@@ -317,14 +367,28 @@ fn draw_cow(l: &mut Layer, m: M, p: &Phase, h: f32, variant: u8) {
     let mut back = Layer::new(l.w, l.h);
     // Branco escurecido para as pernas do lado de lá (profundidade).
     let wd = darker(&white);
-    leg(&mut back, m, 22.0, legs_top, ground, p.legs[1], p.lift[1], true, &wd, &hoof, 2.3);
-    leg(&mut back, m, 45.0, legs_top, ground, p.legs[3], p.lift[3], true, &wd, &hoof, 2.4);
+    leg(
+        &mut back, m, 22.0, legs_top, ground, p.legs[1], p.lift[1], true, &wd, &hoof, 2.3,
+    );
+    leg(
+        &mut back, m, 45.0, legs_top, ground, p.legs[3], p.lift[3], true, &wd, &hoof, 2.4,
+    );
     // Cauda: cápsula fina da anca para baixo, a ponta balança com `tail` e termina num tufo
     // na cor das manchas.
     let tail_root = Vec2::new(50.0, body_c.y - 5.0);
     let tail_end = Vec2::new(53.0 + p.tail * 1.8, body_c.y + 9.0);
-    back.capsule2(m.v(tail_root.x, tail_root.y), m.v(tail_end.x, tail_end.y), 1.1, 0.8, &white);
-    back.ellipsoid(m.v(tail_end.x, tail_end.y + 1.6), Vec2::new(1.6, 2.2), &patch);
+    back.capsule2(
+        m.v(tail_root.x, tail_root.y),
+        m.v(tail_end.x, tail_end.y),
+        1.1,
+        0.8,
+        &white,
+    );
+    back.ellipsoid(
+        m.v(tail_end.x, tail_end.y + 1.6),
+        Vec2::new(1.6, 2.2),
+        &patch,
+    );
     outline_into(l, back, &white);
 
     // Corpo com manchas presas a ele (ruído em coordenadas locais do corpo).
@@ -333,7 +397,10 @@ fn draw_cow(l: &mut Layer, m: M, p: &Phase, h: f32, variant: u8) {
     let seed = 11 + variant as u32 * 7;
     for y in (body_c.y - body_r.y - 1.0) as i32..=(body_c.y + body_r.y + 1.0) as i32 {
         for xx in (body_c.x - body_r.x - 1.0) as i32..=(body_c.x + body_r.x + 1.0) as i32 {
-            let d = Vec2::new((xx as f32 + 0.5 - body_c.x) / body_r.x, (y as f32 + 0.5 - body_c.y) / body_r.y);
+            let d = Vec2::new(
+                (xx as f32 + 0.5 - body_c.x) / body_r.x,
+                (y as f32 + 0.5 - body_c.y) / body_r.y,
+            );
             let r2 = d.length_squared();
             if r2 > 1.0 {
                 continue;
@@ -349,23 +416,46 @@ fn draw_cow(l: &mut Layer, m: M, p: &Phase, h: f32, variant: u8) {
         }
     }
     // Úbere.
-    body.ellipsoid(m.v(42.0, body_c.y + body_r.y - 0.8), Vec2::new(3.4, 2.2), &pink);
+    body.ellipsoid(
+        m.v(42.0, body_c.y + body_r.y - 0.8),
+        Vec2::new(3.4, 2.2),
+        &pink,
+    );
     outline_into(l, body, &white);
 
     // Pernas do lado de cá.
     let mut front = Layer::new(l.w, l.h);
-    leg(&mut front, m, 24.0, legs_top, ground, p.legs[0], p.lift[0], false, &white, &hoof, 2.6);
-    leg(&mut front, m, 46.5, legs_top, ground, p.legs[2], p.lift[2], false, &white, &hoof, 2.7);
+    leg(
+        &mut front, m, 24.0, legs_top, ground, p.legs[0], p.lift[0], false, &white, &hoof, 2.6,
+    );
+    leg(
+        &mut front, m, 46.5, legs_top, ground, p.legs[2], p.lift[2], false, &white, &hoof, 2.7,
+    );
     outline_into(l, front, &white);
 
     // Pescoço e cabeça (abaixada ao pastar).
     let mut head = Layer::new(l.w, l.h);
     let down = p.head_down;
     // Centro da cabeça: desce 13 px com o focinho no chão e sobe 1,5 px na reação feliz.
-    let hc = Vec2::new(13.5 - down * 1.5, body_c.y - 5.5 + down * 13.0 - if p.happy { 1.5 } else { 0.0 });
-    head.capsule2(m.v(25.0, body_c.y - 3.0), m.v(hc.x + 3.0, hc.y + 1.0), 5.2, 4.2, &white);
+    let hc = Vec2::new(
+        13.5 - down * 1.5,
+        body_c.y - 5.5 + down * 13.0 - if p.happy { 1.5 } else { 0.0 },
+    );
+    head.capsule2(
+        m.v(25.0, body_c.y - 3.0),
+        m.v(hc.x + 3.0, hc.y + 1.0),
+        5.2,
+        4.2,
+        &white,
+    );
     // Chifre e orelha atrás do crânio.
-    head.capsule2(m.v(hc.x + 2.0, hc.y - 4.5), m.v(hc.x + 4.0 + down, hc.y - 8.0), 1.1, 0.6, &horn);
+    head.capsule2(
+        m.v(hc.x + 2.0, hc.y - 4.5),
+        m.v(hc.x + 4.0 + down, hc.y - 8.0),
+        1.1,
+        0.6,
+        &horn,
+    );
     let ear_y = hc.y - 2.5 - p.ear * 1.2;
     head.ellipsoid(m.v(hc.x + 6.5, ear_y), Vec2::new(3.0, 1.5), &patch);
     head.ellipsoid(m.v(hc.x, hc.y), Vec2::new(6.6, 6.0), &white);
@@ -374,7 +464,12 @@ fn draw_cow(l: &mut Layer, m: M, p: &Phase, h: f32, variant: u8) {
     let mz = Vec2::new(hc.x - 4.0, hc.y + 3.2 + if p.chew { 0.6 } else { 0.0 });
     head.ellipsoid(m.v(mz.x, mz.y), Vec2::new(4.4, 3.4), &pink);
     // Chifre da frente, por cima do crânio.
-    head.capsule(m.v(hc.x + 2.0, hc.y - 4.6), m.v(hc.x + 2.6, hc.y - 7.0), 0.9, &horn);
+    head.capsule(
+        m.v(hc.x + 2.0, hc.y - 4.6),
+        m.v(hc.x + 2.6, hc.y - 7.0),
+        0.9,
+        &horn,
+    );
     outline_into(l, head, &white);
     // Narinas, olho, sino. Com a cabeça bem baixa (> 0,8) os olhos ficam fechados.
     let nx = m.x(mz.x - 2.4).floor() as i32;
@@ -410,14 +505,46 @@ fn draw_sheep(l: &mut Layer, m: M, p: &Phase, h: f32, wool: bool) {
     let bob = p.bob - p.hop;
     let body_c = Vec2::new(34.0, 31.5 + bob);
     // Sem lã o corpo encolhe (14,5 × 10 → 12 × 7,4 px); a respiração infla o raio vertical.
-    let body_r = if wool { Vec2::new(14.5, 10.0 + p.breath * 0.4) } else { Vec2::new(12.0, 7.4 + p.breath * 0.3) };
+    let body_r = if wool {
+        Vec2::new(14.5, 10.0 + p.breath * 0.4)
+    } else {
+        Vec2::new(12.0, 7.4 + p.breath * 0.3)
+    };
     let legs_top = body_c.y + 4.0;
 
     // Pernas do lado de lá e o rabinho.
     let mut back = Layer::new(l.w, l.h);
-    leg(&mut back, m, 25.0, legs_top, ground, p.legs[1], p.lift[1], true, &darker(&legr), &legr, 1.5);
-    leg(&mut back, m, 43.0, legs_top, ground, p.legs[3], p.lift[3], true, &darker(&legr), &legr, 1.5);
-    back.ellipsoid(m.v(48.5 + p.tail, body_c.y - 4.0), Vec2::new(2.4, 2.0), if wool { &fleece } else { &shorn });
+    leg(
+        &mut back,
+        m,
+        25.0,
+        legs_top,
+        ground,
+        p.legs[1],
+        p.lift[1],
+        true,
+        &darker(&legr),
+        &legr,
+        1.5,
+    );
+    leg(
+        &mut back,
+        m,
+        43.0,
+        legs_top,
+        ground,
+        p.legs[3],
+        p.lift[3],
+        true,
+        &darker(&legr),
+        &legr,
+        1.5,
+    );
+    back.ellipsoid(
+        m.v(48.5 + p.tail, body_c.y - 4.0),
+        Vec2::new(2.4, 2.0),
+        if wool { &fleece } else { &shorn },
+    );
     outline_into(l, back, &legr);
 
     let mut body = Layer::new(l.w, l.h);
@@ -431,7 +558,11 @@ fn draw_sheep(l: &mut Layer, m: M, p: &Phase, h: f32, wool: bool) {
             let rim = Vec2::new(a.cos() * (body_r.x - 3.0), a.sin() * (body_r.y - 2.6));
             // Raio do tufo: 3,6, 4,1 ou 4,6 px, sorteado (de forma determinística) pelo hash.
             let r = 3.6 + (noise(i, 3, 5) % 3) as f32 * 0.5;
-            body.ellipsoid(m.v(body_c.x + rim.x, body_c.y + rim.y), Vec2::new(r, r * 0.92), &fleece);
+            body.ellipsoid(
+                m.v(body_c.x + rim.x, body_c.y + rim.y),
+                Vec2::new(r, r * 0.92),
+                &fleece,
+            );
         }
         // Textura de cachos: blocos 2×2 (x/2, y/2) escurecidos, 1 em 7.
         for y in 0..body.h {
@@ -457,19 +588,47 @@ fn draw_sheep(l: &mut Layer, m: M, p: &Phase, h: f32, wool: bool) {
 
     // Pernas do lado de cá.
     let mut front = Layer::new(l.w, l.h);
-    leg(&mut front, m, 26.5, legs_top, ground, p.legs[0], p.lift[0], false, &legr, &legr, 1.7);
-    leg(&mut front, m, 44.5, legs_top, ground, p.legs[2], p.lift[2], false, &legr, &legr, 1.7);
+    leg(
+        &mut front, m, 26.5, legs_top, ground, p.legs[0], p.lift[0], false, &legr, &legr, 1.7,
+    );
+    leg(
+        &mut front, m, 44.5, legs_top, ground, p.legs[2], p.lift[2], false, &legr, &legr, 1.7,
+    );
     outline_into(l, front, &legr);
 
     // Pescoço e cabeça escuros (descem 13 px ao pastar).
     let mut head = Layer::new(l.w, l.h);
     let down = p.head_down;
-    let hc = Vec2::new(17.0 - down * 2.0, body_c.y - 6.5 + down * 13.0 - if p.happy { 1.5 } else { 0.0 });
-    head.capsule2(m.v(23.0, body_c.y - 3.0), m.v(hc.x + 2.0, hc.y + 0.5), 2.6, 2.2, &face);
+    let hc = Vec2::new(
+        17.0 - down * 2.0,
+        body_c.y - 6.5 + down * 13.0 - if p.happy { 1.5 } else { 0.0 },
+    );
+    head.capsule2(
+        m.v(23.0, body_c.y - 3.0),
+        m.v(hc.x + 2.0, hc.y + 0.5),
+        2.6,
+        2.2,
+        &face,
+    );
     // Orelhas espetadas para o lado, que se mexem.
-    head.capsule2(m.v(hc.x + 3.0, hc.y - 2.2), m.v(hc.x + 7.5, hc.y - 1.0 - p.ear * 1.6), 1.3, 1.0, &face);
-    head.ellipsoid_tilt(m.v(hc.x, hc.y), Vec2::new(4.2, 4.8), &face, Vec3::new(0.0, 0.0, 0.1));
-    head.ellipsoid(m.v(hc.x - 2.4, hc.y + 2.4 + if p.chew { 0.5 } else { 0.0 }), Vec2::new(2.6, 2.2), &face);
+    head.capsule2(
+        m.v(hc.x + 3.0, hc.y - 2.2),
+        m.v(hc.x + 7.5, hc.y - 1.0 - p.ear * 1.6),
+        1.3,
+        1.0,
+        &face,
+    );
+    head.ellipsoid_tilt(
+        m.v(hc.x, hc.y),
+        Vec2::new(4.2, 4.8),
+        &face,
+        Vec3::new(0.0, 0.0, 0.1),
+    );
+    head.ellipsoid(
+        m.v(hc.x - 2.4, hc.y + 2.4 + if p.chew { 0.5 } else { 0.0 }),
+        Vec2::new(2.6, 2.2),
+        &face,
+    );
     outline_into(l, head, &face);
     if wool {
         // Topete de lã.
@@ -526,30 +685,74 @@ fn draw_chicken(l: &mut Layer, m: M, p: &Phase, h: f32) {
         let swing = p.legs[i] * 0.6;
         let foot = Vec2::new(lx - swing, ground - 1.0 - p.lift[i] * 0.6);
         back.line(m.v(lx, body_c.y + 4.0), m.v(foot.x, foot.y), legs.base());
-        back.line(m.v(lx + 0.6, body_c.y + 4.0), m.v(foot.x + 0.6, foot.y), legs.shadow());
-        back.hline(m.x(foot.x - 2.0).floor() as i32, m.x(foot.x + 1.0).floor() as i32, foot.y as i32 + 1, legs.base());
+        back.line(
+            m.v(lx + 0.6, body_c.y + 4.0),
+            m.v(foot.x + 0.6, foot.y),
+            legs.shadow(),
+        );
+        back.hline(
+            m.x(foot.x - 2.0).floor() as i32,
+            m.x(foot.x + 1.0).floor() as i32,
+            foot.y as i32 + 1,
+            legs.base(),
+        );
     }
     l.over(&back);
 
     let mut body = Layer::new(l.w, l.h);
     // Penas da cauda abrem para cima e para trás (duas cápsulas afinando).
     let tail_tip = Vec2::new(26.0 + p.tail * 0.8, body_c.y - 8.0 - down * 2.0);
-    body.capsule2(m.v(22.0, body_c.y - 2.0), m.v(tail_tip.x, tail_tip.y), 3.0, 1.4, &feather);
-    body.capsule2(m.v(21.0, body_c.y - 1.0), m.v(tail_tip.x + 1.5, tail_tip.y + 3.0), 2.4, 1.0, &feather);
-    body.ellipsoid_tilt(body_c, Vec2::new(7.6, 6.2), &feather, Vec3::new(0.0, -0.1, 0.0));
+    body.capsule2(
+        m.v(22.0, body_c.y - 2.0),
+        m.v(tail_tip.x, tail_tip.y),
+        3.0,
+        1.4,
+        &feather,
+    );
+    body.capsule2(
+        m.v(21.0, body_c.y - 1.0),
+        m.v(tail_tip.x + 1.5, tail_tip.y + 3.0),
+        2.4,
+        1.0,
+        &feather,
+    );
+    body.ellipsoid_tilt(
+        body_c,
+        Vec2::new(7.6, 6.2),
+        &feather,
+        Vec3::new(0.0, -0.1, 0.0),
+    );
     // Asa, erguida ao bater.
     let wing_c = Vec2::new(19.0, body_c.y - 0.5 - p.wing * 2.4);
-    body.ellipsoid_tilt(m.v(wing_c.x, wing_c.y), Vec2::new(4.6, 3.2 + p.wing * 0.8), &feather, Vec3::new(0.2, 0.3, -0.2));
+    body.ellipsoid_tilt(
+        m.v(wing_c.x, wing_c.y),
+        Vec2::new(4.6, 3.2 + p.wing * 0.8),
+        &feather,
+        Vec3::new(0.2, 0.3, -0.2),
+    );
     for k in 0..3 {
         let y = wing_c.y + 1.0 + k as f32;
-        body.paint(m.x(wing_c.x + 1.0 + k as f32).floor() as i32, y as i32, feather.shadow());
+        body.paint(
+            m.x(wing_c.x + 1.0 + k as f32).floor() as i32,
+            y as i32,
+            feather.shadow(),
+        );
     }
     outline_into(l, body, &feather);
 
     // Cabeça: desce até o chão para bicar.
     let mut head = Layer::new(l.w, l.h);
-    let hc = Vec2::new(10.0 - down * 3.0, 11.0 + down * 11.0 + bob - if p.happy { 1.0 } else { 0.0 });
-    head.capsule2(m.v(14.0, body_c.y - 3.0), m.v(hc.x + 1.0, hc.y + 1.0), 3.0, 2.6, &feather);
+    let hc = Vec2::new(
+        10.0 - down * 3.0,
+        11.0 + down * 11.0 + bob - if p.happy { 1.0 } else { 0.0 },
+    );
+    head.capsule2(
+        m.v(14.0, body_c.y - 3.0),
+        m.v(hc.x + 1.0, hc.y + 1.0),
+        3.0,
+        2.6,
+        &feather,
+    );
     head.ellipsoid(m.v(hc.x, hc.y), Vec2::new(3.8, 3.6), &feather);
     // Crista: três calombos; barbela embaixo do bico.
     for (ox, r) in [(-1.6f32, 1.3f32), (0.2, 1.6), (2.0, 1.3)] {
@@ -560,8 +763,19 @@ fn draw_chicken(l: &mut Layer, m: M, p: &Phase, h: f32) {
     // Bico: triângulo apontando para a frente, com um pixel de sombra embaixo.
     let bx = hc.x - 3.6;
     let by = hc.y + 0.2;
-    l.poly(&[m.v(bx + 0.6, by - 1.2), m.v(bx + 0.6, by + 1.4), m.v(bx - 2.4, by + 0.4)], beak.base());
-    l.set(m.x(bx - 1.0).floor() as i32, (by + 1.0) as i32, beak.shadow());
+    l.poly(
+        &[
+            m.v(bx + 0.6, by - 1.2),
+            m.v(bx + 0.6, by + 1.4),
+            m.v(bx - 2.4, by + 0.4),
+        ],
+        beak.base(),
+    );
+    l.set(
+        m.x(bx - 1.0).floor() as i32,
+        (by + 1.0) as i32,
+        beak.shadow(),
+    );
     eye(l, m, hc.x - 1.2, hc.y - 1.0, p.blink, p.happy);
 }
 

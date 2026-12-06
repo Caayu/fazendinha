@@ -82,18 +82,35 @@ impl Game {
     pub fn tile_neighbors(&self, map: MapId, tx: i32, ty: i32, tile: u8) -> u8 {
         let same = |nt: u8| -> bool {
             match tile {
-                tiles::DIRT_PATH => matches!(nt, tiles::DIRT_PATH | tiles::COBBLESTONE | tiles::DOOR_MAT),
-                tiles::COBBLESTONE => matches!(nt, tiles::DIRT_PATH | tiles::COBBLESTONE | tiles::WOOD_FLOOR | tiles::DOOR_MAT | tiles::FOUNTAIN),
+                tiles::DIRT_PATH => {
+                    matches!(nt, tiles::DIRT_PATH | tiles::COBBLESTONE | tiles::DOOR_MAT)
+                }
+                tiles::COBBLESTONE => matches!(
+                    nt,
+                    tiles::DIRT_PATH
+                        | tiles::COBBLESTONE
+                        | tiles::WOOD_FLOOR
+                        | tiles::DOOR_MAT
+                        | tiles::FOUNTAIN
+                ),
                 tiles::WATER => matches!(nt, tiles::WATER | tiles::WOOD_FLOOR),
                 tiles::FENCE => matches!(nt, tiles::FENCE | tiles::WALL),
                 _ => nt == tile,
             }
         };
         let mut m = 0u8;
-        if same(self.get_tile(map, tx, ty - 1)) { m |= 1; } // Norte.
-        if same(self.get_tile(map, tx + 1, ty)) { m |= 2; } // Leste.
-        if same(self.get_tile(map, tx, ty + 1)) { m |= 4; } // Sul.
-        if same(self.get_tile(map, tx - 1, ty)) { m |= 8; } // Oeste.
+        if same(self.get_tile(map, tx, ty - 1)) {
+            m |= 1;
+        } // Norte.
+        if same(self.get_tile(map, tx + 1, ty)) {
+            m |= 2;
+        } // Leste.
+        if same(self.get_tile(map, tx, ty + 1)) {
+            m |= 4;
+        } // Sul.
+        if same(self.get_tile(map, tx - 1, ty)) {
+            m |= 8;
+        } // Oeste.
         m
     }
 
@@ -111,10 +128,18 @@ impl Game {
             self.farm_plots[(y as usize) * FARM_W + (x as usize)].tilled
         };
         let mut m = 0u8;
-        if is_t(tx, ty - 1) { m |= 1; }
-        if is_t(tx + 1, ty) { m |= 2; }
-        if is_t(tx, ty + 1) { m |= 4; }
-        if is_t(tx - 1, ty) { m |= 8; }
+        if is_t(tx, ty - 1) {
+            m |= 1;
+        }
+        if is_t(tx + 1, ty) {
+            m |= 2;
+        }
+        if is_t(tx, ty + 1) {
+            m |= 4;
+        }
+        if is_t(tx - 1, ty) {
+            m |= 8;
+        }
         m
     }
 

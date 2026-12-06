@@ -145,7 +145,9 @@ impl Game {
                 // nenhum.
                 match self.get_tile(MapId::Mine, tx, ty) {
                     tiles::LIFT => self.leave_mine(),
-                    tiles::STAIRS_OPEN if self.mine_floor < MINE_FLOORS => self.enter_mine_floor(self.mine_floor + 1),
+                    tiles::STAIRS_OPEN if self.mine_floor < MINE_FLOORS => {
+                        self.enter_mine_floor(self.mine_floor + 1)
+                    }
                     _ => {}
                 }
             }

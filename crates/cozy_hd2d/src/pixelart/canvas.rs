@@ -62,7 +62,12 @@ pub fn light_dir() -> Vec3 {
 /// e o azul nos bits 0–7; `& 0xFF` isola o byte. Bits acima do 23 (um eventual alfa `0xAA` de
 /// `0xAARRGGBB`) são descartados.
 pub fn rgb(hex: u32) -> Px {
-    [((hex >> 16) & 0xFF) as u8, ((hex >> 8) & 0xFF) as u8, (hex & 0xFF) as u8, 255]
+    [
+        ((hex >> 16) & 0xFF) as u8,
+        ((hex >> 8) & 0xFF) as u8,
+        (hex & 0xFF) as u8,
+        255,
+    ]
 }
 
 /// Interpolação linear entre duas cores, canal a canal (inclusive o alfa).
@@ -114,7 +119,11 @@ fn to_hsl(p: Px) -> (f32, f32, f32) {
         return (0.0, 0.0, l);
     }
     let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
     let h = if max == r {
         ((g - b) / d).rem_euclid(6.0)
     } else if max == g {
@@ -218,10 +227,20 @@ impl Ramp {
         // Matizes-alvo em graus: azul frio para as sombras, amarelo quente para as luzes.
         let cool = 235.0;
         let warm = 52.0;
-        let tone = |dl: f32, dh: f32, target: f32, ds: f32| from_hsl(hue_towards(h, target, dh), (s + ds).clamp(0.0, 1.0), (l + dl).clamp(0.02, 0.98));
+        let tone = |dl: f32, dh: f32, target: f32, ds: f32| {
+            from_hsl(
+                hue_towards(h, target, dh),
+                (s + ds).clamp(0.0, 1.0),
+                (l + dl).clamp(0.02, 0.98),
+            )
+        };
         // Contorno: matiz rumo ao violeta (285°), saturação moderada e luminosidade bem baixa.
         let outline = {
-            let (oh, os, ol) = (hue_towards(h, 285.0, 26.0), (s * 0.55 + 0.12).min(0.6), (l * 0.30).clamp(0.06, 0.18));
+            let (oh, os, ol) = (
+                hue_towards(h, 285.0, 26.0),
+                (s * 0.55 + 0.12).min(0.6),
+                (l * 0.30).clamp(0.06, 0.18),
+            );
             from_hsl(oh, os, ol)
         };
         // Luminância aproximada (pesos 3/6/1 para R/G/B), só para comparar tons entre si.
@@ -231,7 +250,11 @@ impl Ramp {
         let lighter = |p: Px| if lum(p) < lum(base) { base } else { p };
         let deep = tone(-0.26 * (0.6 + l), 16.0, cool, 0.06);
         // Bases quase pretas: o contorno nunca pode ficar mais claro que a sombra mais funda.
-        let outline = if lum(outline) > lum(deep) { deep } else { outline };
+        let outline = if lum(outline) > lum(deep) {
+            deep
+        } else {
+            outline
+        };
         Ramp([
             outline,
             deep,
@@ -328,7 +351,11 @@ pub struct Layer {
 impl Layer {
     /// Cria uma camada `w × h` totalmente transparente (aloca `w * h * 4` bytes).
     pub fn new(w: i32, h: i32) -> Self {
-        Self { w, h, px: vec![CLEAR; (w * h) as usize] }
+        Self {
+            w,
+            h,
+            px: vec![CLEAR; (w * h) as usize],
+        }
     }
 
     /// `true` se `(x, y)` está dentro da camada (coordenadas inteiras de pixel).
@@ -461,11 +488,20 @@ impl Layer {
     /// cima, `(0, 0, 0.25)` deixa o rosto mais chapado de frente. Raios abaixo de 0,3 px são
     /// tratados como 0,3 para evitar divisão por quase zero. Custo: O(rx · ry) pixels.
     pub fn ellipsoid_tilt(&mut self, c: Vec2, r: Vec2, ramp: &Ramp, bias: Vec3) {
-        let (x0, x1) = ((c.x - r.x).floor() as i32 - 1, (c.x + r.x).ceil() as i32 + 1);
-        let (y0, y1) = ((c.y - r.y).floor() as i32 - 1, (c.y + r.y).ceil() as i32 + 1);
+        let (x0, x1) = (
+            (c.x - r.x).floor() as i32 - 1,
+            (c.x + r.x).ceil() as i32 + 1,
+        );
+        let (y0, y1) = (
+            (c.y - r.y).floor() as i32 - 1,
+            (c.y + r.y).ceil() as i32 + 1,
+        );
         for y in y0..=y1 {
             for x in x0..=x1 {
-                let d = Vec2::new((x as f32 + 0.5 - c.x) / r.x.max(0.3), (y as f32 + 0.5 - c.y) / r.y.max(0.3));
+                let d = Vec2::new(
+                    (x as f32 + 0.5 - c.x) / r.x.max(0.3),
+                    (y as f32 + 0.5 - c.y) / r.y.max(0.3),
+                );
                 let r2 = d.length_squared();
                 if r2 <= 1.0 {
                     let n = Vec3::new(d.x, d.y, (1.0 - r2).sqrt()) + bias;
@@ -498,8 +534,14 @@ impl Layer {
     /// Com `t` limitado, as pontas viram meias-esferas. Custo: O(área do retângulo envolvente).
     pub fn capsule2(&mut self, a: Vec2, b: Vec2, ra: f32, rb: f32, ramp: &Ramp) {
         let rmax = ra.max(rb);
-        let (x0, x1) = ((a.x.min(b.x) - rmax).floor() as i32 - 1, (a.x.max(b.x) + rmax).ceil() as i32 + 1);
-        let (y0, y1) = ((a.y.min(b.y) - rmax).floor() as i32 - 1, (a.y.max(b.y) + rmax).ceil() as i32 + 1);
+        let (x0, x1) = (
+            (a.x.min(b.x) - rmax).floor() as i32 - 1,
+            (a.x.max(b.x) + rmax).ceil() as i32 + 1,
+        );
+        let (y0, y1) = (
+            (a.y.min(b.y) - rmax).floor() as i32 - 1,
+            (a.y.max(b.y) + rmax).ceil() as i32 + 1,
+        );
         let ab = b - a;
         // Comprimento² do eixo, com piso para uma cápsula degenerada (a == b) virar um círculo.
         let len2 = ab.length_squared().max(1e-4);
@@ -547,15 +589,25 @@ impl Layer {
                 }
                 // Cantos arredondados: `cxr`/`cyr` são quanto o centro do pixel avança além da
                 // faixa reta (0 no miolo); fora do círculo de raio `round`, o pixel é descartado.
-                let cxr = (px - (x0 + round)).min(0.0).abs().max((px - (x1 - round)).max(0.0));
-                let cyr = (py - (y0 + round)).min(0.0).abs().max((py - (y1 - round)).max(0.0));
+                let cxr = (px - (x0 + round))
+                    .min(0.0)
+                    .abs()
+                    .max((px - (x1 - round)).max(0.0));
+                let cyr = (py - (y0 + round))
+                    .min(0.0)
+                    .abs()
+                    .max((py - (y1 - round)).max(0.0));
                 if round > 0.0 && cxr * cxr + cyr * cyr > round * round {
                     continue;
                 }
                 let dx = ((px - cx) / hw.max(0.5)).clamp(-1.0, 1.0);
                 let top = ((y0 + 1.5 - py) / 1.5).clamp(0.0, 1.0);
                 let bottom = ((py - (y1 - 1.5)) / 1.5).clamp(0.0, 1.0);
-                let n = Vec3::new(dx, -top * 0.8 + bottom * 0.7, (1.0 - dx * dx).max(0.0).sqrt());
+                let n = Vec3::new(
+                    dx,
+                    -top * 0.8 + bottom * 0.7,
+                    (1.0 - dx * dx).max(0.0).sqrt(),
+                );
                 self.set(x, y, ramp.lit(n));
             }
         }
@@ -728,7 +780,9 @@ impl Layer {
 /// relação visível. O uso típico é `noise(x, y, seed) % N == 0` → "1 pixel em N" recebe um
 /// detalhe; dividir `x`/`y` antes (`noise(x / 2, y / 2, ..)`) faz o detalhe em blocos 2×2.
 pub fn noise(x: i32, y: i32, seed: u32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263) ^ seed.wrapping_mul(2_246_822_519);
+    let mut h = (x as u32).wrapping_mul(374_761_393)
+        ^ (y as u32).wrapping_mul(668_265_263)
+        ^ seed.wrapping_mul(2_246_822_519);
     h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
     h ^ (h >> 16)
 }
@@ -760,7 +814,11 @@ pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
         for &b in data {
             c ^= b as u32;
             for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
         }
         !c
@@ -829,7 +887,11 @@ mod tests {
             let r = Ramp::new(hex);
             let lum = |p: Px| p[0] as u32 * 3 + p[1] as u32 * 6 + p[2] as u32;
             for i in 0..5 {
-                assert!(lum(r.0[i]) <= lum(r.0[i + 1]) + 30, "{hex:06X}: tone {i} brighter than {}", i + 1);
+                assert!(
+                    lum(r.0[i]) <= lum(r.0[i + 1]) + 30,
+                    "{hex:06X}: tone {i} brighter than {}",
+                    i + 1
+                );
             }
         }
     }

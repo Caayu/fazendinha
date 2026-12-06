@@ -30,18 +30,18 @@
 //! 9. `wasm_api` — a fronteira C exportada para o navegador.
 
 pub mod commands;
-pub mod npcs;
 pub mod cooking;
 pub mod hd2d_sprites;
 pub mod mine;
+pub mod npcs;
 pub mod progression;
 pub mod render;
 pub mod save;
 pub mod tiles;
 pub mod traffic;
 pub mod types;
-pub mod world;
 pub mod wasm_api;
+pub mod world;
 
 // Atalhos na raiz da crate para as duas tabelas de preço das lojas: deixam disponível o caminho
 // curto `fazendinha_wasm::item_buy_price`. O app HD-2D hoje importa direto de `commands`.

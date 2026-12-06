@@ -111,8 +111,12 @@ impl MeshBuilder {
         // Índice do primeiro vértice novo: os índices deste quad são relativos a ele.
         let base = self.positions.len() as u32;
         let n = normal.to_array();
-        self.positions
-            .extend_from_slice(&[p0.to_array(), p1.to_array(), p2.to_array(), p3.to_array()]);
+        self.positions.extend_from_slice(&[
+            p0.to_array(),
+            p1.to_array(),
+            p2.to_array(),
+            p3.to_array(),
+        ]);
         self.normals.extend_from_slice(&[n, n, n, n]);
         self.uvs
             .extend_from_slice(&[[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
@@ -130,12 +134,7 @@ impl MeshBuilder {
     /// o topo usa `color` e a base, `base_dark`. `base_dark` multiplica R, G e B por 0,82, 0,84 e
     /// 0,88: mais escuro e levemente azulado, como uma sombra fria de céu.
     pub fn push_box(&mut self, min: Vec3, max: Vec3, color: [f32; 4]) {
-        let base_dark = [
-            color[0] * 0.82,
-            color[1] * 0.84,
-            color[2] * 0.88,
-            color[3],
-        ];
+        let base_dark = [color[0] * 0.82, color[1] * 0.84, color[2] * 0.88, color[3]];
         // Cantos nomeados por `pXYZ`, com 0 = mínimo e 1 = máximo em cada eixo.
         let p000 = Vec3::new(min.x, min.y, min.z);
         let p100 = Vec3::new(max.x, min.y, min.z);
@@ -171,8 +170,12 @@ impl MeshBuilder {
     ) {
         let normal = (p1 - p0).cross(p2 - p0).normalize_or_zero().to_array();
         let base = self.positions.len() as u32;
-        self.positions
-            .extend_from_slice(&[p0.to_array(), p1.to_array(), p2.to_array(), p3.to_array()]);
+        self.positions.extend_from_slice(&[
+            p0.to_array(),
+            p1.to_array(),
+            p2.to_array(),
+            p3.to_array(),
+        ]);
         self.normals
             .extend_from_slice(&[normal, normal, normal, normal]);
         self.uvs
@@ -300,12 +303,14 @@ impl MeshBuilder {
                 let p0 = base_center + Vec3::new(a.cos() * r_top, height, a.sin() * r_top);
                 let p1 = base_center + Vec3::new(b.cos() * r_top, height, b.sin() * r_top);
                 let idx0 = self.positions.len() as u32;
-                self.positions.extend_from_slice(&[p0.to_array(), p1.to_array()]);
+                self.positions
+                    .extend_from_slice(&[p0.to_array(), p1.to_array()]);
                 self.normals.extend_from_slice(&[[0.0, 1.0, 0.0]; 2]);
                 self.uvs.extend_from_slice(&[[0.5, 0.5]; 2]);
                 self.colors.extend_from_slice(&[top_col, top_col]);
                 // (centro, p1, p0): anti-horário visto de cima, frente para +Y.
-                self.indices.extend_from_slice(&[center_idx, idx0 + 1, idx0]);
+                self.indices
+                    .extend_from_slice(&[center_idx, idx0 + 1, idx0]);
             }
         }
     }
@@ -562,8 +567,7 @@ impl MeshBuilder {
                 let i1 = i0 + 1;
                 let i2 = i0 + stride;
                 let i3 = i2 + 1;
-                self.indices
-                    .extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
+                self.indices.extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
             }
         }
     }
@@ -604,8 +608,17 @@ impl MeshBuilder {
         let (bottom_col, mid_col, top_col) = cols;
         // Degradê de três paradas: baixo → meio em `h` 0..0,5, meio → cima em 0,5..1.
         let grad = |h: f32| -> [f32; 4] {
-            let (a, b, k) = if h > 0.5 { (mid_col, top_col, (h - 0.5) * 2.0) } else { (bottom_col, mid_col, h * 2.0) };
-            [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, 1.0]
+            let (a, b, k) = if h > 0.5 {
+                (mid_col, top_col, (h - 0.5) * 2.0)
+            } else {
+                (bottom_col, mid_col, h * 2.0)
+            };
+            [
+                a[0] + (b[0] - a[0]) * k,
+                a[1] + (b[1] - a[1]) * k,
+                a[2] + (b[2] - a[2]) * k,
+                1.0,
+            ]
         };
         let start = self.positions.len() as u32;
         for r in 0..=rings {
@@ -617,13 +630,16 @@ impl MeshBuilder {
                 let theta = u * TAU;
                 let (sin_t, cos_t) = theta.sin_cos();
                 let unit = Vec3::new(sin_p * cos_t, cos_p, sin_p * sin_t);
-                let lobe_bump = 1.0 + 0.09 * (theta * 3.0 + seed).sin() * sin_p + 0.05 * (phi * 4.0 + seed * 1.7).cos();
+                let lobe_bump = 1.0
+                    + 0.09 * (theta * 3.0 + seed).sin() * sin_p
+                    + 0.05 * (phi * 4.0 + seed * 1.7).cos();
                 let pos = center + unit * radii * lobe_bump;
                 // Posição dentro da copa inteira, em -1..1 por eixo.
                 let rel = (pos - crown_center) / crown_radii;
                 // Normal do elipsoide da copa neste ponto.
                 let crown_n = (rel / crown_radii).normalize_or_zero();
-                let n = (unit * (1.0 - VOLUME) + crown_n * VOLUME + Vec3::Y * 0.22).normalize_or_zero();
+                let n =
+                    (unit * (1.0 - VOLUME) + crown_n * VOLUME + Vec3::Y * 0.22).normalize_or_zero();
                 // Cor: sobretudo pela altura na copa, um pouco pela altura no tufo.
                 let h_puff = cos_p * 0.5 + 0.5;
                 let h_crown = (rel.y * 0.5 + 0.5).clamp(0.0, 1.0);
@@ -765,9 +781,19 @@ pub fn build_folded_sprite_quad(width: f32, upright_visual: f32, apron_visual: f
         [-hw, y_apron, 0.0],
     ]);
     mb.normals.extend_from_slice(&[n; 8]);
-    mb.uvs.extend_from_slice(&[[0.0, v_split], [1.0, v_split], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, v_split], [0.0, v_split]]);
+    mb.uvs.extend_from_slice(&[
+        [0.0, v_split],
+        [1.0, v_split],
+        [1.0, 0.0],
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 1.0],
+        [1.0, v_split],
+        [0.0, v_split],
+    ]);
     mb.colors.extend_from_slice(&[[1.0, 1.0, 1.0, 1.0]; 8]);
-    mb.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    mb.indices
+        .extend_from_slice(&[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
     mb.into_mesh()
 }
 

@@ -1,5 +1,75 @@
-// Fazendinha Vale Verde • WebAssembly Host, UI & WebAudio Engine
+// Fazendinha Vale Verde • hospedeiro WebAssembly, interface (UI) e motor de áudio Web Audio.
+//
+// PAPEL NA ARQUITETURA
+// O núcleo de simulação em Rust (`src/`) é a fonte da verdade: mundo, relógio, inventário,
+// NPCs, pesca, mina e save. Ele é compilado para `web/fazendinha.wasm` e expõe funções
+// `extern "C"` declaradas em `src/wasm_api.rs`. Este arquivo é o *frontend 2D*: não decide regra
+// nenhuma do jogo; apenas
+//   1. repassa a entrada do jogador (teclado, mouse, roda) para o WASM;
+//   2. avança a simulação a cada quadro (`tick_game`);
+//   3. copia o framebuffer de pixel-art (480×270) para o `<canvas>`;
+//   4. desenha HUD e janelas (modais) em DOM a partir de um JSON de estado gerado pelo Rust;
+//   5. toca música e efeitos sonoros sintetizados na hora (Web Audio, sem arquivos de áudio);
+//   6. grava e carrega o progresso no `localStorage` através de `save-store.js`.
+// Não há tratamento de toque (eventos `touch*`/`pointer` para o jogo): a entrada é de teclado
+// e mouse; só a árvore de habilidades usa `pointer*` para arrastar.
+//
+// A PONTE JS ↔ WASM (MEMÓRIA LINEAR)
+// Um módulo WebAssembly enxerga um único bloco contínuo de bytes, a *memória linear*, que o JS
+// acessa como `wasm.memory.buffer` (um `ArrayBuffer`). Um ponteiro Rust (`*const u8`,
+// `*const u32`) chega ao JS como um número comum: o deslocamento em bytes dentro desse buffer.
+// Para ler o que o Rust escreveu, o JS cria uma *visão tipada* sobre o trecho:
+//
+//   ptr = wasm.build_ui_json()                  // Rust monta a string e devolve o endereço
+//   len = wasm.ui_json_len()                    // tamanho em bytes (UTF-8, não em caracteres)
+//   new Uint8Array(wasm.memory.buffer, ptr, len) → TextDecoder → JSON.parse
+//
+// Regras seguidas neste arquivo:
+//   * só números atravessam a fronteira (i32, u32, f32, u8 e `usize` = u32 no wasm32); texto
+//     e imagens viajam como par (ponteiro, tamanho) e são decodificados no lado JS;
+//   * a visão é criada *depois* da chamada que devolve o ponteiro e usada imediatamente: se a
+//     memória crescer (`memory.grow`), o `ArrayBuffer` antigo é "destacado" e visões antigas
+//     passam a ter tamanho zero;
+//   * os buffers apontados pertencem ao Rust e são reescritos na chamada seguinte; por isso
+//     ícones e retratos são copiados (`new Uint8ClampedArray(bytes)`) antes de virar imagem;
+//   * para mandar texto ao Rust (carregar um save), o JS pede um buffer com
+//     `alloc_import_buf(len)`, escreve nele os bytes UTF-8 (`TextEncoder`) e chama
+//     `import_save_buf(len)`;
+//   * o módulo é instanciado sem importações (`{}`): o Rust não chama o JS; toda comunicação
+//     de volta (sons, estado) é feita por *polling* (`pop_sfx`, `build_ui_json`).
+//
+// LAÇO DE JOGO
+// `boot` instancia o WASM e agenda `frame` com `requestAnimationFrame` (uma vez por atualização
+// da tela, tipicamente 60 Hz). A cada quadro: `tick_game(dt)` → esvazia a fila de sons
+// (`pop_sfx`) → `render_frame()` + `putImageData` → widget de pesca. A cada ~0,12 s de jogo o
+// JSON de estado é relido e o HUD sincronizado: o DOM não precisa de 60 atualizações por
+// segundo, e montar/analisar o JSON a cada quadro seria trabalho jogado fora.
+//
+// ORDEM SUGERIDA DE LEITURA
+//   1. catálogos e estado do módulo (logo abaixo);
+//   2. `CozyAudio` (síntese de som);
+//   3. ponte de dados: `getItemIconUrl`, `getPortraitUrl`, `readStateFromWasm`,
+//      `saveToBrowser`, `loadFromBrowser`;
+//   4. menu principal/pausa e perfis de save (`showMenu` … `renderGameMenu`);
+//   5. HUD (`syncHud`) e janelas (`syncModals` e as funções `render*Modal`);
+//   6. entrada: teclado, mouse, roda, `eventToPixel` e `syncFishingWidget`;
+//   7. `boot` e `frame`, no fim do arquivo.
+//
+// Tudo fica dentro de uma IIFE `(() => { ... })()` para não vazar variáveis no escopo global. Os
+// scripts carregados antes por `index.html` expõem em `globalThis` as APIs usadas aqui:
+// `FazendinhaSaves` (save-store.js), `FazendinhaTitleArt` (title-art.js) e `FazendinhaMapArt`
+// (map-art.js).
 (() => {
+  /**
+   * Catálogo das 12 culturas, usado só para *exibição* (loja do Armazém e aba "Plantações").
+   *
+   * É uma cópia manual de `CROPS` (`src/types.rs`): o preço efetivo e o crescimento são
+   * decididos pelo Rust; se a tabela de lá mudar, esta precisa ser atualizada à mão.
+   * Campos: `id` = item da semente (10–21, `ITEM_SEED_BASE + i`); `cropId` = item colhido
+   * (30–41, `ITEM_CROP_BASE + i`); `price` = preço da semente em ouro; `sell` = preço base de
+   * venda da colheita em ouro; `days` = dias até a primeira colheita; `regrow` = dias para
+   * rebrotar depois de colhida (0 = colheita única); `season` = estação ideal (rende +30%).
+   */
   const CROP_CATALOG = [
     { id: 10, cropId: 30, name: "Semente de Nabo", crop: "Nabo", price: 20, sell: 60, days: 3, regrow: 0, season: "Primavera" },
     { id: 11, cropId: 31, name: "Semente de Batata", crop: "Batata", price: 35, sell: 85, days: 4, regrow: 0, season: "Primavera" },
@@ -15,6 +85,13 @@
     { id: 21, cropId: 41, name: "Semente de Couve-Flor", crop: "Couve-Flor", price: 75, sell: 220, days: 6, regrow: 0, season: "Primavera" },
   ];
 
+  /**
+   * Catálogo dos 8 peixes, para a aba "Peixes" da mochila (só exibição).
+   *
+   * Cópia manual da tabela de peixes de `src/types.rs`. `id` = item do peixe (90–97,
+   * `ITEM_FISH_BASE + índice`; o índice também indexa `state.fishCaught`); `sell` = preço de
+   * venda em ouro; `energy` = energia recuperada ao comer; `habitat` = texto de onde aparece.
+   */
   const FISH_CATALOG = [
     { id: 90, name: "Lambari Prateado", sell: 55, energy: 25, habitat: "Lago da Fazenda & Rio" },
     { id: 91, name: "Tilápia do Vale", sell: 85, energy: 35, habitat: "Lago da Fazenda" },
@@ -26,8 +103,20 @@
     { id: 97, name: "Rei Dourado", sell: 580, energy: 100, habitat: "Lendário • Águas do Vale & Fonte" },
   ];
 
+  // Nomes das 5 ferramentas melhoráveis. O índice `i` corresponde ao item `i + 1`
+  // (1 = Enxada … 5 = Foice) e à posição em `state.toolLevels`.
   const TOOL_NAMES = ["Enxada", "Regador", "Machado", "Picareta", "Foice"];
+  // Rótulo de cada nível de ferramenta, indexado pelo nível (1 = Normal … 5 = Mithril; o índice
+  // 0 não é usado). Entre parênteses, a área afetada em tiles por golpe.
   const TIER_LABELS = ["", "Normal", "Cobre (1x3)", "Prata (3x2)", "Ouro (3x3)", "Mithril (3x3)"];
+  /**
+   * Custo para chegar a cada nível de ferramenta, indexado pelo nível *de destino*
+   * (`TIER_COSTS[nivelAtual + 1]`); `null` quando não há compra (níveis 0 e 1).
+   *
+   * `gold` em ouro, `ore` em unidades de Minério Brilhante (item 62). Espelha
+   * `tool_upgrade_cost` (`src/commands.rs`), que é quem realmente cobra; aqui serve só para
+   * mostrar o preço na Ferraria.
+   */
   const TIER_COSTS = [
     null,
     null,
@@ -36,63 +125,139 @@
     { gold: 1200, ore: 6, label: "Ouro (Área 3x3)" },
     { gold: 2200, ore: 8, label: "Mithril (Mestre)" },
   ];
+  // Caminho do módulo WASM. O `?v=...` é um "cache buster": trocar o valor obriga o navegador a
+  // baixar o binário novo em vez de reaproveitar o que está em cache.
   const WASM_URL = "fazendinha.wasm?v=cooking-20261204";
 
+  // ---- Estado do módulo (vive enquanto a página estiver aberta) ----
+
+  // Exportações da instância WebAssembly (`instance.exports`): funções `extern "C"` de
+  // `src/wasm_api.rs` mais `memory`. `null` até `boot` terminar.
   let wasm = null;
+  // Repositório de perfis/saves de `save-store.js`; `null` se o `localStorage` estiver
+  // indisponível (modo privado restrito, cota, bloqueio do navegador).
   let saveStore = null;
+  // Última mensagem de erro de salvar/carregar, mostrada nos menus ("" = sem erro).
   let saveError = "";
+  // Último retrato do jogo decodificado de `build_ui_json` (objeto JSON). É uma cópia: pode
+  // estar até ~0,12 s atrasado em relação à simulação; ações do jogador chamam
+  // `readStateFromWasm` logo depois para refletir o efeito na hora.
   let state = null;
+  // `true` depois que um perfil foi aberto ou criado; enquanto `false`, `frame` não avança a
+  // simulação e as teclas de jogo são ignoradas.
   let gameStarted = false;
-  let menuMode = "title"; // title | pause | slots-new | slots-load | null (playing)
+  // Tela do menu em DOM: title | pause | slots-new | slots-load | null (jogando).
+  let menuMode = "title";
+  // De onde a tela de espaços de save foi aberta ("title" ou "pause"): "Voltar" retorna para lá.
   let menuOrigin = "title";
+  // Índice do espaço vazio cujo formulário "nome da fazenda" está aberto (-1 = nenhum).
   let menuCreateSlot = -1;
+  // `id` do perfil aguardando a confirmação "Sim, apagar" (`null` = nenhum).
   let menuDeleteId = null;
+  // Mensagem de retorno exibida no rodapé do menu (sucesso ou erro).
   let menuMessage = "";
   const menuScreen = document.getElementById("menu-screen");
   const menuContent = document.getElementById("menu-content");
+  // Função que para a animação da tela de título (devolvida por `FazendinhaTitleArt.start`).
+  // `null` quando a animação está parada, por exemplo no menu de pausa com o jogo ao fundo.
   let stopMenuArt = FazendinhaTitleArt.start(document.getElementById("menu-art"), document.getElementById("menu-logo-art"));
-  let customModal = null; // null | 'bag' | 'skills' | 'decor' | 'romance' | 'map' | 'mine' | 'profiles'
-  let bagTab = "inv";     // 'inv' | 'crops' | 'animals' | 'fish'
-  let skillTab = 0;        // Cultivo | Pesca | Culinária | Mineração
+  // Janela aberta pelo próprio JS, que a simulação desconhece:
+  // null | 'bag' | 'skills' | 'decor' | 'kitchen' | 'romance' | 'map' | 'mine' | 'profiles'.
+  // (Manhã, diálogo, lojas e cozinha aberta pelo fogão vêm do Rust, via `state`.)
+  let customModal = null;
+  let bagTab = "inv";     // aba da mochila: 'inv' | 'crops' | 'animals' | 'fish'
+  let skillTab = 0;        // trilha exibida na árvore: 0 Cultivo | 1 Pesca | 2 Culinária | 3 Mineração
+  // Rolagem horizontal (px) de cada trilha da árvore, preservada quando o modal é redesenhado.
   const skillTreeScroll = [0, 0, 0, 0];
+  /**
+   * Posição de cada nó da árvore de habilidades, `id → [left, top]` em px dentro da tela
+   * rolável de 1200×500 px (`.skill-tree-canvas` em `style.css`).
+   *
+   * As colunas x = 45, 450 e 855 são os estágios I (Fundamentos), II (Especialização) e
+   * III (Mestria). Os ids seguem `NODES` em `src/progression.rs`: 0–3 Cultivo, 4–6 Pesca,
+   * 7 Culinária, 8–10 Mineração. Cada cartão mede 268×150 px no CSS, por isso as curvas de
+   * ligação em `renderSkillsModal` saem de `x + 268` (borda direita) na altura `y + 75`
+   * (meia altura do cartão).
+   */
   const skillNodePositions = {
     0: [45, 190], 1: [450, 65], 2: [450, 325], 3: [855, 65],
     4: [45, 190], 5: [450, 190], 6: [855, 190], 7: [45, 190],
     8: [45, 190], 9: [450, 190], 10: [855, 190],
   };
-  let shopTab = "buy";    // 'buy' | 'sell'
+  let shopTab = "buy";    // aba das lojas: 'buy' | 'sell'
+  // Índice (0–23) do slot da mochila escolhido como origem de uma troca; `null` = nenhum.
   let swapSource = null;
+  // `true` durante um arrasto HTML5 na mochila: `syncModals` evita redesenhar a grade, porque
+  // substituir os elementos arrastados cancelaria o arrasto no navegador.
   let draggingSlot = false;
+  // Assinatura (JSON) dos dados usados no último modal desenhado; `syncModals` só reconstrói o
+  // HTML quando ela muda. Atribuir "" força o próximo redesenho.
   let lastModalSignature = "";
 
+  // Tela do jogo: 480×270 pixels da simulação (`SCREEN_W`×`SCREEN_H` em `src/types.rs`),
+  // ampliada pelo CSS com `object-fit: contain` e `image-rendering: pixelated`.
   const canvas = document.getElementById("game-canvas");
+  // `alpha: false` avisa o navegador de que a tela é opaca, dispensando a mistura com o fundo.
   const ctx = canvas.getContext("2d", { alpha: false });
+  // Só afeta `drawImage`; o quadro chega por `putImageData`, que copia os pixels sem filtro.
   ctx.imageSmoothingEnabled = false;
 
+  // Tela auxiliar fora do DOM (16×16) onde cada ícone de item é pintado para virar data URL.
   const iconCanvas = document.createElement("canvas");
   iconCanvas.width = 16;
   iconCanvas.height = 16;
   const iconCtx = iconCanvas.getContext("2d");
 
+  // Tela auxiliar (48×48) para os retratos dos moradores.
   const portCanvas = document.createElement("canvas");
   portCanvas.width = 48;
   portCanvas.height = 48;
   const portCtx = portCanvas.getContext("2d");
 
+  // Caches de data URLs ("data:image/png;base64,..."): chave `item_nível` → URL e
+  // `npc_humor` → URL. Gerar um PNG custa uma chamada ao WASM mais uma codificação; o HUD e os
+  // modais pedem o mesmo ícone muitas vezes.
   const iconCache = new Map();
   const portraitCache = new Map();
+  // Conversores UTF-8 reutilizados: bytes da memória WASM → string JS, e string JS → bytes.
   const decoder = new TextDecoder("utf-8");
   const encoder = new TextEncoder();
 
-  // --- Cozy WebAudio Synthesizer (Music + Farm & Animal SFX) ---
+  /**
+   * Sintetizador "aconchegante" com Web Audio: música de fundo e efeitos sonoros (ferramentas,
+   * animais, moedas), todos gerados na hora por osciladores — não há arquivos de áudio.
+   *
+   * Conceitos de Web Audio usados: um `AudioContext` é o "motor" de áudio; nós
+   * (`OscillatorNode` gera a onda, `GainNode` controla o volume) são ligados em grafo até
+   * `ctx.destination` (os alto-falantes). Os parâmetros (`AudioParam`) aceitam rampas
+   * agendadas no relógio do áudio (`ctx.currentTime`, em segundos), o que dá envelopes
+   * precisos sem depender de timers do JS.
+   *
+   * Política dos navegadores: um `AudioContext` só pode tocar depois de um gesto do usuário.
+   * Por isso o contexto é criado preguiçosamente em `ensure`, chamado nos manipuladores de
+   * clique e tecla.
+   */
   class CozyAudio {
+    /** Começa sem `AudioContext` (criado só no primeiro gesto) e com o som ligado. */
     constructor() {
+      // `AudioContext` ou `null` antes do primeiro gesto do usuário.
       this.ctx = null;
+      // Liga/desliga geral do som (botão "Som: ON/OFF").
       this.enabled = true;
+      // Id do `setInterval` da melodia; `null` se a música ainda não começou.
       this.musicTimer = null;
+      // Posição atual na sequência de notas da melodia (cresce sem limite; usa-se `% length`).
       this.step = 0;
     }
 
+    /**
+     * Garante um `AudioContext` pronto para tocar.
+     *
+     * Na primeira chamada cria o contexto (com o prefixo `webkit` para Safari antigo) e inicia
+     * a melodia; depois só retoma o contexto se o navegador o suspendeu.
+     *
+     * @returns {boolean} `false` se o som estiver desligado ou o navegador não tiver Web Audio.
+     */
     ensure() {
       if (!this.enabled) return false;
       if (!this.ctx) {
@@ -107,6 +272,14 @@
       return true;
     }
 
+    /**
+     * Liga ou desliga todo o som (botão "Som" do HUD).
+     *
+     * Desligar suspende o `AudioContext` (a melodia para de soar e o `setInterval` passa a
+     * ignorar os passos); ligar chama `ensure`, que retoma ou cria o contexto.
+     *
+     * @returns {boolean} o novo estado (`true` = som ligado).
+     */
     toggle() {
       this.enabled = !this.enabled;
       if (!this.enabled && this.ctx) {
@@ -117,8 +290,31 @@
       return this.enabled;
     }
 
+    /**
+     * Toca uma nota curta: um oscilador passando por um envelope de volume.
+     *
+     * Envelope (no relógio do áudio, a partir de `now`):
+     *
+     *   ganho 0,001 ──(rampa linear, 15 ms: "ataque")──▶ vol
+     *         vol ──(rampa exponencial até `dur`: "decaimento")──▶ 0,0008
+     *   oscilador para em `dur + 0,02 s`
+     *
+     * A rampa exponencial soa natural ao ouvido (percebemos volume em escala logarítmica), mas
+     * não pode chegar a 0 — por isso o alvo é um valor minúsculo. Com `slideTo`, a frequência
+     * desliza exponencialmente de `freq` até `slideTo` durante `dur`: é o "uóp" dos efeitos.
+     * Cria dois nós de áudio por nota; eles são descartados pelo navegador quando o oscilador
+     * para.
+     *
+     * @param {number} freq frequência inicial em Hz (ex.: 440 = Lá4).
+     * @param {number} dur duração em segundos.
+     * @param {OscillatorType} [type] forma de onda: "sine" (suave), "triangle" (doce, de
+     *   flauta), "square" (8 bits) ou "sawtooth" (áspera, usada para mugido e erro).
+     * @param {number} [vol] ganho de pico, linear (1 = volume total; aqui fica entre 0,025 e 0,1).
+     * @param {number|null} [slideTo] frequência final em Hz, ou `null` para tom fixo.
+     */
     tone(freq, dur, type = "triangle", vol = 0.08, slideTo = null) {
       if (!this.ensure()) return;
+      // Instante atual do relógio de áudio, em segundos (independente do relógio do jogo).
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -136,9 +332,21 @@
       osc.stop(now + dur + 0.02);
     }
 
+    /**
+     * Inicia a música de fundo: uma melodia pastoral em laço, tocada nota a nota por timer.
+     *
+     * As frequências são da escala pentatônica de Dó maior (Dó, Ré, Mi, Sol, Lá), que soa
+     * "tranquila" porque não tem semitons: 261,63 Hz = Dó4, 293,66 = Ré4, 329,63 = Mi4,
+     * 392 = Sol4, 440 = Lá4, 523,25 = Dó5, 587,33 = Ré5, 196 = Sol3; `0` é uma pausa.
+     * São 24 passos a cada 430 ms, logo o laço completo dura cerca de 10,3 s. Cada nota soa
+     * 0,36 s com volume 0,025, bem abaixo dos efeitos, para ficar ao fundo.
+     *
+     * O `setInterval` roda sempre (não é cancelado); quando o som está desligado ou o contexto
+     * não está "running", o passo é simplesmente ignorado. Chamada uma única vez por `ensure`.
+     */
     startMelody() {
       if (this.musicTimer) return;
-      // Gentle Harvest Moon / Stardew pastoral pentatonic pluck
+      // Melodia pastoral suave em pentatônica, no espírito de Harvest Moon / Stardew Valley.
       const notes = [
         261.63, 329.63, 392.0, 523.25, 392.0, 329.63,
         293.66, 392.0, 440.0, 392.0, 329.63, 293.66,
@@ -155,62 +363,102 @@
       }, 430);
     }
 
+    /**
+     * Toca o efeito sonoro de número `id`, vindo da fila de sons da simulação (`pop_sfx`).
+     *
+     * Os números são as constantes `SFX_*` de `src/world/mod.rs` (1 = `SFX_HOE` …
+     * 16 = `SFX_ERROR`); o JS também usa 8 (moeda) ao salvar pelo botão. Efeitos de várias notas
+     * (colheita, coração, melhoria) agendam as notas seguintes com `setTimeout` em ms. Um `id`
+     * desconhecido não toca nada.
+     *
+     * @param {number} id código do efeito (1–16).
+     */
     playSfx(id) {
       if (!this.enabled) return;
       switch (id) {
-        case 1: this.tone(150, 0.09, "triangle", 0.1, 85); break;         // Hoe
-        case 2: this.tone(420, 0.14, "sine", 0.08, 680); break;           // Water
-        case 3: this.tone(130, 0.1, "sawtooth", 0.08, 70); break;         // Axe
-        case 4: this.tone(680, 0.08, "square", 0.06, 420); break;         // Pickaxe
-        case 5: this.tone(540, 0.08, "triangle", 0.06, 280); break;       // Scythe
-        case 6: this.tone(360, 0.09, "sine", 0.07, 520); break;           // Plant
-        case 7:                                                           // Harvest
+        case 1: this.tone(150, 0.09, "triangle", 0.1, 85); break;         // Enxada
+        case 2: this.tone(420, 0.14, "sine", 0.08, 680); break;           // Regador
+        case 3: this.tone(130, 0.1, "sawtooth", 0.08, 70); break;         // Machado
+        case 4: this.tone(680, 0.08, "square", 0.06, 420); break;         // Picareta
+        case 5: this.tone(540, 0.08, "triangle", 0.06, 280); break;       // Foice
+        case 6: this.tone(360, 0.09, "sine", 0.07, 520); break;           // Plantar
+        case 7:                                                           // Colheita: Dó5→Mi5, depois Sol5
           this.tone(523, 0.1, "triangle", 0.08, 659);
           setTimeout(() => this.tone(784, 0.14, "triangle", 0.08), 70);
           break;
-        case 8:                                                           // Coin
+        case 8:                                                           // Moeda: Lá5, depois Ré6
           this.tone(880, 0.08, "sine", 0.08);
           setTimeout(() => this.tone(1174, 0.16, "sine", 0.08), 65);
           break;
-        case 9: this.tone(155, 0.34, "sawtooth", 0.06, 122); break;       // Cow moo!
-        case 10:                                                          // Chicken cluck!
+        case 9: this.tone(155, 0.34, "sawtooth", 0.06, 122); break;       // Mugido da vaca
+        case 10:                                                          // Cacarejo da galinha
           this.tone(620, 0.06, "triangle", 0.07, 790);
           setTimeout(() => this.tone(700, 0.07, "triangle", 0.07, 520), 75);
           break;
-        case 11: this.tone(290, 0.26, "triangle", 0.07, 250); break;      // Sheep baa!
-        case 12:                                                          // Heart!
+        case 11: this.tone(290, 0.26, "triangle", 0.07, 250); break;      // Balido da ovelha
+        case 12:                                                          // Coração: arpejo Dó–Mi–Sol
           this.tone(523, 0.11, "sine", 0.08);
           setTimeout(() => this.tone(659, 0.11, "sine", 0.08), 90);
           setTimeout(() => this.tone(784, 0.2, "sine", 0.09), 180);
           break;
-        case 13: this.tone(240, 0.08, "triangle", 0.06, 310); break;      // Door/UI
-        case 14:                                                          // Upgrade / Marriage!
+        case 13: this.tone(240, 0.08, "triangle", 0.06, 310); break;      // Porta / interface
+        case 14:                                                          // Melhoria / casamento: Dó–Mi–Sol–Dó6
           [523, 659, 784, 1046].forEach((n, idx) =>
             setTimeout(() => this.tone(n, 0.18, "triangle", 0.09), idx * 95)
           );
           break;
-        case 15: this.tone(440, 0.12, "sine", 0.08, 600); break;          // Eat
-        case 16: this.tone(180, 0.14, "sawtooth", 0.06, 130); break;      // Error
+        case 15: this.tone(440, 0.12, "sine", 0.08, 600); break;          // Comer
+        case 16: this.tone(180, 0.14, "sawtooth", 0.06, 130); break;      // Erro (grave e áspero)
       }
     }
   }
 
+  // Instância única do sintetizador, compartilhada por todo o arquivo.
   const audio = new CozyAudio();
 
+  /**
+   * Devolve a data URL (PNG 16×16) do ícone de um item, gerando-a no WASM na primeira vez.
+   *
+   * Ponte JS↔WASM: `render_item_icon` pinta o ícone num buffer do Rust (`Game::icon_buf`,
+   * 256 pixels `u32`) e devolve o ponteiro. Em little-endian cada `u32` montado por `rgba()`
+   * fica na memória como bytes R, G, B, A — exatamente o formato de `ImageData` —, então basta
+   * uma visão `Uint8ClampedArray` de 16·16·4 = 1024 bytes. A visão é *copiada* antes do uso
+   * porque o buffer é reaproveitado no próximo ícone.
+   *
+   * Ferramentas (itens 1–5) mudam de desenho conforme o nível, por isso a chave do cache inclui
+   * o nível atual (`state.toolLevels`); para os demais itens o nível é fixo em 1. O cache é
+   * esvaziado depois de compras e melhorias na loja.
+   *
+   * @param {number} itemId id do item (0 = slot vazio).
+   * @returns {string} data URL para `<img src>`, ou "" para o item 0.
+   */
   function getItemIconUrl(itemId) {
     if (!itemId) return "";
     const tier = (itemId >= 1 && itemId <= 5 && state) ? state.toolLevels[itemId - 1] : 1;
     const key = `${itemId}_${tier}`;
     if (iconCache.has(key)) return iconCache.get(key);
+    // Endereço (deslocamento em bytes na memória linear) do buffer de pixels do ícone.
     const ptr = wasm.render_item_icon(itemId);
     const bytes = new Uint8ClampedArray(wasm.memory.buffer, ptr, 16 * 16 * 4);
     const imgData = new ImageData(new Uint8ClampedArray(bytes), 16, 16);
     iconCtx.putImageData(imgData, 0, 0);
+    // Codifica a tela auxiliar como PNG em base64, de forma síncrona.
     const url = iconCanvas.toDataURL();
     iconCache.set(key, url);
     return url;
   }
 
+  /**
+   * Devolve a data URL (PNG 48×48) do retrato de um morador, com cache por (morador, humor).
+   *
+   * Mesmo protocolo de `getItemIconUrl`: `render_portrait` pinta em `Game::portrait_buf` e
+   * devolve o ponteiro; o JS copia 48·48·4 bytes RGBA para um `ImageData`.
+   *
+   * @param {number} npcId índice do morador (o mesmo de `state.npcs[i].id`).
+   * @param {number} [mood] expressão: 0 = boca reta, 1 = sorriso com bochechas (padrão),
+   *   2 = sorriso com um coraçãozinho. O diálogo escolhe pelos corações (<2, 2–5, ≥6).
+   * @returns {string} data URL para `<img src>`.
+   */
   function getPortraitUrl(npcId, mood = 1) {
     const key = `${npcId}_${mood}`;
     if (portraitCache.has(key)) return portraitCache.get(key);
@@ -223,6 +471,15 @@
     return url;
   }
 
+  /**
+   * Atualiza `state` com um retrato novo da simulação, em JSON.
+   *
+   * `build_ui_json` serializa dia, relógio, mapa, inventário, NPCs, habilidades etc. numa
+   * `String` do Rust (`Game::ui_json`) e devolve o ponteiro; `ui_json_len` dá o tamanho em
+   * *bytes* UTF-8 (acentos ocupam 2 bytes), que é o que a visão precisa. Custa uma
+   * serialização no Rust e um `JSON.parse` no JS, por isso o laço principal só chama isto a
+   * cada ~0,12 s; as ações do jogador chamam na hora para a UI refletir o efeito.
+   */
   function readStateFromWasm() {
     const ptr = wasm.build_ui_json();
     const len = wasm.ui_json_len();
@@ -230,6 +487,18 @@
     state = JSON.parse(raw);
   }
 
+  /**
+   * Grava o jogo atual no perfil ativo do `localStorage`.
+   *
+   * `export_save` gera o texto do save (formato em linhas `FAZ1|...`, `INV|...`, `MINE|...`,
+   * ver `src/save.rs`) e devolve o ponteiro; o JS decodifica e entrega a `saveStore.save`.
+   * Chamada no salvamento automático (a cada 20 s, ao esconder/fechar a aba, a cada manhã),
+   * pelo botão "Salvar" e depois de ações importantes (cozinhar, fabricar, mina, decoração).
+   * Efeito colateral: atualiza `saveError`.
+   *
+   * @returns {boolean} `true` se gravou; `false` sem jogo em andamento, sem armazenamento ou
+   *   se o navegador recusou (por exemplo, cota do `localStorage` esgotada).
+   */
   function saveToBrowser() {
     if (!wasm || !saveStore || !gameStarted) return false;
     try {
@@ -245,6 +514,21 @@
     }
   }
 
+  /**
+   * Carrega no WASM o save do perfil ativo (caminho JS → Rust da ponte).
+   *
+   * Passos: codifica o texto em UTF-8 (`TextEncoder`), pede ao Rust um buffer do tamanho
+   * exato (`alloc_import_buf`, que redimensiona um `Vec<u8>` e devolve o ponteiro), copia os
+   * bytes para a memória linear com `Uint8Array.set` e chama `import_save_buf(len)`, que valida
+   * o UTF-8 e aplica o save. A visão é criada só depois de `alloc_import_buf`, porque essa
+   * alocação pode fazer a memória crescer e invalidar visões antigas.
+   *
+   * Espera que `init_game` já tenha sido chamado (o save sobrescreve o jogo recém-criado).
+   * Efeito colateral: atualiza `saveError` em caso de exceção.
+   *
+   * @returns {boolean} `true` se o Rust aceitou; `false` sem save, com texto que não começa por
+   *   `FAZ1|` ou se a importação falhou.
+   */
   function loadFromBrowser() {
     if (!saveStore) return false;
     try {
@@ -260,16 +544,43 @@
     }
   }
 
+  /**
+   * Escapa os 5 caracteres especiais do HTML para inserir texto do usuário (nomes de fazenda,
+   * mensagens de erro) em `innerHTML` sem permitir injeção de marcação.
+   *
+   * @param {*} value qualquer valor; é convertido com `String`.
+   * @returns {string} texto seguro para HTML.
+   */
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   }
 
+  /**
+   * Mostra `message` no parágrafo de erro do menu sem redesenhar a tela inteira; também guarda
+   * em `menuMessage` para o próximo `renderGameMenu`.
+   *
+   * @param {string} message texto já pronto para o usuário.
+   */
   function showMenuError(message) {
     menuMessage = message;
     const el = menuContent.querySelector(".menu-error");
     if (el) el.textContent = message;
   }
 
+  /**
+   * Abre uma tela do menu em DOM e "congela" o jogo por trás dela.
+   *
+   * Zera a entrada no WASM (teclas, carretilha da pesca) e fecha os modais da simulação, para
+   * que nada continue "pressionado" enquanto o menu está aberto; torna o canvas e o HUD
+   * `inert` (sem foco nem clique). No menu de pausa o jogo aparece esmaecido ao fundo e a
+   * animação de título é parada; nas demais telas a animação é (re)iniciada. Por fim foca o
+   * primeiro botão habilitado, para navegação por teclado.
+   *
+   * Enquanto `menuMode` não é `null`, `frame` não chama `tick_game`: a simulação fica parada.
+   *
+   * @param {"title"|"pause"|"slots-new"|"slots-load"} mode tela a exibir.
+   * @param {"title"|"pause"} [origin] tela para onde "Voltar" retorna.
+   */
   function showMenu(mode, origin = "title") {
     menuMode = mode;
     menuOrigin = origin;
@@ -300,6 +611,12 @@
     menuContent.querySelector(".menu-button:not(:disabled)")?.focus();
   }
 
+  /**
+   * Fecha o menu e devolve o controle ao jogo (sem efeito se nenhum jogo foi iniciado).
+   *
+   * Reativa canvas e HUD, para a animação de título, limpa teclas presas e relê o estado para
+   * o HUD aparecer atualizado já no primeiro quadro.
+   */
   function resumeGame() {
     if (!gameStarted) return;
     menuMode = null;
@@ -313,6 +630,16 @@
     syncHud();
   }
 
+  /**
+   * Abre o perfil `id` e começa a jogar ("Continuar" ou "Jogar" num espaço de save).
+   *
+   * Sequência: salva o jogo em andamento (se houver) → seleciona o perfil → `init_game` zera a
+   * simulação → carrega o save do perfil, se existir. Um perfil sem save (recém-criado) começa
+   * um jogo novo e já grava o primeiro save. Qualquer falha vira mensagem no menu, e o menu
+   * continua aberto.
+   *
+   * @param {string} id identificador do perfil em `save-store.js`.
+   */
   function playProfile(id) {
     if (!saveStore) return showMenuError(saveError || "Saves indisponíveis neste navegador.");
     try {
@@ -327,6 +654,15 @@
     } catch (error) { showMenuError(error.message); }
   }
 
+  /**
+   * Cria um perfil novo no espaço `slot`, inicia um jogo do zero e grava o primeiro save.
+   *
+   * `saveStore.create` valida o nome (não vazio, único) e o espaço (livre); erros aparecem no
+   * menu.
+   *
+   * @param {string} name nome da fazenda digitado (cortado em 24 caracteres pelo repositório).
+   * @param {number} slot índice do espaço de save (0–2).
+   */
   function createProfile(name, slot) {
     if (!saveStore) return showMenuError(saveError || "Saves indisponíveis neste navegador.");
     try {
@@ -339,12 +675,24 @@
     } catch (error) { showMenuError(error.message); }
   }
 
+  /**
+   * "Sair para o menu principal": salva e encerra o jogo atual. Se o save falhar, fica no
+   * menu de pausa mostrando o erro, para não perder progresso sem aviso.
+   */
   function leaveToTitle() {
     if (gameStarted && !saveToBrowser()) return showMenuError(saveError);
     gameStarted = false;
     showMenu("title");
   }
 
+  /**
+   * Apaga de vez o perfil `id` e seu save (chamada só depois da confirmação na tela).
+   *
+   * Se o perfil apagado é o que está em jogo, o jogo é encerrado e volta-se ao título; a
+   * mensagem de sucesso é reatribuída depois de `showMenu`, que a limpa.
+   *
+   * @param {string} id identificador do perfil.
+   */
   function deleteProfile(id) {
     if (!saveStore) return showMenuError(saveError || "Saves indisponíveis neste navegador.");
     try {
@@ -361,15 +709,33 @@
     } catch (error) { showMenuError(`Não foi possível apagar o save: ${error.message}`); }
   }
 
+  /**
+   * Ação de "Voltar"/Esc no menu: das telas de espaços volta para a origem (título ou pausa);
+   * na pausa, retoma o jogo; no título não faz nada.
+   */
   function menuBack() {
     if (menuMode === "slots-new" || menuMode === "slots-load") showMenu(menuOrigin);
     else if (menuMode === "pause") resumeGame();
   }
 
+  /**
+   * Redesenha o conteúdo do menu (`#menu-content`) conforme `menuMode`.
+   *
+   * * "title": Continuar / Iniciar jogo / Carregar;
+   * * "pause": Continuar / Salvar / Carregar outro / Sair;
+   * * "slots-new" e "slots-load": a lista de espaços (pelo menos `SLOT_LIMIT` = 3, ou mais se
+   *   houver saves antigos em espaços além do terceiro), com jogar, apagar (com confirmação) e
+   *   o formulário de nome nos espaços vazios.
+   *
+   * Monta o HTML com template strings; todo texto vindo do usuário passa por `escapeHtml`. Os
+   * botões não recebem manipuladores próprios: um único ouvinte de clique em `menuContent`
+   * (delegação de eventos) lê `data-menu-action`. Não faz nada antes de o WASM carregar.
+   */
   function renderGameMenu() {
     if (!wasm) return;
     const profiles = saveStore ? saveStore.list() : [];
     const active = saveStore?.active();
+    // Perfil do botão "Continuar": o ativo, se tiver save; senão o save mais recente.
     const resumable = profiles.find((p) => p.id === active?.id && p.hasSave)
       || [...profiles].filter((p) => p.hasSave).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     if (menuMode === "title") {
@@ -395,7 +761,9 @@
         </div><p class="menu-error" role="alert">${escapeHtml(menuMessage)}</p>`;
       return;
     }
+    // "slots-new" oferece criar em espaços vazios; "slots-load" só lista o que tem save.
     const isNew = menuMode === "slots-new";
+    // Número de espaços exibidos: 3, ou mais se algum perfil antigo ocupa um espaço além disso.
     const total = Math.max(FazendinhaSaves.SLOT_LIMIT, ...profiles.map((p) => p.slot + 1));
     const slots = Array.from({ length: total }, (_, index) => {
       const profile = profiles.find((p) => p.slot === index);
@@ -422,6 +790,10 @@
     menuContent.querySelector("#menu-create-form input")?.focus();
   }
 
+  // Delegação de eventos do menu: um único ouvinte no contêiner atende todos os botões, mesmo
+  // os recriados a cada `renderGameMenu`. `closest` sobe do elemento clicado (pode ser o
+  // `<span>` de dica dentro do botão) até o botão com `data-menu-action`. O clique também serve
+  // de gesto do usuário para liberar o áudio (`audio.ensure`).
   menuContent.addEventListener("click", (event) => {
     const button = event.target.closest("[data-menu-action]");
     if (!button || button.disabled || !wasm) return;
@@ -438,12 +810,20 @@
     else if (action === "save") showMenuError(saveToBrowser() ? "Fazenda salva neste navegador." : saveError);
     else if (action === "title") leaveToTitle();
   });
+  // Envio do formulário "nome da fazenda" num espaço vazio. `preventDefault` impede o
+  // comportamento padrão do `<form>` (recarregar a página).
   menuContent.addEventListener("submit", (event) => {
     if (event.target.id !== "menu-create-form") return;
     event.preventDefault();
     createProfile(new FormData(event.target).get("name"), Number(event.target.dataset.slot));
   });
 
+  /**
+   * Desenha a amizade como 10 corações em emoji (cheios até `hearts`, o resto vazios).
+   *
+   * @param {number} hearts corações de amizade, 0–10.
+   * @returns {string} texto com 10 emojis.
+   */
   function formatHearts(hearts) {
     let out = "";
     for (let i = 0; i < 10; i++) {
@@ -452,8 +832,23 @@
     return out;
   }
 
-  // --- HUD Updates ---
+  // ---- HUD (painéis fixos sobre o canvas) ----
+
+  // Assinatura do conteúdo da barra rápida (slot selecionado, níveis das ferramentas e os 10
+  // primeiros itens). A barra só é reconstruída quando ela muda.
   let lastHotbarSig = "";
+  /**
+   * Copia o `state` atual para o HUD em DOM e, no fim, sincroniza os modais.
+   *
+   * Atualiza: nome da fazenda e do mapa (com o andar na mina), níveis de habilidade, bônus de
+   * comida, painel da mina, data/estação/clima/hora, ouro (e ouro pendente da caixa de envio,
+   * pago na manhã seguinte), barras de energia e água, aviso (toast), dica de contexto e a
+   * barra rápida de 10 slots. Chamada a cada ~0,12 s pelo laço principal e logo após cada ação
+   * do jogador. Textos simples usam `textContent` (seguro e mais barato que `innerHTML`).
+   *
+   * A barra rápida é recriada só quando sua assinatura muda: sem isso, 10 células com `<img>` e
+   * ouvintes de clique seriam refeitas ~8 vezes por segundo sem necessidade.
+   */
   function syncHud() {
     if (!state) return;
 
@@ -463,6 +858,8 @@
       document.getElementById("hud-level").textContent = `🌱 Cultivo ${state.skills[0].level} · 🎣 Pesca ${state.skills[1].level} · 🍳 Culinária ${state.skills[2].level} · ⛏️ Mineração ${state.skills[3].level} · ✨ ${state.skillPoints} ponto${state.skillPoints === 1 ? "" : "s"}`;
     }
     const foodBuff = document.getElementById("hud-food-buff");
+    // Rótulos indexados por `state.buffKind` = constantes `BUFF_*` de `src/cooking.rs`
+    // (0 nenhum, 1 vigor, 2 colheita, 3 pesca, 4 velocidade, 5 mineração).
     const buffNames = ["", "💪 Vigor", "🌾 Colheita", "🎣 Reflexos", "👟 Passo leve", "⛏️ Garimpo"];
     foodBuff.hidden = !state.buffKind || !state.buffMinutes;
     if (!foodBuff.hidden) foodBuff.textContent = `${buffNames[state.buffKind] || "Bônus"} · ${state.buffMinutes} min`;
@@ -470,6 +867,8 @@
     mineHud.hidden = state.mapIdx !== 9;
     if (!mineHud.hidden) mineHud.textContent = `⛏️ ${state.mineBiome} · Rochas ${Math.min(state.mineBroken, state.mineNeeded)}/${state.mineNeeded} · Profundidade máxima ${state.mineDeepest}`;
     if (saveStore) document.getElementById("btn-profiles").textContent = `👤 ${saveStore.active()?.name || "Saves"}`;
+    // Indexados por `Season` (0 Primavera, 1 Verão, 2 Outono, 3 Inverno) e por `Weather`
+    // (0 ensolarado, 1 brisa com pétalas, 2 chuva) de `src/types.rs`.
     const seasonIcons = ["🌸", "☀️", "🍂", "❄️"];
     const weatherIcons = ["☀️", "🌸", "🌧️"];
     document.getElementById("hud-season-icon").textContent = seasonIcons[state.seasonIdx] || "🌸";
@@ -487,7 +886,7 @@
       pendEl.hidden = true;
     }
 
-    // Energy & Water
+    // Energia e água do regador: altura das barras verticais em %, limitada a 0–100.
     const ePct = Math.max(0, Math.min(100, (state.energy / state.maxEnergy) * 100));
     const wPct = Math.max(0, Math.min(100, (state.water / state.maxWater) * 100));
     document.getElementById("bar-energy").style.height = `${ePct}%`;
@@ -495,7 +894,7 @@
     document.getElementById("txt-energy").textContent = state.energy;
     document.getElementById("txt-water").textContent = state.water;
 
-    // Toast
+    // Aviso temporário (toast): o texto e seu tempo de vida são controlados pelo Rust.
     const toastEl = document.getElementById("hud-toast");
     if (state.toast) {
       toastEl.hidden = false;
@@ -504,7 +903,7 @@
       toastEl.hidden = true;
     }
 
-    // Context Hint
+    // Dica de contexto ("E para conversar"...), escondida quando há qualquer janela aberta.
     const hintEl = document.getElementById("hud-hint");
     if (state.hint && state.activeShop === 0 && state.dialogueNpc < 0 && !customModal && !state.morning) {
       hintEl.hidden = false;
@@ -513,7 +912,7 @@
       hintEl.hidden = true;
     }
 
-    // Hotbar (10 slots)
+    // Barra rápida: os 10 primeiros slots da mochila (teclas 1–9 e 0 → índices 0–9).
     const hbSig =
       state.selected +
       "|" +
@@ -552,6 +951,7 @@
       }
     }
 
+    // Legenda do item na mão; ferramentas acima do nível Normal mostram o nível entre colchetes.
     const curItem = state.inv[state.selected];
     const lbl = document.getElementById("selected-item-label");
     if (curItem && curItem.id) {
@@ -565,10 +965,21 @@
     }
 
     syncModals();
+    // O atlas não é redesenhado a cada passo (a assinatura não inclui a posição); só o marcador
+    // do jogador é movido.
     if (customModal === "map") updateMapMarker(document.getElementById("modal-box"));
   }
 
-  // --- Rich Modals (Morning Summary, Dialogue + Gifting, 4 Shops, Backpack, Romance Journal, Map) ---
+  // ---- Janelas (modais): resumo da manhã, diálogo e presentes, 4 lojas, mochila, diário de
+  // ---- romances, habilidades, decoração, mina, cozinha, perfis e atlas.
+
+  /**
+   * Fecha qualquer janela: as do JS (`customModal`) e as da simulação (`close_modals` fecha
+   * loja, diálogo, resumo da manhã e cozinha no Rust — e recolhe a linha de pesca, se houver).
+   * Também cancela uma troca de slots em andamento e força o redesenho
+   * (`lastModalSignature = ""`). Note que as teclas de atalho (I, H, B...) também chamam
+   * `close_modals`, então abrir a mochila durante uma pescaria encerra a pescaria.
+   */
   function closeAllModals() {
     customModal = null;
     swapSource = null;
@@ -579,6 +990,27 @@
     syncHud();
   }
 
+  /**
+   * Decide qual janela deve estar aberta e a (re)desenha só quando seus dados mudaram.
+   *
+   * Algoritmo:
+   *
+   * ```text
+   * 1. modo = primeiro que valer, por prioridade:
+   *      manhã > diálogo > loja (shop_1..4) > cozinha (as quatro vêm do Rust, via `state`)
+   *      > customModal (janelas do JS)
+   * 2. sem modo → esconde o fundo escuro e sai
+   * 3. arrasto em andamento na mochila → sai (redesenhar cancelaria o arrasto)
+   * 4. sig = JSON só com os campos que aquele modo exibe
+   * 5. sig igual à anterior → sai (nada a redesenhar)
+   * 6. senão monta o HTML do modo e liga os botões
+   * ```
+   *
+   * É chamada por `syncHud` a cada ~0,12 s, então o passo 5 é o que impede o DOM de ser
+   * recriado o tempo todo (o que também apagaria o foco e a rolagem do usuário). O custo fixo
+   * por chamada é montar e comparar a string `sig`. Efeito colateral do modo "morning": salva
+   * o jogo (salvamento automático diário).
+   */
   function syncModals() {
     const backdrop = document.getElementById("modal-backdrop");
     const box = document.getElementById("modal-box");
@@ -596,9 +1028,11 @@
       return;
     }
 
-    // Replacing the grid during an HTML drag cancels the browser's drag operation.
+    // Substituir a grade durante um arrasto HTML5 cancelaria o arrasto no navegador.
     if (draggingSlot && mode === "bag") return;
 
+    // Assinatura do modal: campos que não se aplicam ao modo ficam `undefined` e são omitidos
+    // por `JSON.stringify`. O inventário entra sempre (quase todo modal mostra itens).
     const sig = JSON.stringify({
       mode,
       bagTab,
@@ -623,14 +1057,16 @@
     if (sig === lastModalSignature) return;
     lastModalSignature = sig;
     backdrop.hidden = false;
+    // Classes de tamanho/estilo da caixa para os modais mais largos (definidas em style.css).
     box.classList.toggle("skill-modal", mode === "skills");
     box.classList.toggle("mine-modal", mode === "mine");
     box.classList.toggle("atlas-modal", mode === "map");
     box.classList.toggle("decor-modal", mode === "decor");
     box.classList.toggle("kitchen-modal", mode === "kitchen");
 
+    // Resumo da manhã (o texto vem pronto do Rust, com vendas da véspera, clima etc.).
     if (mode === "morning") {
-      saveToBrowser(); // Auto-save every morning!
+      saveToBrowser(); // Salvamento automático a cada manhã.
       box.innerHTML = `
         <div class="modal-header">
           <h2>🌅 Novo Amanhecer na Fazenda Vale Verde!</h2>
@@ -649,10 +1085,14 @@
       return;
     }
 
+    // Caderno de receitas: aberto pelo fogão (Rust) ou pela tecla C (JS). Só se cozinha dentro
+    // da casa da fazenda (mapa 2, `MapId::Farmhouse`); fora dela o caderno é apenas consulta.
     if (mode === "kitchen") {
       const atHome = state.mapIdx === 2;
       const learned = state.cookingRecipes.filter((r) => r.learned).length;
       const cards = state.cookingRecipes.map((r) => {
+        // Botão habilitado só com receita aprendida, em casa e com todos os ingredientes. É só
+        // um atalho visual: `cook_recipe` refaz as verificações no Rust.
         const ready = r.learned && atHome && r.ingredients.every((c) => c.have >= c.qty);
         return `<article class="kitchen-card ${r.learned ? "learned" : "locked"}">
           <div class="kitchen-card-heading"><div class="kitchen-dish-icon">${r.learned ? `<img src="${getItemIconUrl(r.item)}" alt="" />` : "?"}</div>
@@ -667,7 +1107,11 @@
         <div class="modal-body kitchen-body"><div class="kitchen-intro"><div class="kitchen-stove">♨</div><div><b>Cozinha da Fazenda</b><p>Moradores compartilham segredos conforme a amizade cresce. Colha, cuide dos animais e cozinhe pratos que ajudam nas suas aventuras.</p><small>${atHome ? "Você está em casa. Ingredientes são retirados da mochila." : "Visite sua casa para preparar os pratos."}</small></div></div>
         <div class="kitchen-grid">${cards}</div><p class="kitchen-footnote">Use o prato na barra de itens para comer. Um bônus substitui o anterior e termina ao dormir.</p></div>`;
       box.querySelector("#m-close").onclick = closeAllModals;
+      // (No cartão, a duração do bônus soma 60 min quando o nó 7, "Tempero de Mestre", está
+      // aprendido — repetindo a regra do Rust só para exibir.)
       box.querySelectorAll(".kitchen-cook").forEach((button) => {
+        // `cook_recipe` devolve 1 em sucesso; só então vale salvar. Em ambos os casos o modal é
+        // forçado a redesenhar para refletir ingredientes gastos ou a mensagem de erro.
         button.onclick = () => {
           if (wasm.cook_recipe(Number(button.dataset.recipe))) {
             readStateFromWasm();
@@ -680,9 +1124,15 @@
       return;
     }
 
+    // Diálogo com um morador: retrato, fala, corações e (para pretendentes) a lista de
+    // presentes possíveis tirada da mochila.
     if (mode === "dialogue") {
       const npc = state.npcs[state.dialogueNpc];
+      // Expressão do retrato pela amizade: <2 corações boca reta, 2–5 sorriso, ≥6 com coração.
       const mood = npc.hearts >= 6 ? 2 : npc.hearts >= 2 ? 1 : 0;
+      // Itens presenteáveis: tudo a partir do id 30 (colheitas, produtos animais, peixes,
+      // pratos, Buquê 80, Pena Azul 81...). O teste explícito de 80 e 81 é redundante, pois
+      // ambos já são ≥ 30. `idx` guarda o slot original, que é o que `gift_dialogue_npc` recebe.
       const giftables = state.inv
         .map((s, idx) => ({ ...s, idx }))
         .filter((s) => s.id >= 30 || s.id === 80 || s.id === 81);
@@ -727,6 +1177,8 @@
         </div>
       `;
       box.querySelector("#m-close").onclick = closeAllModals;
+      // Entregar presente: o Rust aplica pontos de amizade, namoro/casamento e a nova fala;
+      // o modal se atualiza sozinho porque a fala entra na assinatura.
       box.querySelectorAll(".gift-pick-btn").forEach((btn) => {
         btn.onclick = () => {
           wasm.gift_dialogue_npc(Number(btn.dataset.slot));
@@ -737,6 +1189,7 @@
       return;
     }
 
+    // As demais janelas têm funções próprias. Lojas: "shop_1" … "shop_4" → id 1–4.
     if (mode.startsWith("shop_")) {
       renderVendorModal(box, Number(mode.split("_")[1]));
       return;
@@ -767,6 +1220,8 @@
       return;
     }
 
+    // Hoje nenhum código atribui `customModal = "profiles"` (o botão de perfis abre a tela de
+    // espaços do menu), então este ramo e `renderProfilesModal` não são alcançados.
     if (mode === "profiles") {
       renderProfilesModal(box);
       return;
@@ -777,6 +1232,15 @@
     }
   }
 
+  /**
+   * HTML da aba "Vender" (igual em todas as lojas): um cartão por slot da mochila com item
+   * vendável, com botões "Vender 1" e, se houver mais de um, "Tudo".
+   *
+   * Vendável = item a partir do id 10 (ferramentas 1–8 nunca entram) com preço de venda
+   * (`sell`) positivo. Os botões levam o índice do slot (`data-slot`), não o id do item.
+   *
+   * @returns {string} HTML da grade, ou um aviso se não houver nada para vender.
+   */
   function renderSellGridHtml() {
     const sellables = state.inv
       .map((s, idx) => ({ ...s, idx }))
@@ -810,6 +1274,11 @@
     </div>`;
   }
 
+  /**
+   * Liga os botões gerados por `renderSellGridHtml` a `shop_sell_slot(slot, vendeTudo)`.
+   *
+   * @param {HTMLElement} box a caixa do modal que contém a grade.
+   */
   function bindSellButtons(box) {
     box.querySelectorAll(".sell-btn").forEach((btn) => {
       btn.onclick = () => {
@@ -820,7 +1289,26 @@
     });
   }
 
+  /**
+   * Desenha a janela de uma das quatro lojas da Vila Mineral, aberta pelo Rust quando o
+   * jogador fala com o balconista (`state.activeShop`).
+   *
+   * Cada loja tem a aba "Comprar/Aprimorar" com conteúdo próprio e a aba "Vender" comum:
+   *
+   * * 1 Armazém do Jeff: as 12 sementes de `CROP_CATALOG`, vara de pesca, Buquê e Pena Azul;
+   * * 2 Rancho do Barley: galinha, vaca, ovelha, feno, ordenhadeira e tosquiadeira;
+   * * 3 Ferraria do Saibara: melhoria das 5 ferramentas (`TIER_COSTS`) e minério;
+   * * 4 Taverna do Doug: comidas prontas.
+   *
+   * Preços escritos no HTML são só texto: a cobrança real acontece no Rust
+   * (`shop_buy_item`, `shop_buy_animal`, `shop_upgrade_tool`), que recusa a compra sem ouro.
+   * Comprar ou melhorar esvazia `iconCache`, porque o desenho das ferramentas depende do nível.
+   *
+   * @param {HTMLElement} box caixa do modal.
+   * @param {number} shopId 1–4, o valor de `state.activeShop`.
+   */
   function renderVendorModal(box, shopId) {
+    // Por loja: retrato do balconista (`npcId` para `getPortraitUrl`), título e saudação.
     const vendorMap = {
       1: { npcId: 5, title: "🌱 Armazém Geral do Jeff • 12 Sementes & Romance", greet: "Temos todas as 12 sementes para sua fazenda! Culturas na estação ideal rendem +30% de ouro!" },
       2: { npcId: 6, title: "🐄 Rancho Yodel do Barley • Vacas, Galinhas & Ovelhas", greet: "Cuide bem das suas Vacas, Galinhas e Ovelhas! Dê carinho e Feno todos os dias!" },
@@ -833,7 +1321,8 @@
     if (shopTab === "sell") {
       bodyContent = renderSellGridHtml();
     } else if (shopId === 1) {
-      // General Store: 12 seeds + Bouquet + Blue Feather
+      // Armazém: 12 sementes (com selo de "estação ideal" para as da estação atual), vara de
+      // pesca, Buquê e Pena Azul. A quantidade comprada vai em `data-qty` (x1 ou x5).
       bodyContent = `
         <div class="shop-grid">
           ${CROP_CATALOG.map((c) => {
@@ -892,7 +1381,8 @@
           </div>
         </div>`;
     } else if (shopId === 2) {
-      // Ranch: Chicken, Cow, Sheep + Fodder + Milker + Shears
+      // Rancho: galinha, vaca e ovelha (`data-kind` 0/1/2 → `shop_buy_animal`), feno,
+      // ordenhadeira e tosquiadeira.
       bodyContent = `
         <div class="shop-grid">
           <div class="shop-card">
@@ -970,7 +1460,8 @@
           </div>
         </div>`;
     } else if (shopId === 3) {
-      // Blacksmith: Upgrade 5 Core Tools + Buy Ore
+      // Ferraria: melhoria das 5 ferramentas (próximo nível = `toolLevels[i] + 1`; no nível 5
+      // aparece "Mestre") e compra de minério.
       bodyContent = `
         <div class="shop-grid">
           ${TOOL_NAMES.map((tname, idx) => {
@@ -1011,7 +1502,8 @@
           </div>
         </div>`;
     } else {
-      // Tavern: Food & Gifts
+      // Taverna: pratos prontos que recuperam energia ou servem de presente. Lista fixa só
+      // para exibição (id do item, nome, preço em ouro, descrição).
       const foods = [
         { id: 70, name: "Pão Caseiro", price: 65, desc: "+35 Energia • Amado por Cliff!" },
         { id: 71, name: "Omelete Dourado", price: 120, desc: "+65 Energia • Amado por Ann e Cliff!" },
@@ -1064,6 +1556,8 @@
       </div>
     `;
 
+    // Os elementos acabaram de ser criados por `innerHTML`; agora recebem seus manipuladores.
+    // Trocar de aba zera a assinatura para forçar o redesenho imediato.
     box.querySelector("#m-close").onclick = closeAllModals;
     box.querySelector("#tab-buy").onclick = () => { shopTab = "buy"; lastModalSignature = ""; syncModals(); };
     box.querySelector("#tab-sell").onclick = () => { shopTab = "sell"; lastModalSignature = ""; syncModals(); };
@@ -1094,6 +1588,12 @@
     bindSellButtons(box);
   }
 
+  /**
+   * Diário de moradores (tecla R): os 5 pretendentes, com corações, local atual, presentes
+   * favoritos e biografia, e os 4 comerciantes. Só leitura: não tem botões de ação.
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderRomanceModal(box) {
     const romances = state.npcs.filter((n) => n.romance);
     const vendors = state.npcs.filter((n) => !n.romance);
@@ -1146,6 +1646,22 @@
     box.querySelector("#m-close").onclick = closeAllModals;
   }
 
+  /**
+   * Mochila (tecla I), com quatro abas: itens (24 slots, com troca), rebanho, guia das 12
+   * culturas e diário dos 8 peixes.
+   *
+   * Na aba de itens o jogador troca dois slots de dois jeitos:
+   *
+   * * **clique-clique**: o 1º clique marca `swapSource` (o slot fica destacado), o 2º chama
+   *   `finishSwap` no destino;
+   * * **arrastar e soltar** (HTML5 Drag and Drop): `dragstart` marca a origem e liga
+   *   `draggingSlot`; `dragover` precisa chamar `preventDefault` para o elemento aceitar o
+   *   soltar; `drop` conclui; `dragend` desfaz o destaque se o arrasto terminar fora de um slot.
+   *
+   * Depois da troca o slot de destino fica selecionado na mão (`select_slot`).
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderBagModal(box) {
     let tabHtml = "";
     if (bagTab === "inv") {
@@ -1182,6 +1698,7 @@
           ).join("")}
         </div>`;
     } else if (bagTab === "fish") {
+      // Quantos de cada peixe já foram pescados, na ordem de `FISH_CATALOG`.
       const counts = state.fishCaught || [0, 0, 0, 0, 0, 0, 0, 0];
       tabHtml = `
         <div class="shop-meta">Use a <b>Vara de Pesca (Slot 8)</b> no <b>Lago da Fazenda</b>, <b>Rio da Vila Mineral</b> ou <b>Fonte da Praça</b>!</div>
@@ -1240,6 +1757,13 @@
     box.querySelector("#bt-crops").onclick = () => { bagTab = "crops"; lastModalSignature = ""; syncModals(); };
     box.querySelector("#bt-fish").onclick = () => { bagTab = "fish"; lastModalSignature = ""; syncModals(); };
 
+    /**
+     * Conclui uma troca com destino `idx`: troca os slots no Rust e seleciona o destino. Se não
+     * havia origem, ou origem = destino, só cancela a seleção. Sempre relê o estado e força o
+     * redesenho da grade.
+     *
+     * @param {number} idx slot de destino (0–23).
+     */
     function finishSwap(idx) {
       if (swapSource === null || swapSource === idx) {
         swapSource = null;
@@ -1265,6 +1789,8 @@
           finishSwap(idx);
         }
       };
+      // Início do arrasto: slot vazio não arrasta. O `setData` com o índice é exigido por
+      // alguns navegadores (Firefox) para o arrasto começar; a troca em si usa `swapSource`.
       el.ondragstart = (e) => {
         const idx = Number(el.dataset.idx);
         if (!state.inv[idx].id) { e.preventDefault(); return; }
@@ -1274,6 +1800,7 @@
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", String(idx));
       };
+      // Por padrão um elemento recusa "soltar"; `preventDefault` aqui o torna alvo válido.
       el.ondragover = (e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
@@ -1285,6 +1812,8 @@
         draggingSlot = false;
         finishSwap(Number(el.dataset.idx));
       };
+      // Fim do arrasto em qualquer caso; se ninguém consumiu a origem (soltou fora de um slot),
+      // cancela a seleção. Depois de um `drop` bem-sucedido `swapSource` já é `null`.
       el.ondragend = () => {
         draggingSlot = false;
         if (swapSource !== null) {
@@ -1296,10 +1825,48 @@
     });
   }
 
+  /**
+   * Árvore de habilidades (tecla H): abas das 4 trilhas com barra de XP, os nós da trilha
+   * escolhida ligados por curvas e, na trilha de Cultivo, a oficina de fabricação.
+   *
+   * Cada nó tem três estados visuais: `unlocked` (aprendido), `available` (nível e
+   * pré-requisito atendidos; pode faltar ponto) e `locked`. O botão só fica habilitado com
+   * ponto disponível (`eligible`); o rótulo explica o que falta. O Rust (`unlock_skill`) refaz
+   * todas as verificações.
+   *
+   * A tela da árvore é mais larga que a janela e rola na horizontal: por roda/toque nativos,
+   * pelos botões ◀ ▶ (380 px por clique, rolagem suave) e arrastando com o mouse. O arrasto:
+   *
+   * ```text
+   * pointerdown (botão esquerdo do mouse)  → guarda x inicial e scrollLeft inicial
+   * pointermove: |dx| < 6 px e ainda não moveu → ignora (ainda pode ser um clique)
+   *              senão → captura o ponteiro e faz scrollLeft = inicial − dx
+   * pointerup/cancel → se arrastou, engole o próximo clique (fase de captura) para não
+   *                    "apertar" o botão sob o cursor ao soltar
+   * ```
+   *
+   * A posição de rolagem de cada trilha é guardada em `skillTreeScroll` e restaurada ao
+   * redesenhar. Aprender um nó ou fabricar um item salva o jogo.
+   *
+   * Barra de XP de cada trilha: mostra o progresso *dentro* do nível atual N,
+   * `(xp − início) / (nextXp − início)`, com `início = 25·(N−1)·N` — a mesma conta de
+   * `xp_for_level(N)` em `src/progression.rs` (nível 2 começa em 50 XP, nível 3 em 150, nível 4
+   * em 300...). No nível 10 (máximo) a barra fica cheia. A legenda da trilha 2 (Culinária)
+   * ainda diz "Cozinha em desenvolvimento", embora a cozinha já exista.
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderSkillsModal(box) {
     const icons = ["🌱", "🎣", "🍳", "⛏️"];
+    // Ícone de cada nó, indexado pelo id do nó (0–10).
     const techIcons = ["🌾", "💧", "🧺", "⚙️", "🎯", "🎁", "🐟", "🍲", "🔎", "🪜", "💎"];
     const visibleNodes = state.skillNodes.filter((node) => node.skill === skillTab);
+    // Ligações pré-requisito → nó como curvas de Bézier cúbicas em SVG:
+    //   M x1 y1                   ponto de partida: borda direita do cartão-pai, meia altura
+    //   C x1+70 y1, x2−70 y2,     dois pontos de controle 70 px "para dentro" na horizontal:
+    //                             a curva sai e chega na horizontal, formando um "S" suave
+    //     x2 y2                   ponto de chegada: borda esquerda do cartão-filho
+    // A cor segue o estado: ambos aprendidos, só o pai aprendido, ou bloqueado.
     const connections = visibleNodes.filter((node) => node.prerequisite >= 0).map((node) => {
       const parent = state.skillNodes[node.prerequisite];
       const [fromX, fromY] = skillNodePositions[parent.id];
@@ -1311,10 +1878,14 @@
     const nodes = visibleNodes.map((node) => {
       const [x, y] = skillNodePositions[node.id];
       const skill = state.skills[node.skill];
+      // Pré-requisito atendido (ou inexistente, `prerequisite = -1`).
       const prereq = node.prerequisite < 0 || state.skillNodes[node.prerequisite].unlocked;
+      // Pode clicar agora: tudo atendido e há pelo menos 1 ponto de habilidade.
       const eligible = !node.unlocked && state.skillPoints > 0 && skill.level >= node.level && prereq;
+      // Atenderia tudo se tivesse ponto (define o visual "available").
       const ready = !node.unlocked && skill.level >= node.level && prereq;
       const status = node.unlocked ? "unlocked" : ready ? "available" : "locked";
+      // Texto do botão: o primeiro motivo que impede o aprendizado, na ordem nível → requisito → ponto.
       const reason = node.unlocked ? "✓ Aprendida" : skill.level < node.level ? `Requer nível ${node.level}` : !prereq ? `Requer ${state.skillNodes[node.prerequisite].name}` : state.skillPoints === 0 ? "Falta 1 ponto" : "Aprender · 1 ponto";
       return `<article class="skill-tech-node ${status}" style="left:${x}px; top:${y}px;" aria-label="${node.name}: ${reason}">
         <div class="skill-tech-head"><span class="skill-tech-icon">${techIcons[node.id]}</span><div><div class="skill-tech-level">${skill.name} · Nível ${node.level}</div><div class="skill-tech-title">${node.name}</div></div></div>
@@ -1322,6 +1893,8 @@
         <button class="skill-tech-action skill-unlock" data-id="${node.id}" ${eligible ? "" : "disabled"}>${reason}</button>
       </article>`;
     }).join("");
+    // Cartões da oficina (só exibidos na trilha de Cultivo): cada receita exige o nó que a
+    // libera (`recipe.node`) e os materiais (`have` = quanto há na mochila, `qty` = exigido).
     const recipes = state.recipes.map((recipe) => {
       const unlocked = state.skillNodes[recipe.node].unlocked;
       const affordable = recipe.costs.every((cost) => cost.have >= cost.qty);
@@ -1366,11 +1939,17 @@
       };
     });
     const viewport = box.querySelector("#skill-tree-viewport");
+    // Índice congelado da trilha desenhada: o ouvinte de rolagem grava sempre na trilha certa,
+    // mesmo que `skillTab` mude antes de este elemento ser descartado.
     const currentSkillTab = skillTab;
     viewport.scrollLeft = skillTreeScroll[currentSkillTab];
     viewport.addEventListener("scroll", () => { skillTreeScroll[currentSkillTab] = viewport.scrollLeft; });
+    // Arrasto em curso: `{ pointerId, x: clientX inicial (px), scroll: scrollLeft inicial (px),
+    // moved: já passou do limiar de 6 px }`, ou `null`.
     let drag = null;
+    // `true` logo após um arrasto, para engolir o clique que o navegador dispara ao soltar.
     let suppressClick = false;
+    // Só mouse com botão esquerdo: toque e caneta já rolam nativamente pelo `overflow`.
     viewport.addEventListener("pointerdown", (event) => {
       if (event.pointerType !== "mouse" || event.button !== 0) return;
       drag = { pointerId: event.pointerId, x: event.clientX, scroll: viewport.scrollLeft, moved: false };
@@ -1379,12 +1958,16 @@
       if (!drag || drag.pointerId !== event.pointerId) return;
       const distance = event.clientX - drag.x;
       if (!drag.moved && Math.abs(distance) < 6) return;
+      // Capturar o ponteiro faz os próximos `pointermove`/`pointerup` chegarem aqui mesmo com
+      // o cursor fora do elemento.
       if (!drag.moved) viewport.setPointerCapture(event.pointerId);
       drag.moved = true;
       viewport.classList.add("dragging");
       viewport.scrollLeft = drag.scroll - distance;
       event.preventDefault();
     });
+    // Fim do arrasto. A trava de clique é desfeita na próxima volta do laço de eventos
+    // (`setTimeout` 0), caso o navegador não chegue a disparar o clique.
     const endDrag = () => {
       if (drag?.moved) {
         suppressClick = true;
@@ -1395,6 +1978,8 @@
     };
     viewport.addEventListener("pointerup", endDrag);
     viewport.addEventListener("pointercancel", endDrag);
+    // Ouvinte na fase de *captura* (3º argumento `true`): roda antes de o clique chegar aos
+    // botões dos nós e pode cancelá-lo.
     viewport.addEventListener("click", (event) => {
       if (!suppressClick) return;
       event.preventDefault();
@@ -1422,7 +2007,19 @@
     });
   }
 
+  /**
+   * Ateliê de decoração (tecla B): compra de peças para o jardim e para dentro de casa,
+   * reforma da casa (3 níveis) e cor do telhado (3 estilos).
+   *
+   * A colocação das peças acontece no mundo (equipa-se a peça e clica-se num espaço livre);
+   * aqui só se compra. Cada ação chama o Rust (`buy_decoration`, `upgrade_house`,
+   * `set_house_style`), relê o estado e salva.
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderDecorModal(box) {
+    // Catálogo exibido: id do item, nome, área onde pode ser colocado, preço em ouro e quantas
+    // peças vêm por compra. Preço e quantidade espelham `decor_offer` em `src/progression.rs`.
     const offers = [
       { id: 120, name: "Caminho de Pedra", area: "Fazenda", price: 35, count: 5 },
       { id: 121, name: "Cerca de Jardim", area: "Fazenda", price: 45, count: 3 },
@@ -1431,6 +2028,8 @@
       { id: 124, name: "Vaso de Flores", area: "Casa", price: 95, count: 1 },
       { id: 125, name: "Luminária Aconchegante", area: "Casa", price: 150, count: 1 },
     ];
+    // Preço da próxima reforma em ouro pelo nível atual (0 → 300, 1 → 800), como em
+    // `Game::upgrade_house`; `undefined` no nível 2 (máximo), o que desabilita o botão.
     const upgradePrice = [300, 800][state.houseLevel];
     box.innerHTML = `
       <div class="modal-header"><h2>🎨 Ateliê de Decoração</h2><button class="close-btn" id="m-close">Fechar (Esc)</button></div>
@@ -1461,8 +2060,20 @@
     });
   }
 
+  /**
+   * Painel da mina (tecla G): profundidade alcançada, guia rápido e o elevador.
+   *
+   * O elevador só funciona na Montanha da Mina (mapa 10) ou dentro da mina (mapa 9). Os
+   * andares oferecidos são a entrada (1) e todo múltiplo de 5 até o mais fundo já alcançado
+   * (`mineDeepest`) — os "pontos do elevador". `mine_travel(andar)` devolve 1 se a viagem
+   * aconteceu (o Rust recusa andar não descoberto); `mine_travel(0)` sai da mina para a
+   * montanha. Viajar fecha o painel e salva.
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderMineModal(box) {
     const canTravel = state.mapIdx === 10 || state.mapIdx === 9;
+    // Andares do elevador: 1, 5, 10, 15, … ≤ mineDeepest.
     const checkpoints = [1];
     for (let floor = 5; floor <= state.mineDeepest; floor += 5) checkpoints.push(floor);
     box.innerHTML = `
@@ -1496,6 +2107,16 @@
     };
   }
 
+  /**
+   * Janela antiga de perfis dentro do jogo: lista as fazendas, troca de fazenda e cria uma nova.
+   *
+   * Hoje não é alcançada (nenhum código abre `customModal = "profiles"`; o botão "👤" leva à
+   * tela de espaços do menu, que faz o mesmo papel). Ao trocar, salva o jogo atual, seleciona o
+   * outro perfil, reinicia a simulação (`init_game`) e carrega o save dele. Ao criar, usa o
+   * primeiro espaço livre (sem passar `slot`).
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderProfilesModal(box) {
     const active = saveStore.active();
     const profiles = saveStore.list();
@@ -1544,6 +2165,22 @@
     };
   }
 
+  /**
+   * Atlas ilustrado (tecla M): o mapa desenhado por `map-art.js`, o marcador "VOCÊ" e o atalho
+   * "Dormir agora".
+   *
+   * O atlas é pintado uma vez num `<canvas>` de 528×204 px (`FazendinhaMapArt.WIDTH/HEIGHT`)
+   * escalado pelo CSS; o marcador é um `<div>` posicionado em porcentagem por cima dele (ver
+   * `updateMapMarker`), então não é preciso repintar o mapa quando o jogador anda. Em telas
+   * estreitas o atlas rola na horizontal; a rolagem inicial centraliza o jogador:
+   *
+   * ```text
+   * scrollLeft = (x / WIDTH) · scrollWidth − clientWidth / 2
+   *              └ posição do jogador em px da tela ┘   └ metade da janela visível ┘
+   * ```
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function renderMapModal(box) {
     box.innerHTML = `
       <div class="modal-header">
@@ -1574,6 +2211,8 @@
     const spot = FazendinhaMapArt.locate(state);
     atlasScroll.scrollLeft = spot.x / FazendinhaMapArt.WIDTH * atlasScroll.scrollWidth - atlasScroll.clientWidth / 2;
     box.querySelector("#m-close").onclick = closeAllModals;
+    // Dormir pelo atlas encerra o dia de onde o jogador estiver (`advance_day(false)`, sem
+    // desmaio); o resumo da manhã seguinte aparece via `state.morning`.
     box.querySelector("#btn-sleep-shortcut").onclick = () => {
       customModal = null;
       wasm.sleep_now();
@@ -1582,6 +2221,17 @@
     };
   }
 
+  /**
+   * Move o marcador "VOCÊ" do atlas para a posição atual e destaca a região correspondente.
+   *
+   * `FazendinhaMapArt.locate` converte (mapa, posição em pixels da simulação) para pixels do
+   * atlas; dividir por `WIDTH`/`HEIGHT` dá uma fração 0–1 usada como `left/top` em %, o que
+   * mantém o marcador no lugar certo qualquer que seja a escala do canvas na tela. Chamada ao
+   * abrir o atlas e por `syncHud` a cada ~0,12 s enquanto ele estiver aberto. Sem atlas na
+   * caixa (outro modal aberto) não faz nada.
+   *
+   * @param {HTMLElement} box caixa do modal.
+   */
   function updateMapMarker(box) {
     const marker = box.querySelector("#atlas-player");
     if (!marker || !state) return;
@@ -1595,13 +2245,38 @@
     if (!floor.hidden) floor.textContent = `ANDAR ${state.mineFloor} / 100`;
   }
 
-  // --- Input Handling ---
+  // ---- Entrada (teclado, mouse e roda) ----
+  //
+  // Modelo: o movimento é *estado* (quais teclas estão pressionadas agora), enviado ao Rust como
+  // uma máscara de bits a cada mudança; ações (usar ferramenta, interagir, abrir janela) são
+  // *eventos*, enviados uma vez por toque de tecla ou clique. O Rust lê a máscara a cada
+  // `tick_game`.
+
+  // Códigos físicos (`KeyboardEvent.code`, ex.: "KeyW", "ArrowUp") das teclas pressionadas
+  // agora que não foram tratadas como atalho; só as de movimento entram na máscara. `code`
+  // descreve a posição física da tecla, não a letra impressa nela: em qualquer layout o
+  // movimento fica no mesmo lugar da mão.
   const keys = new Set();
+  // Carretilha da pesca: segurada pela barra de espaço e/ou pelo botão do mouse. São duas
+  // variáveis para que soltar um não solte o outro.
   let reelByKey = false;
   let reelByMouse = false;
+  /** Envia ao Rust se a carretilha está segurada (1) ou solta (0) no minijogo de pesca. */
   function updateReelHold() {
     if (wasm) wasm.set_reel_hold(reelByKey || reelByMouse ? 1 : 0);
   }
+  /**
+   * Converte as teclas de movimento pressionadas numa máscara de 4 bits e a envia ao Rust.
+   *
+   * ```text
+   * bit 0 (1) = cima    W ou ↑        bit 2 (4) = esquerda  A ou ←
+   * bit 1 (2) = baixo   S ou ↓        bit 3 (8) = direita   D ou →
+   * ```
+   *
+   * Diagonais são a soma (ex.: 2 + 8 = 10 = baixo-direita); `Game::input_mask` em
+   * `src/world/mod.rs` usa a mesma convenção. Chamada a cada `keydown`/`keyup` e ao perder o
+   * foco da janela.
+   */
   function updateInputMask() {
     let mask = 0;
     if (keys.has("KeyW") || keys.has("ArrowUp")) mask |= 1;
@@ -1611,6 +2286,19 @@
     if (wasm) wasm.set_input(mask);
   }
 
+  // Teclado. Ordem de tratamento:
+  //   1. digitando num campo de texto (nome da fazenda): só Esc é tratado;
+  //   2. setas e espaço nunca rolam a página;
+  //   3. com o menu aberto: só Esc ("Voltar");
+  //   4. sem jogo em andamento: nada;
+  //   5. Esc fecha a janela aberta ou, se não houver, abre o menu de pausa;
+  //   6. atalhos de janela: I mochila, H habilidades, B decoração, C cozinha, R romances,
+  //      M mapa, G mina (abre ou fecha a mesma janela; `e.repeat` evita alternar sem parar
+  //      com a tecla segurada — R e M não fazem essa checagem);
+  //   7. 1–9 e 0 escolhem o slot da barra rápida (0 → slot 10, índice 9);
+  //   8. E interage (ou fecha a janela do JS); Espaço usa o item da mão ou, pescando
+  //      (modo 3), segura a carretilha;
+  //   9. qualquer outra tecla entra em `keys` (movimento).
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement) {
       if (e.code === "Escape") {
@@ -1688,6 +2376,8 @@
       syncHud();
       return;
     }
+    // "Digit1"…"Digit0" = fileira numérica de cima (o teclado numérico gera "Numpad*" e cai
+    // no caso genérico do fim).
     if (e.code.startsWith("Digit")) {
       const d = Number(e.code.replace("Digit", ""));
       const slot = d === 0 ? 9 : d - 1;
@@ -1706,6 +2396,9 @@
       }
       return;
     }
+    // Espaço: no minijogo de pesca (modo 3 = `FishingMode::Reeling`) é "segurar" — as repetições
+    // automáticas da tecla só reafirmam o estado. Fora dele é um toque: fecha manhã/diálogo ou
+    // usa o item da mão (`press_action`: ferramenta, semente, comida, lançar/fisgar a linha).
     if (e.code === "Space") {
       if (wasm && wasm.fishing_mode() === 3) {
         reelByKey = true;
@@ -1727,6 +2420,7 @@
     updateInputMask();
   });
 
+  // Soltar espaço solta a carretilha; soltar qualquer tecla a remove do conjunto de movimento.
   window.addEventListener("keyup", (e) => {
     if (e.code === "Space") {
       reelByKey = false;
@@ -1736,11 +2430,14 @@
     updateInputMask();
   });
 
+  // Na janela inteira (não só no canvas): soltar o botão em qualquer lugar solta a carretilha.
   window.addEventListener("mouseup", () => {
     reelByMouse = false;
     updateReelHold();
   });
 
+  // Ao perder o foco (Alt+Tab, clique fora), o navegador não envia `keyup` das teclas que
+  // estavam seguradas; sem esta limpeza o personagem continuaria andando sozinho.
   window.addEventListener("blur", () => {
     reelByKey = false;
     reelByMouse = false;
@@ -1749,11 +2446,31 @@
     updateInputMask();
   });
 
+  /**
+   * Converte a posição do mouse (px CSS da janela) em pixel da tela do jogo (0–479, 0–269).
+   *
+   * O canvas ocupa a janela inteira com `object-fit: contain`: a imagem 16:9 é ampliada até
+   * caber e o resto vira faixa vazia ("letterbox") nas laterais ou em cima/embaixo. Por isso
+   * não basta dividir pelo tamanho do elemento:
+   *
+   * ```text
+   * aspecto da imagem = 480/270 ≈ 1,78
+   * janela mais larga que a imagem → drawW = altura·1,78, faixas laterais offX = (largura−drawW)/2
+   * janela mais alta  que a imagem → drawH = largura/1,78, faixas em cima/embaixo offY = (altura−drawH)/2
+   * sx = ⌊(clientX − rect.left − offX) / drawW · 480⌋   (idem para sy com 270)
+   * ```
+   *
+   * Clicar numa faixa vazia dá coordenadas fora da faixa válida (negativas ou ≥ 480/270); quem
+   * chama deve filtrar. `scaleX`/`scaleY` são calculados mas não usados.
+   *
+   * @param {MouseEvent} e evento com `clientX`/`clientY`.
+   * @returns {{sx: number, sy: number}} pixel da tela do jogo (pode estar fora da tela).
+   */
   function eventToPixel(e) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = 480 / rect.width;
     const scaleY = 270 / rect.height;
-    // Account for object-fit: contain letterboxing!
+    // Compensa as faixas vazias de `object-fit: contain` (letterbox).
     const aspectCanvas = 480 / 270;
     const aspectRect = rect.width / rect.height;
     let drawW = rect.width;
@@ -1772,12 +2489,19 @@
     return { sx, sy };
   }
 
+  // Passar o mouse: o Rust converte o pixel da tela em tile do mundo (somando a câmera) para
+  // desenhar o realce do tile sob o cursor; fora da tela o realce some.
   canvas.addEventListener("mousemove", (e) => {
     if (!wasm || menuMode) return;
     const { sx, sy } = eventToPixel(e);
     wasm.set_hover_pixel(sx, sy);
   });
 
+  // Clique no mundo. Na pesca o botão esquerdo tem papel próprio: no minijogo (modo 3) segura a
+  // carretilha; com a linha na água (1 = esperando, 2 = mordeu) equivale a `press_action`
+  // (fisgar ou recolher). Fora da pesca, o clique vira `click_canvas(sx, sy, direito?)`, e o
+  // Rust (`Game::click_world`) decide a ação pelo que está sob o clique — morador, animal ou
+  // tile —; em geral o botão direito interage e o esquerdo usa o item da mão.
   canvas.addEventListener("mousedown", (e) => {
     if (!wasm || menuMode) return;
     audio.ensure();
@@ -1794,12 +2518,15 @@
       return;
     }
     const { sx, sy } = eventToPixel(e);
+    // Clique nas faixas vazias do letterbox: ignorado.
     if (sx < 0 || sy < 0 || sx >= 480 || sy >= 270) return;
     wasm.click_canvas(sx, sy, e.button === 2 ? 1 : 0);
     readStateFromWasm();
     syncHud();
   });
 
+  // O widget de pesca fica por cima do canvas; sem este ouvinte, clicar nele não seguraria a
+  // carretilha. `preventDefault` evita seleção de texto/arrasto da imagem do peixe.
   document.getElementById("fishing-widget").addEventListener("mousedown", (e) => {
     if (e.button === 0 && wasm && wasm.fishing_mode() === 3) {
       e.preventDefault();
@@ -1808,6 +2535,25 @@
     }
   });
 
+  /**
+   * Atualiza o widget do minijogo de pesca (coluna d'água, barra verde, peixe, baú e
+   * progresso) a partir dos getters numéricos do WASM. Chamada por `frame` a cada quadro —
+   * aqui 60 Hz importam, porque peixe e barra se movem continuamente.
+   *
+   * Todas as posições chegam como frações 0–1 da altura da coluna (0 = fundo) e viram
+   * `bottom`/`height` em %. Não usa o JSON de estado: cada getter é uma chamada barata que
+   * devolve um `f32`, sem serializar nada.
+   *
+   * * `fishing_bar_pos`/`fishing_bar_size`: base e altura da barra de captura;
+   * * `fishing_fish_pos`: altura do peixe. "Peixe na barra" usa a mesma folga de ±0,03 que o
+   *   Rust (`src/world/fishing.rs`) para encher o progresso;
+   * * `fishing_progress`: 0–1; a barra lateral nunca fica abaixo de 2% para continuar visível;
+   * * `fishing_treasure_state`: −1 = sem baú, 2 = baú já pego (mostra ✨), senão a altura do
+   *   baú (0–1);
+   * * `fishing_fish_item`: id do item do peixe (90–97), para o ícone.
+   *
+   * Fora do modo 3 apenas esconde o widget.
+   */
   function syncFishingWidget() {
     const widget = document.getElementById("fishing-widget");
     const mode = wasm.fishing_mode();
@@ -1826,11 +2572,14 @@
     const barEl = document.getElementById("fish-catch-bar");
     barEl.style.bottom = `${barPos * 100}%`;
     barEl.style.height = `${barSize * 100}%`;
+    // Só muda a cor da barra (classe CSS); a regra de captura em si roda no Rust.
     const onFish = fishPos >= barPos - 0.03 && fishPos <= barPos + barSize + 0.03;
     barEl.classList.toggle("on-fish", onFish);
 
     const fishEl = document.getElementById("fish-target-icon");
     const iconUrl = getItemIconUrl(fishItem);
+    // Troca o `src` só quando o peixe muda: reatribuir a mesma data URL a cada quadro faria o
+    // navegador reprocessar a imagem à toa.
     if (fishEl.dataset.src !== iconUrl) {
       fishEl.src = iconUrl;
       fishEl.dataset.src = iconUrl;
@@ -1838,6 +2587,7 @@
     fishEl.style.bottom = `${fishPos * 100}%`;
 
     const trEl = document.getElementById("fish-treasure");
+    // Baú: −1 sem baú; > 1,5 (o Rust usa 2,0) já capturado; senão a altura atual (0–1).
     if (tState < 0) {
       trEl.hidden = true;
     } else if (tState > 1.5) {
@@ -1852,18 +2602,25 @@
     document.getElementById("fish-prog-fill").style.height = `${Math.max(2, prog * 100)}%`;
   }
 
+  // O botão direito é ação de jogo (interagir), nunca o menu de contexto do navegador.
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  // Roda do mouse percorre a barra rápida (para baixo = próximo slot), com volta circular
+  // entre 0 e 9. Ignorada com menu, janela do JS ou loja abertos (onde a roda deve rolar a
+  // janela).
   window.addEventListener("wheel", (e) => {
     if (!wasm || menuMode || customModal || (state && state.activeShop > 0)) return;
     const dir = e.deltaY > 0 ? 1 : -1;
+    // `+ 10` antes do `% 10` evita resto negativo quando `selected + dir` = −1.
     const next = ((state ? state.selected : 0) + dir + 10) % 10;
     wasm.select_slot(next);
     readStateFromWasm();
     syncHud();
   });
 
-  // Top-left buttons
+  // Botões do painel superior esquerdo: equivalem aos atalhos de teclado. Cada um alterna sua
+  // janela do JS, fecha as janelas da simulação (`close_modals`) e força a sincronização.
+  // Também liberam o áudio (`audio.ensure`), por serem gestos do usuário.
   document.getElementById("btn-bag").onclick = () => {
     audio.ensure();
     customModal = customModal === "bag" ? null : "bag";
@@ -1913,6 +2670,7 @@
     readStateFromWasm();
     syncHud();
   };
+  // "👤 Saves": abre a lista de fazendas do menu; "Voltar" leva ao menu de pausa.
   document.getElementById("btn-profiles").onclick = () => {
     if (!saveStore) return;
     showMenu("slots-load", "pause");
@@ -1922,6 +2680,9 @@
     const on = audio.toggle();
     e.currentTarget.textContent = on ? "🎵 Som: ON" : "🔇 Som: OFF";
   };
+  // Salvar manual: som de moeda no sucesso e um aviso no toast do HUD por 2,2 s. Observação:
+  // enquanto o jogo roda, `syncHud` (a cada ~0,12 s) esconde o toast quando `state.toast`
+  // está vazio, então este aviso pode sumir bem antes dos 2,2 s.
   document.getElementById("btn-save").onclick = () => {
     audio.ensure();
     const saved = saveToBrowser();
@@ -1932,7 +2693,24 @@
     setTimeout(() => { toastEl.hidden = true; }, 2200);
   };
 
-  // --- Boot WebAssembly Engine & Main 60 FPS Loop ---
+  // ---- Inicialização do WebAssembly e laço principal ----
+
+  /**
+   * Carrega o WASM, prepara o armazenamento local, mostra o menu e inicia o laço de quadros.
+   *
+   * 1. `instantiateStreaming` compila o binário enquanto ele ainda está sendo baixado; exige
+   *    que o servidor responda com `Content-Type: application/wasm`. Se falhar (servidor
+   *    simples com outro MIME, por exemplo), baixa de novo como `ArrayBuffer` e usa
+   *    `instantiate`. O objeto de importações é vazio: o Rust não chama funções do JS.
+   * 2. `init_game` cria a simulação (necessária para desenhar ícones no menu).
+   * 3. Abre o repositório de saves; se o `localStorage` falhar, o jogo continua sem saves.
+   * 4. Registra os salvamentos automáticos: ao esconder ou fechar a aba (`visibilitychange`,
+   *    `pagehide` — preferidos a `unload`, que nem sempre dispara) e a cada 20 s de relógio
+   *    real enquanto houver um jogo iniciado (inclusive com o menu de pausa aberto).
+   * 5. Agenda `frame` com `requestAnimationFrame`.
+   *
+   * Erros de carregamento são mostrados no menu pelo `.catch` no fim do arquivo.
+   */
   async function boot() {
     const resp = await fetch(WASM_URL);
     let result;
@@ -1959,9 +2737,34 @@
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveToBrowser(); });
     setInterval(() => { if (gameStarted) saveToBrowser(); }, 20000);
 
+    // Carimbo (ms, `performance.now`) do quadro anterior, para medir o `dt`.
     let lastTs = performance.now();
+    // Segundos acumulados desde a última sincronização do HUD.
     let uiTimer = 0;
 
+    /**
+     * Um quadro do jogo, agendado por `requestAnimationFrame` (o navegador chama antes de
+     * pintar a tela, tipicamente 60 vezes por segundo, e pausa em abas ocultas).
+     *
+     * ```text
+     * dt = min(0,05 s, (ts − tsAnterior) / 1000)
+     * menu aberto ou sem jogo → só reagenda (simulação parada)
+     * tick_game(dt)                    avança relógio, movimento, pesca, NPCs...
+     * enquanto pop_sfx() ≠ 0: toca     esvazia a fila circular (16 posições) de sons do Rust
+     * render_frame() → putImageData    copia 480·270·4 = 518 400 bytes RGBA para o canvas
+     * syncFishingWidget()              a cada quadro (movimento contínuo)
+     * a cada ≥ 0,12 s: readStateFromWasm + syncHud
+     * ```
+     *
+     * O teto de 50 ms no `dt` evita que uma pausa longa (aba em segundo plano, depuração)
+     * vire um salto gigante na simulação: o jogo fica mais lento em vez de "teleportar".
+     * O framebuffer não é copiado para um array JS: a visão aponta direto para a memória do
+     * WASM e `putImageData` copia os bytes para o canvas na hora; a visão é recriada a cada
+     * quadro porque qualquer chamada ao WASM pode, em tese, ter feito a memória crescer e
+     * destacado o `ArrayBuffer` anterior.
+     *
+     * @param {DOMHighResTimeStamp} ts instante do quadro em ms, fornecido pelo navegador.
+     */
     function frame(ts) {
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
@@ -1972,14 +2775,16 @@
       }
       wasm.tick_game(dt);
 
-      // Drain WASM sound effect queue
+      // Esvazia a fila de efeitos sonoros do WASM (0 = fila vazia).
       let sfx = wasm.pop_sfx();
       while (sfx !== 0) {
         audio.playSfx(sfx);
         sfx = wasm.pop_sfx();
       }
 
-      // Blit 480x270 pixel-art framebuffer directly from WASM linear memory!
+      // Copia o framebuffer 480×270 de pixel-art direto da memória linear do WASM. Cada pixel
+      // é um `u32` montado por `rgba()` (r | g<<8 | b<<16 | a<<24); em little-endian isso fica
+      // na memória como os bytes R, G, B, A — o layout que `ImageData` espera.
       const fbPtr = wasm.render_frame();
       const pixels = new Uint8ClampedArray(wasm.memory.buffer, fbPtr, 480 * 270 * 4);
       const imgData = new ImageData(pixels, 480, 270);
@@ -1987,6 +2792,7 @@
 
       syncFishingWidget();
 
+      // HUD e janelas a ~8 Hz: suficiente para texto e barras, e poupa o JSON a cada quadro.
       uiTimer += dt;
       if (uiTimer >= 0.12) {
         uiTimer = 0;
@@ -2000,6 +2806,7 @@
     requestAnimationFrame(frame);
   }
 
+  // Ponto de entrada: qualquer falha de download/compilação aparece no lugar do menu.
   boot().catch((err) => {
     console.error("Erro ao iniciar WebAssembly:", err);
     menuContent.innerHTML = `<h2>Não foi possível iniciar</h2><p class="menu-error">${escapeHtml(err.message)}</p>`;

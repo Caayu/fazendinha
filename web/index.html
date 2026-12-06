@@ -1,4 +1,16 @@
 <!DOCTYPE html>
+<!--
+  Página do frontend 2D (pixel-art) do Fazendinha Vale Verde.
+
+  Estrutura: um canvas de 480x270 pixels onde o WebAssembly desenha o mundo; por cima dele,
+  painéis de HUD em HTML (local, relógio, barras, barra rápida), o widget da pesca, o contêiner
+  das janelas (modais) e a tela de menu. Quase todo o conteúdo dinâmico é preenchido por
+  app.js a partir do JSON de estado que a simulação em Rust produz; os textos que aparecem
+  aqui são só valores iniciais até o jogo carregar.
+
+  Os parâmetros ?v=... nos endereços de CSS e JS servem para invalidar o cache do navegador
+  quando uma nova versão é publicada.
+-->
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
@@ -8,9 +20,16 @@
 </head>
 <body>
   <div id="viewport-wrap">
+    <!--
+      Tela do jogo na resolução da simulação (SCREEN_W x SCREEN_H = 480x270). O CSS a amplia
+      para a janela inteira com object-fit: contain e image-rendering: pixelated. Começa com
+      o atributo inert (sem foco nem clique) porque o jogo abre no menu; app.js o remove ao
+      entrar no jogo.
+    -->
     <canvas id="game-canvas" width="480" height="270" inert></canvas>
 
-    <!-- Top-Left Location & Quick Controls Badge -->
+    <!-- Painel superior esquerdo: nome da fazenda, mapa atual, níveis de habilidade, bônus de
+         comida, progresso na mina e os botões de atalho (cada um com sua tecla). -->
     <div id="hud-top-left" class="wood-panel" inert>
       <div class="loc-row">
         <span>🏡</span><span id="hud-farm-name">Minha Fazenda</span>
@@ -34,7 +53,8 @@
       </div>
     </div>
 
-    <!-- Top-Right Stardew/Harvest Moon Clock, Calendar & Gold -->
+    <!-- Painel superior direito, no estilo Stardew Valley / Harvest Moon: estação, data, clima,
+         hora do jogo, ouro e o ouro a receber na manhã seguinte (vendas pendentes). -->
     <div id="hud-clock" class="wood-panel">
       <div class="clock-row">
         <span id="hud-season-icon">🌸</span>
@@ -51,10 +71,12 @@
       </div>
     </div>
 
-    <!-- Toast Notification -->
+    <!-- Aviso temporário (toast); o texto e o tempo de exibição vêm da simulação. -->
     <div id="hud-toast" class="toast-banner" hidden></div>
 
-    <!-- Stardew-Style 60 FPS Fishing Minigame Widget -->
+    <!-- Widget do minijogo de pesca, no estilo de Stardew Valley, atualizado a cada quadro por
+         syncFishingWidget em app.js. Coluna d'água: barra verde de captura, ícone do peixe e
+         baú opcional, posicionados por porcentagem de altura; coluna ao lado: progresso. -->
     <div id="fishing-widget" class="wood-panel fishing-widget" hidden>
       <div class="fish-widget-title">🎣 Fisgado!</div>
       <div class="fish-columns">
@@ -70,7 +92,8 @@
       <div class="fish-help">Segure <b>ESPAÇO</b> ou <b>CLIQUE</b>!</div>
     </div>
 
-    <!-- Bottom-Right Energy & Water Bars -->
+    <!-- Painel inferior direito: barras verticais de energia e de água do regador; a altura do
+         preenchimento é ajustada em porcentagem por syncHud. -->
     <div id="hud-bars" class="wood-panel">
       <div class="stat-col" title="Energia (Coma alimentos ou durma na cama para restaurar)">
         <div class="bar-track">
@@ -86,18 +109,29 @@
       </div>
     </div>
 
-    <!-- Contextual Hint + 10-Slot Hotbar -->
+    <!-- Rodapé: dica de contexto, barra rápida de 10 espaços (montada por app.js, teclas 1 a 0)
+         e a legenda do item na mão. -->
     <div id="hud-bottom">
       <div id="hud-hint" class="context-hint" hidden></div>
       <div id="hotbar" class="wood-panel hotbar-grid"></div>
       <div id="selected-item-label" class="selected-label">Enxada • Ara a terra da fazenda</div>
     </div>
 
-    <!-- Modal Overlay Container -->
+    <!-- Contêiner das janelas (modais): fundo escurecido e uma caixa de pergaminho cujo
+         conteúdo é reescrito por syncModals (manhã, diálogo, lojas, mochila, habilidades...). -->
     <div id="modal-backdrop" class="modal-backdrop" hidden>
       <div id="modal-box" class="parchment-modal"></div>
     </div>
 
+    <!--
+      Tela de menu (título, pausa e espaços de save), visível ao abrir a página. É um diálogo
+      modal acessível (role="dialog", aria-modal). Ao fundo, a paisagem animada de
+      title-art.js (menu-art, 480x270) e o logotipo em fonte de pixels (menu-logo-art). Como os
+      canvas são aria-hidden, o título também existe como h1 em texto, escondido visualmente
+      pela classe menu-title-text mas lido por leitores de tela. O conteúdo de
+      menu-content é trocado por renderGameMenu; aria-live="polite" faz leitores de tela
+      anunciarem as mudanças.
+    -->
     <div id="menu-screen" class="menu-screen" role="dialog" aria-modal="true" aria-label="Menu principal">
       <canvas id="menu-art" width="480" height="270" aria-hidden="true"></canvas>
       <div class="menu-vignette" aria-hidden="true"></div>
@@ -116,6 +150,12 @@
     </div>
   </div>
 
+  <!--
+    Scripts clássicos (não módulos), executados nesta ordem. Os três primeiros só definem
+    globais (FazendinhaSaves, FazendinhaTitleArt, FazendinhaMapArt) e precisam vir antes de
+    app.js, que os usa já na inicialização. Ficam no fim do body para que os elementos acima
+    já existam quando app.js os procura com getElementById.
+  -->
   <script src="save-store.js?v=saves-20261204"></script>
   <script src="title-art.js?v=menu-20261204"></script>
   <script src="map-art.js?v=decor-20261204"></script>

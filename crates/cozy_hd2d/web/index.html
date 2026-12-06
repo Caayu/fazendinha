@@ -1,10 +1,31 @@
 <!doctype html>
+<!--
+  Página hospedeira do app HD-2D (Bevy + WebGPU) do Fazendinha Vale Verde no navegador.
+
+  O crate crates/cozy_hd2d é compilado para wasm32-unknown-unknown e o wasm-bindgen gera
+  pkg/cozy_hd2d.js (cola JS) e pkg/cozy_hd2d_bg.wasm; ver build-web.ps1. Para testar
+  localmente, sirva esta pasta com serve-web.mjs (módulos ES e .wasm não funcionam via file://).
+
+  Fluxo do script no fim da página:
+    1. confere se o navegador expõe WebGPU (navigator.gpu) e consegue um adaptador gráfico;
+       se não, mostra o cartão de erro com instruções;
+    2. importa pkg/cozy_hd2d.js e chama mod.default(), que baixa e instancia o .wasm e
+       executa o main do Bevy. O Bevy desenha no canvas #bevy-canvas (configurado em
+       src/main.rs com window.canvas);
+    3. enquanto o jogo pré-compila os shaders, mantém o cartão de carregamento com o progresso.
+
+  Ganchos globais para automação e depuração no console: window.__hd2dModule (as funções
+  exportadas pelo wasm-bindgen), window.__HD2D_STATUS (resultado da inicialização) e
+  window.__getHd2dFrameStats() (estatísticas de tempo de quadro medidas pela página).
+-->
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Fazendinha Vale Verde — Cozy HD-2D (WebGPU)</title>
     <style>
+      /* Tema escuro da página. O jogo ocupa a janela inteira; os cartões de carregamento e de
+         erro ficam sobrepostos (position: fixed) com fundo translúcido e desfoque. */
       :root {
         color-scheme: dark;
         --bg: #121824;
@@ -36,6 +57,8 @@
         align-items: center;
         justify-content: center;
       }
+      /* O Bevy/winit ajusta o tamanho do canvas (fit_canvas_to_parent) e pode escrever largura
+         e altura em linha; !important mantém o canvas ocupando o contêiner inteiro. */
       canvas#bevy-canvas {
         width: 100% !important;
         height: 100% !important;
@@ -53,6 +76,7 @@
         backdrop-filter: blur(8px);
         z-index: 20;
       }
+      /* O atributo hidden sozinho perderia para o display: flex acima; esta regra o reforça. */
       .overlay-card[hidden] {
         display: none !important;
       }
@@ -111,10 +135,14 @@
     </style>
   </head>
   <body>
+    <!-- Canvas onde o Bevy renderiza. tabindex="0" permite que ele receba foco e, com isso,
+         os eventos de teclado do jogo. -->
     <div id="canvas-wrap">
       <canvas id="bevy-canvas" tabindex="0"></canvas>
     </div>
 
+    <!-- Cartão de carregamento: visível desde o início; o script o esconde quando o jogo
+         termina de preparar os shaders (ou após 60 s). loading-detail mostra o progresso. -->
     <div id="loading-overlay" class="overlay-card">
       <div class="panel">
         <div class="spinner"></div>
@@ -126,6 +154,8 @@
       </div>
     </div>
 
+    <!-- Cartão de erro, escondido até showWebGpuError: sem WebGPU o jogo não roda, e a página
+         explica como resolver (navegador atualizado ou a versão nativa). -->
     <div id="webgpu-error" class="overlay-card" hidden>
       <div class="panel">
         <span class="badge">WEBGPU INDISPONÍVEL</span>
@@ -142,11 +172,19 @@
       </div>
     </div>
 
+    <!-- Script de módulo ES: permite o import() dinâmico do pacote do wasm-bindgen e, por ser
+         módulo, roda depois de o HTML ser analisado (como defer). -->
     <script type="module">
       const loadingEl = document.getElementById("loading-overlay");
       const errorEl = document.getElementById("webgpu-error");
       const reasonEl = document.getElementById("webgpu-reason");
 
+      /**
+       * Troca o cartão de carregamento pelo de erro e registra a falha em
+       * `window.__HD2D_STATUS` (`{ ok: false, reason }`), que a automação pode consultar.
+       *
+       * @param {string} [detail] motivo legível; substitui o texto padrão do cartão.
+       */
       function showWebGpuError(detail) {
         loadingEl.hidden = true;
         errorEl.hidden = false;
@@ -156,15 +194,28 @@
         window.__HD2D_STATUS = { ok: false, reason: detail || "WebGPU unavailable" };
       }
 
-      // Browser-side rAF frame-time tracker. Every frame after the first one is recorded (no
-      // outlier is dropped): long frames are exactly what the stutter counters must show.
-      // The authoritative in-engine numbers come from ?bench=1 (window.__hd2dModule.hd2d_bench_json()).
+      // Medidor de tempo de quadro do lado do navegador, via requestAnimationFrame (rAF). Todo
+      // quadro depois do primeiro é registrado, sem descartar valores extremos: os quadros
+      // longos são justamente o que os contadores de engasgo precisam mostrar. Os números
+      // oficiais, medidos dentro do motor, vêm de ?bench=1
+      // (window.__hd2dModule.hd2d_bench_json()).
+      //
+      // rafDeltas: últimos intervalos entre quadros, em ms (janela deslizante de 1200, cerca
+      // de 20 s a 60 Hz); prevTs: instante do quadro anterior (null = recomeçar a medição);
+      // totalFrames: intervalos medidos desde o início; over33/over50: quantos passaram de
+      // 33,4 ms (abaixo de 30 quadros/s) e de 50 ms (abaixo de 20 quadros/s); worst: maior
+      // intervalo já visto, em ms.
       const rafDeltas = [];
       let prevTs = null;
       let totalFrames = 0;
       let over33 = 0;
       let over50 = 0;
       let worst = 0;
+      /**
+       * Callback de rAF: registra o intervalo desde o quadro anterior e se reagenda.
+       *
+       * @param {DOMHighResTimeStamp} now instante do quadro em ms.
+       */
       function trackFrame(now) {
         if (prevTs !== null) {
           const dt = now - prevTs;
@@ -173,14 +224,17 @@
           if (dt > 50) over50 += 1;
           worst = Math.max(worst, dt);
           rafDeltas.push(dt);
+          // Janela deslizante: descarta o mais antigo. `shift` é O(n), aceitável para 1200 itens.
           if (rafDeltas.length > 1200) rafDeltas.shift();
         }
         prevTs = now;
         requestAnimationFrame(trackFrame);
       }
-      // Hidden tabs throttle rAF; restart the delta so a background period is not one huge frame.
-      // The game loop does not run in a hidden tab either, so the farm's latest state (staged by
-      // the game every second) is written now, like the 2D game does on pagehide.
+      // Abas ocultas têm o rAF estrangulado; por isso a medição recomeça (prevTs = null) para
+      // que o período em segundo plano não conte como um único quadro enorme. O laço do jogo
+      // também não roda numa aba oculta, então o estado mais recente da fazenda (que o jogo
+      // deixa preparado a cada segundo) é gravado agora, como o jogo 2D faz no pagehide.
+      // `?.` em cadeia: não faz nada se o módulo ainda não carregou ou não tem a função.
       const flushSave = () => {
         try {
           window.__hd2dModule?.hd2d_flush_exit_save?.();
@@ -193,6 +247,19 @@
         prevTs = null;
         if (document.hidden) flushSave();
       });
+      /**
+       * Resumo estatístico dos intervalos de quadro registrados, para consultar no console ou
+       * por automação. `null` antes do primeiro intervalo.
+       *
+       * Percentis pelo método do "vizinho mais próximo": ordena a amostra e pega o elemento de
+       * índice ⌊n·q⌋ (limitado a n − 1). p50 = mediana; p95/p99 = o tempo que 95%/99% dos
+       * quadros não ultrapassam — revelam engasgos que a média esconde. `avgFps` = 1000 / média
+       * (ms → quadros por segundo). Valores arredondados com `toFixed` e convertidos de volta a
+       * número pelo `+` unário.
+       *
+       * @returns {object|null} amostras, totais, FPS médio, média/p50/p95/p99/máximo em ms,
+       *   pior quadro de todos e contagens acima de 33 e 50 ms.
+       */
       window.__getHd2dFrameStats = () => {
         if (!rafDeltas.length) return null;
         const sorted = [...rafDeltas].sort((a, b) => a - b);
@@ -214,15 +281,28 @@
         };
       };
       const canvas = document.getElementById("bevy-canvas");
-      // Right click is a game action (interact), never the browser menu.
+      // O botão direito é ação do jogo (interagir), nunca o menu de contexto do navegador.
       canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+      // Clicar no canvas lhe dá o foco do teclado (necessário para os eventos de tecla).
       canvas.addEventListener("pointerdown", () => canvas.focus());
 
-      // The game first prepares its shaders behind this card (the browser compiles them on the
-      // frame they are first used, which used to freeze the first seconds of play). The card goes
-      // away when the game says it is ready; after 60 s it goes away regardless.
+      // O jogo primeiro prepara os shaders por trás deste cartão (o navegador os compila no
+      // quadro em que são usados pela primeira vez, o que antes congelava os primeiros
+      // segundos de jogo). O cartão some quando o jogo avisa que está pronto; depois de 60 s
+      // some de qualquer jeito.
       const detailEl = document.getElementById("loading-detail");
+      /**
+       * Consulta o módulo a cada 100 ms até o aquecimento de shaders terminar.
+       *
+       * `hd2d_ready()` diz se terminou; `hd2d_loading_progress()` devolve "feitos/total", que
+       * vira o texto do cartão. Ao terminar (ou após 60 s), esconde o cartão, registra
+       * `window.__HD2D_STATUS = { ok: true, ready, loadMs }` (`ready = false` quando venceu
+       * o prazo) e foca o canvas.
+       *
+       * @param {object} mod o módulo ES gerado pelo wasm-bindgen.
+       */
       function waitForWarmUp(mod) {
+        // Início da espera, em ms de `performance.now()`.
         const started = performance.now();
         const tick = () => {
           let ready = false;
@@ -231,7 +311,8 @@
             const [done, all] = mod.hd2d_loading_progress().split("/").map(Number);
             if (all > 0) detailEl.textContent = `Preparando os gráficos: ${done} de ${all} cenas…`;
           } catch (e) {
-            // The module is still starting.
+            // O módulo ainda está iniciando (as funções podem lançar antes de o wasm estar
+            // instanciado); tenta de novo no próximo ciclo.
           }
           if (ready || performance.now() - started > 60000) {
             loadingEl.hidden = true;
@@ -244,6 +325,19 @@
         tick();
       }
 
+      /**
+       * Inicialização da página: verifica WebGPU, carrega o módulo e entrega o controle ao
+       * Bevy.
+       *
+       * O pedido de adaptador aqui é só um diagnóstico antecipado (o Bevy/wgpu pede o seu
+       * próprio depois): sem ele, a falha apareceria dentro do wasm com uma mensagem pouco
+       * clara. `powerPreference: "high-performance"` sugere a GPU dedicada em notebooks com
+       * duas GPUs.
+       *
+       * Ordem dentro do `try`: guarda o módulo em `window.__hd2dModule`, liga o medidor de
+       * quadros e o acompanhamento do aquecimento *antes* de `await mod.default()`, porque essa
+       * promessa só termina quando o laço do jogo é entregue ao navegador (ver o `catch`).
+       */
       async function boot() {
         if (!("gpu" in navigator) || !navigator.gpu) {
           showWebGpuError(
@@ -275,8 +369,10 @@
           await mod.default();
         } catch (err) {
           const msg = String(err?.message || err || "");
-          // winit 0.30 control-flow exception string in wasm-bindgen is normal on loop handoff:
-          // the game keeps running and waitForWarmUp hides the loading card when it is ready.
+          // No navegador, o winit 0.30 entrega o laço de eventos ao navegador lançando uma
+          // exceção de propósito ("Using exceptions for control flow"); ela chega aqui pela
+          // promessa do wasm-bindgen e é normal: o jogo continua rodando e waitForWarmUp
+          // esconde o cartão quando ele estiver pronto.
           if (msg.includes("Using exceptions for control flow")) {
             return;
           }

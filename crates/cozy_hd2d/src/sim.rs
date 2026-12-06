@@ -1,9 +1,29 @@
-//! Bridge between player input and the authoritative `Game` simulation.
+//! Ponte entre o Bevy (entrada, tempo, câmera) e a simulação autoritativa `Game`.
 //!
-//! Input is consumed in layers: menus and panels first (the UI systems run before this and set
-//! [`UiState::cursor_over_ui`] / [`UiState::click_consumed`]), then simulation modals (shop,
-//! dialogue, kitchen, morning summary), then the world. World clicks only act on the tile under
-//! the cursor when it is within reach; the reticle shows exactly that tile.
+//! **Arquitetura híbrida.** A regra do jogo inteira mora num `fazendinha_wasm::world::Game`
+//! comum, em Rust puro (o mesmo núcleo que o jogo 2D usa via WASM). O app HD-2D guarda a única
+//! instância dele dentro de um `Resource` do Bevy (`SimResource`) e usa o ECS só para a
+//! apresentação: cena 3D, atores, UI, áudio. Os sistemas deste módulo são o único lugar em que
+//! a entrada do jogador vira chamadas à API pública do `Game` (`press_action`, `click_world`,
+//! `select_slot`...) e em que o relógio do Bevy faz a simulação andar (`step_simulation`).
+//!
+//! **Entrada em camadas.** A entrada é consumida em camadas: primeiro menus e painéis (os
+//! sistemas de UI rodam antes destes, na cadeia do `Update`, e preenchem
+//! `UiState::cursor_over_ui` / `UiState::click_consumed`), depois os modais da simulação (loja,
+//! diálogo, cozinha, resumo da manhã) e por fim o mundo. Um clique no mundo só age sobre o tile
+//! sob o cursor se ele estiver ao alcance; a retícula mostra exatamente esse tile.
+//!
+//! **Fluxo por quadro** (ordem fixada pela cadeia em `main.rs`):
+//!
+//! ```text
+//! UI (marca cursor_over_ui / click_consumed)
+//!   → update_hover      raio do cursor contra o chão Y = 0 → tile alvo, alcance
+//!   → gameplay_input    teclas, mouse, toque → comandos no Game, input_mask
+//!   → step_simulation   Game::tick(dt)
+//! ```
+//!
+//! Ordem de leitura sugerida: `SimResource` → `UiState` → `update_hover` → `gameplay_input` →
+//! `HeldCommands` → `step_simulation`.
 
 use bevy::{
     input::mouse::MouseWheel,
@@ -21,20 +41,30 @@ use crate::{
     coords::{world_to_sim, world_to_tile},
 };
 
-/// A world command from the keyboard or the pointer.
+/// Um comando de mundo vindo do teclado ou do ponteiro.
+///
+/// Representar o comando como valor (em vez de chamar o `Game` direto) permite guardá-lo para
+/// o quadro seguinte (`HeldCommands`) sem perder nenhum.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WorldCommand {
-    /// `Space`: use the held item on the tile ahead.
+    /// `Space`: usa o item na mão no tile à frente do jogador.
     Action,
-    /// `E`: talk, open, sleep, pet...
+    /// `E`: conversar, abrir, dormir, fazer carinho...
     Interact,
-    /// Pointer press at a simulation position (left uses the held item, right interacts).
+    /// Toque/clique numa posição da simulação (`wx`, `wy` em pixels da simulação); o botão
+    /// esquerdo usa o item na mão, o direito interage (`right == true`).
     Click { wx: f32, wy: f32, right: bool },
-    /// Right press with no world position under the pointer.
+    /// Botão direito sem nenhuma posição do mundo sob o ponteiro: interage com o que está à
+    /// frente do jogador.
     InteractAhead,
 }
 
 impl WorldCommand {
+    /// Executa o comando no `Game`, chamando o método público correspondente.
+    ///
+    /// `InteractAhead` usa `Game::interact` (interage com o que está à frente), não
+    /// `press_interact` (que antes fecharia modais); a entrada do mundo já fica desligada com
+    /// modais abertos.
     pub fn apply(self, game: &mut Game) {
         match self {
             Self::Action => game.press_action(),
@@ -45,15 +75,23 @@ impl WorldCommand {
     }
 }
 
-/// Commands that arrived while the previous action's impact was still to come. That impact lands
-/// at once (its particles and world change show this frame) and the new command runs on the next
-/// frame, so every action shows its own result and none is dropped or merged (D-28).
+/// Comandos que chegaram enquanto o impacto da ação anterior ainda estava por vir (D-28).
+///
+/// O animador segura a mudança visual do mundo (solo arado, rega...) até o quadro de impacto do
+/// golpe (`ImpactGate`). Se um comando novo chega antes disso, esse impacto acontece na hora (as
+/// partículas e a mudança no mundo aparecem neste quadro) e o comando novo roda no quadro
+/// seguinte. Assim cada ação mostra o próprio resultado e nenhuma é perdida ou fundida com
+/// outra; o atraso extra é de um quadro. Fila FIFO: o mais antigo fica no índice 0.
 #[derive(Resource, Default)]
 pub struct HeldCommands(pub Vec<WorldCommand>);
 
 impl HeldCommands {
-    /// Runs `cmd` now, or, if an earlier action's impact is still to come, lands that impact at
-    /// once and holds `cmd` for the next frame.
+    /// Roda `cmd` agora ou, se o impacto de uma ação anterior ainda estiver por vir (ou já
+    /// houver comandos na fila), faz esse impacto acontecer na hora e guarda `cmd` para depois.
+    ///
+    /// `now` é o tempo do Bevy em segundos (`Time::elapsed_secs`). Efeitos: pode mudar o `Game`
+    /// (quando roda o comando) ou o estado do animador e do portão de impacto (quando adianta o
+    /// impacto). Manter a ordem da fila evita que um comando novo "fure" a fila.
     pub fn submit(&mut self, cmd: WorldCommand, game: &mut Game, anim: &mut PlayerAnim, gate: &mut ImpactGate, now: f32) {
         if !self.0.is_empty() || anim.impact_pending(now, gate) {
             anim.land_now(now, gate);
@@ -63,7 +101,12 @@ impl HeldCommands {
         }
     }
 
-    /// Runs the oldest held command once the previous impact has landed (landing it if needed).
+    /// Roda o comando guardado mais antigo, uma vez que o impacto anterior já aconteceu (e o
+    /// adianta, se ainda não aconteceu).
+    ///
+    /// Chamada por `gameplay_input` uma vez por quadro, antes de processar entrada nova: em cada
+    /// quadro, ou um impacto pendente é adiantado ou um comando da fila roda (nunca os dois).
+    /// `remove(0)` é O(n), mas a fila tem poucos itens.
     pub fn dispatch(&mut self, game: &mut Game, anim: &mut PlayerAnim, gate: &mut ImpactGate, now: f32) {
         if self.0.is_empty() {
             return;
@@ -77,67 +120,111 @@ impl HeldCommands {
     }
 }
 
+/// A simulação inteira do jogo, guardada como recurso do Bevy.
+///
+/// `Resource` é um valor único e global do `World`, acessado pelos sistemas com
+/// `Res<SimResource>` (só leitura) ou `ResMut<SimResource>` (leitura e escrita). O agendador do
+/// Bevy usa essas declarações para saber quais sistemas podem rodar em paralelo: dois sistemas
+/// com `ResMut<SimResource>` nunca rodam ao mesmo tempo. É o coração da arquitetura híbrida: o
+/// `Game` não sabe nada de Bevy, e o Bevy só o enxerga por este recurso.
 #[derive(Resource)]
 pub struct SimResource {
+    /// A simulação autoritativa (estado do mundo, jogador, relógio, inventário...).
     pub game: Game,
-    /// Bumped whenever `game` is replaced (new game, load): the scene is rebuilt from scratch.
+    /// Incrementado sempre que `game` é substituído (jogo novo, carregar save, fim do
+    /// pré-aquecimento): `manage_scene` compara com o seu próprio valor e reconstrói a cena do
+    /// zero, limpando o cache.
     pub epoch: u32,
-    /// Dev-only clock freeze (`P` with `--dev`); also used by the capture tour.
+    /// Congela o relógio do jogo: atalho `P` com `--dev`; também usado pelo tour de capturas e
+    /// pelo pré-aquecimento.
     pub clock_frozen: bool,
-    /// Movement injected by the benchmark (same bits as `Game::input_mask`).
+    /// Movimento injetado pelo benchmark, nos mesmos bits de `Game::input_mask` (1 = cima,
+    /// 2 = baixo, 4 = esquerda, 8 = direita); somado (OU bit a bit) ao do teclado.
     pub scripted_mask: u8,
-    /// Capture tour only: a frozen player action `(held item, progress 0..1)` for close-ups.
+    /// Só no tour de capturas: uma ação congelada do jogador, `(item na mão, progresso 0..1 do
+    /// golpe)`, para closes.
     pub pose_override: Option<(u16, f32)>,
 }
 
-/// Developer shortcuts (time presets, instant sleep, clock freeze) only exist with `--dev`
-/// (or `?dev=1` in the browser); normal play never sees them.
+/// Atalhos de desenvolvedor (horários pré-definidos, dormir na hora, congelar o relógio) só
+/// existem com `--dev` (ou `?dev=1` no navegador); o jogo normal nunca os vê.
+///
+/// *Newtype* (`struct X(pub bool)`): um tipo próprio em volta de um `bool`, para poder ser um
+/// recurso distinto de qualquer outro `bool`.
 #[derive(Resource, Default, Clone, Copy)]
 pub struct DevMode(pub bool);
 
+/// Tela principal em que o app está.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
-    /// Title screen with save slots.
+    /// Tela de título com os espaços de save. A simulação não anda e nada é salvo
+    /// automaticamente.
     MainMenu,
+    /// Jogando: a simulação anda e a entrada vai para o mundo.
     Playing,
+    /// Menu de pausa: a simulação para e a ambiência sonora silencia.
     Paused,
 }
 
+/// Painéis da UI que cobrem o mundo (abertos pelas teclas de atalho ou por botões da UI).
+///
+/// Enquanto um painel está aberto, o jogador não anda nem age no mundo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Panel {
+    /// Mochila (tecla `I`).
     Bag,
+    /// Habilidades (tecla `H`).
     Skills,
+    /// Decoração (tecla `B`).
     Decor,
+    /// Cozinha (tecla `C`).
     Kitchen,
+    /// Moradores (tecla `R`).
     Residents,
+    /// Mapa/atlas (tecla `M`).
     Atlas,
+    /// Elevador da mina (tecla `G`).
     MineLift,
 }
 
+/// Estado da interface que não pertence à simulação: tela, painel, ponteiro, som, carregamento.
+///
+/// Escrito pelos sistemas de UI (`ui/`) e por `gameplay_input`; lido por quase todos os
+/// sistemas de apresentação. Fica fora do `Game` porque não faz parte do save nem da regra.
 #[derive(Resource)]
 pub struct UiState {
+    /// Tela atual (título, jogando, pausa).
     pub screen: Screen,
+    /// Painel aberto, se houver.
     pub panel: Option<Panel>,
-    /// Set by the UI layer each frame when the pointer is over an interactive UI node.
+    /// Escrito pela camada de UI a cada quadro: o ponteiro está sobre um nó interativo da UI.
     pub cursor_over_ui: bool,
-    /// Set by the UI layer when it handled this frame's click.
+    /// Escrito pela camada de UI quando ela tratou o clique deste quadro (o mundo o ignora).
     pub click_consumed: bool,
-    /// The last input came from the mouse (reticle follows the cursor) or keyboard (front tile).
+    /// A última entrada veio do mouse/toque (a retícula segue o cursor) ou do teclado (a
+    /// retícula marca o tile à frente do jogador).
     pub mouse_mode: bool,
+    /// HUD visível.
     pub hud_visible: bool,
+    /// Som desligado.
     pub muted: bool,
+    /// Volume geral, `0..1` (padrão 0,8), lido por `audio::update_audio`.
     pub volume: f32,
-    /// Confirmation prompt (e.g. delete a save); blocks everything below it.
+    /// Pergunta de confirmação (por exemplo, apagar um save); bloqueia tudo abaixo dela.
     pub confirm: Option<crate::ui::Confirm>,
+    /// Puxando a linha da pesca com o botão esquerdo/toque (trava até soltar).
     pub reel_mouse: bool,
+    /// Puxando a linha da pesca com `Space` (trava até soltar).
     pub reel_key: bool,
-    /// Escape was already handled this frame by the menus.
+    /// `Esc` já foi tratado pelos menus neste quadro.
     pub esc_consumed: bool,
-    /// Shader warm-up in progress (looks done, looks in all): the loading panel is up.
+    /// Pré-aquecimento de shaders em andamento `(visuais feitos, total)`: o painel de
+    /// carregamento está na tela (ver `warmup.rs`).
     pub loading: Option<(u16, u16)>,
 }
 
 impl Default for UiState {
+    /// Estado inicial: tela de título, nada aberto, modo mouse, HUD visível, volume 0,8.
     fn default() -> Self {
         Self {
             screen: Screen::MainMenu,
@@ -158,26 +245,67 @@ impl Default for UiState {
 }
 
 impl UiState {
-    /// True when world clicks and the reticle are active.
+    /// Verdadeiro quando cliques no mundo e a retícula estão ativos: jogando, sem painel e sem
+    /// confirmação aberta. (Modais da simulação são checados à parte com `Game::modal_open`.)
     pub fn accepts_world_input(&self) -> bool {
         self.screen == Screen::Playing && self.panel.is_none() && self.confirm.is_none()
     }
 
+    /// Verdadeiro quando teclas de mundo (como o zoom da câmera) são aceitas. Hoje é a mesma
+    /// regra de `accepts_world_input`; o nome separado deixa a intenção clara em quem chama.
     pub fn accepts_world_keys(&self) -> bool {
         self.accepts_world_input()
     }
 }
 
-/// The tile the next action will affect, as shown by the reticle.
+/// O tile que a próxima ação vai afetar, como a retícula o mostra.
+///
+/// Escrito por `update_hover`; lido por `gameplay_input`, pela retícula
+/// (`actors::sync_reticle`), pelo animador e pela jornada de testes.
 #[derive(Resource, Default)]
 pub struct Hover {
+    /// Tile alvo `(tx, ty)`, ou `None` se estiver fora do mapa.
     pub tile: Option<(i32, i32)>,
-    /// Ground point under the cursor (sim pixels), if the cursor is over the world.
+    /// Ponto do chão sob o cursor (pixels da simulação), se o cursor estiver sobre o mundo.
     pub cursor_sim: Option<(f32, f32)>,
+    /// O tile alvo está ao alcance da ferramenta (senão a retícula fica vermelha e o clique
+    /// esquerdo não age).
     pub in_reach: bool,
 }
 
-/// Projects the cursor onto the walkable ground (`Y = 0`) and decides the target tile.
+/// Projeta o cursor no chão andável (`Y = 0`) e decide o tile alvo.
+///
+/// Sistema de `Update`, logo depois da UI e antes de `gameplay_input`. Parâmetros do Bevy:
+///
+/// * `Query<&Window, With<PrimaryWindow>>`: a janela principal (o filtro `With` exige o
+///   componente marcador sem lê-lo); `Query<(&Camera, &GlobalTransform), With<MainCamera>>`:
+///   a câmera do jogo e a sua transformação já propagada para o espaço do mundo;
+/// * `MessageReader<CursorMoved>`: lê as mensagens (eventos) de movimento do cursor emitidas
+///   desde a última execução deste sistema; cada sistema tem o seu próprio "cursor de leitura";
+/// * `Res<ButtonInput<KeyCode>>` e `Res<Touches>`: estado de teclas e toques neste quadro.
+///
+/// **Picking por raio.** A câmera é ortográfica e olha para baixo a 40°. Para o pixel `pos`
+/// (pixels lógicos, origem no canto superior esquerdo), `viewport_to_world` devolve um raio
+/// `origem + d · direção`: numa câmera ortográfica todos os raios têm a mesma direção (a da
+/// câmera) e só a origem muda com o pixel. A interseção com o plano do chão (ponto `P0 = 0`,
+/// normal `n = +Y`) resolve
+///
+/// ```text
+/// (origem + d · direção - P0) · n = 0
+/// d = (P0 - origem) · n / (direção · n) = -origem.y / direção.y
+/// ```
+///
+/// `intersect_plane` devolve `None` se o raio for paralelo ao plano (`direção · n ≈ 0`) ou se o
+/// ponto ficar atrás da origem (`d <= 0`); aqui `direção.y < 0` e `origem.y > 0`, então `d > 0`.
+/// O ponto `origem + d · direção` tem `Y = 0` e vira pixels da simulação com `world_to_sim`.
+/// Funciona porque todo tile andável fica exatamente em `Y = 0` (teste
+/// `walkable_tiles_stay_flat_on_every_outdoor_map`).
+///
+/// **Decisão do tile.** No modo mouse, com o cursor fora da UI e dentro do mapa, o alvo é o
+/// tile sob o cursor e `in_reach` vem de `Game::click_target` (a mesma regra que o núcleo usa
+/// para agir). Caso contrário (teclado, cursor sobre a UI ou fora do mapa), o alvo é o tile à
+/// frente do jogador, sempre ao alcance. O alvo também é copiado para `Game::hover_tx/ty`
+/// (campos que o renderizador 2D usa; nenhum sistema do HD-2D os lê).
 pub fn update_hover(
     windows: Query<&Window, With<PrimaryWindow>>,
     cam_q: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
@@ -188,6 +316,8 @@ pub fn update_hover(
     mut sim: ResMut<SimResource>,
     mut hover: ResMut<Hover>,
 ) {
+    // Mexer o mouse ou tocar na tela volta ao modo mouse; andar ou usar `Space` volta ao modo
+    // teclado (a retícula passa a marcar o tile à frente).
     if cursor_moved.read().count() > 0 || touches.any_just_pressed() {
         ui.mouse_mode = true;
     }
@@ -198,8 +328,9 @@ pub fn update_hover(
     hover.cursor_sim = None;
     let game = &mut sim.game;
     if let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cam_q.single()) {
-        // The finger on touch screens, else the mouse cursor (the same pointer path for both).
-        // A finger wins: on a touch laptop the idle mouse cursor may rest over the window.
+        // O dedo nas telas de toque, senão o cursor do mouse (o mesmo caminho de ponteiro para
+        // os dois). O dedo vence: num notebook com tela de toque o cursor parado do mouse pode
+        // estar sobre a janela.
         if let Some(pos) = touches.first_pressed_position().or_else(|| window.cursor_position()) {
             if let Ok(ray) = camera.viewport_to_world(cam_tf, pos) {
                 if let Some(d) = ray.intersect_plane(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y)) {
@@ -209,7 +340,9 @@ pub fn update_hover(
             }
         }
     }
+    // Tile sob o cursor, com o mesmo arredondamento do núcleo (`floor` e `>> 4`).
     let cursor_tile = hover.cursor_sim.map(|(x, y)| world_to_tile(crate::coords::sim_to_world(x, y)));
+    // Dimensões do mapa atual, em tiles.
     let (w, h) = game.map_dims(game.map);
     let inside = |t: (i32, i32)| t.0 >= 0 && t.1 >= 0 && t.0 < w as i32 && t.1 < h as i32;
     if ui.mouse_mode && !ui.cursor_over_ui {
@@ -228,7 +361,28 @@ pub fn update_hover(
     game.hover_ty = front.1;
 }
 
-/// Keyboard and mouse handling for gameplay (after the UI layer had its turn).
+/// Teclado, mouse e toque durante o jogo (depois que a camada de UI teve a sua vez).
+///
+/// Sistema de `Update`, entre `update_hover` e `step_simulation`. Lê `ButtonInput` (que
+/// distingue `just_pressed`, só no quadro em que a tecla desceu, de `pressed`, enquanto estiver
+/// segurada), `Touches`, as mensagens da roda do mouse e de foco da janela.
+///
+/// Ordem de prioridade, de cima para baixo:
+///
+/// 1. perdeu o foco da janela → solta tudo (movimento, pesca, fila) e sai;
+/// 2. fora da tela `Playing` → idem, descartando a roda do mouse;
+/// 3. `Esc`: fecha confirmação > painel > modal da simulação > abre a pausa;
+/// 4. confirmação aberta → nada mais;
+/// 5. roda um comando guardado (`HeldCommands::dispatch`), salvo com painel/modal aberto;
+/// 6. atalhos de painel (`I H B C R M G`), números da hotbar (`1..9, 0`), roda do mouse;
+/// 7. `E` (interagir), pesca (segurar `Space`/botão para puxar), `Space` (ação);
+/// 8. clique esquerdo/direito no mundo (só se a UI não consumiu o clique);
+/// 9. movimento `WASD`/setas → `Game::input_mask`;
+/// 10. atalhos de desenvolvedor, com `--dev`.
+///
+/// Efeitos colaterais: chama métodos do `Game` (direto ou via `HeldCommands`), escreve
+/// `Game::input_mask`, `Game::fishing.reel_hold` e campos de `UiState`; pode adiantar impactos
+/// do animador. Um toque conta como clique esquerdo; um dedo segurado puxa a linha como o botão.
 #[allow(clippy::too_many_arguments)]
 pub fn gameplay_input(
     keys: Res<ButtonInput<KeyCode>>,
@@ -245,15 +399,17 @@ pub fn gameplay_input(
     mut gate: ResMut<ImpactGate>,
     mut held_cmds: ResMut<HeldCommands>,
 ) {
+    // Segundos desde o início do app (relógio do Bevy, não o do jogo).
     let now = time.elapsed_secs();
     let lost_focus = focus.read().any(|f| !f.focused);
-    // A tap is a left click; holding the finger reels like holding the button.
+    // Um toque é um clique esquerdo; segurar o dedo puxa a linha como segurar o botão.
     let left_pressed = mouse.just_pressed(MouseButton::Left) || touches.any_just_pressed();
     let left_held = mouse.pressed(MouseButton::Left) || touches.iter().next().is_some();
     let scripted = sim.scripted_mask;
     let game = &mut sim.game;
     if lost_focus {
-        // Never keep walking or reeling after the window loses focus.
+        // Nunca continuar andando ou puxando a linha depois que a janela perde o foco (o aviso
+        // de tecla solta pode nunca chegar).
         game.input_mask = 0;
         game.fishing.reel_hold = false;
         ui.reel_key = false;
@@ -264,12 +420,13 @@ pub fn gameplay_input(
     if ui.screen != Screen::Playing {
         game.input_mask = 0;
         game.fishing.reel_hold = false;
+        // Marca as mensagens da roda como lidas, para não serem aplicadas ao voltar ao jogo.
         wheel.clear();
         held_cmds.0.clear();
         return;
     }
 
-    // Escape: confirm prompt > panel > simulation modal > pause menu.
+    // Esc: confirmação > painel > modal da simulação > menu de pausa.
     if keys.just_pressed(KeyCode::Escape) && !ui.esc_consumed {
         if ui.confirm.is_some() {
             ui.confirm = None;
@@ -290,16 +447,20 @@ pub fn gameplay_input(
         return;
     }
 
-    // Commands held back last frame run now, one per frame, each after the previous impact.
+    // Comandos guardados no quadro anterior rodam agora, um por quadro, cada um depois do
+    // impacto do anterior.
     if ui.panel.is_some() || game.modal_open() {
         held_cmds.0.clear();
     } else {
         held_cmds.dispatch(game, &mut anim, &mut gate, now);
     }
-    // New world commands: run at once, unless an earlier action's impact is still to come.
+    // Comandos de mundo novos: rodam na hora, a não ser que o impacto de uma ação anterior
+    // ainda esteja por vir. A closure captura `held_cmds`, `anim`, `gate` e `now` por
+    // referência; o `Game` é passado a cada chamada porque também é usado fora dela.
     let mut submit = |cmd: WorldCommand, game: &mut Game| held_cmds.submit(cmd, game, &mut anim, &mut gate, now);
 
-    // Panel hotkeys (same letters as the 2D game).
+    // Atalhos de painel (as mesmas letras do jogo 2D): a mesma tecla abre e fecha; abrir um
+    // painel fecha os modais da simulação.
     for (key, panel) in [
         (KeyCode::KeyI, Panel::Bag),
         (KeyCode::KeyH, Panel::Skills),
@@ -315,12 +476,16 @@ pub fn gameplay_input(
         }
     }
 
+    // `1`..`9` escolhem os espaços 0..8 da hotbar e `0` o espaço 9.
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0].into_iter().enumerate() {
         if keys.just_pressed(key) {
             game.select_slot(i);
         }
     }
     if !ui.cursor_over_ui && ui.panel.is_none() && !game.modal_open() {
+        // Roda para cima: espaço anterior; para baixo: próximo, dando a volta na hotbar. Somar
+        // `HOTBAR_SIZE - 1` em vez de subtrair 1 evita o estouro negativo de `usize` no espaço 0.
+        // Valores de `ev.y` entre -0,05 e 0,05 são ignorados.
         for ev in wheel.read() {
             if ev.y > 0.05 {
                 game.select_slot((game.selected_slot + HOTBAR_SIZE - 1) % HOTBAR_SIZE);
@@ -340,7 +505,8 @@ pub fn gameplay_input(
         }
     }
 
-    // Fishing minigame: hold Space or the left button to reel.
+    // Minijogo da pesca: segurar `Space` ou o botão esquerdo para puxar a linha. Cada fonte
+    // "trava" ao ser pressionada durante a fase de puxar e solta quando é liberada.
     let reeling = game.fishing.mode == FishingMode::Reeling;
     if reeling {
         if keys.just_pressed(KeyCode::Space) {
@@ -359,6 +525,7 @@ pub fn gameplay_input(
     game.fishing.reel_hold = reeling && (ui.reel_key || ui.reel_mouse);
 
     if keys.just_pressed(KeyCode::Space) && !reeling {
+        // `Space` primeiro dispensa o resumo da manhã ou o diálogo; senão é a ação do item.
         if !game.morning_summary.is_empty() || game.active_dialogue_npc >= 0 {
             game.close_modals();
         } else if ui.panel.is_none() {
@@ -366,20 +533,23 @@ pub fn gameplay_input(
         }
     }
 
+    // O clique pertence ao mundo: sem painel, ponteiro fora da UI, clique não consumido, sem
+    // modal da simulação.
     let world = ui.panel.is_none() && !ui.cursor_over_ui && !ui.click_consumed && !game.modal_open();
     if world && !reeling {
         if left_pressed {
             ui.mouse_mode = true;
             if game.fishing.mode != FishingMode::Idle {
-                // Hook the bite (or cancel an early pull) like the 2D game.
+                // Fisga o peixe (ou cancela uma puxada cedo demais), como no jogo 2D.
                 let (fx, fy) = game.front_tile();
                 game.use_active_item(fx, fy);
             } else if let Some((wx, wy)) = hover.cursor_sim {
+                // Tile do clique com o mesmo arredondamento de `Game::click_world`.
                 let tile = ((wx.floor() as i32) >> 4, (wy.floor() as i32) >> 4);
                 if game.click_target(tile.0, tile.1).is_some() || character_under(game, wx, wy) {
                     submit(WorldCommand::Click { wx, wy, right: false }, game);
                 }
-                // Out of reach: the red reticle already says so; never act on another tile.
+                // Fora do alcance: a retícula vermelha já avisa; nunca agir sobre outro tile.
             }
         }
         if mouse.just_pressed(MouseButton::Right) {
@@ -391,7 +561,8 @@ pub fn gameplay_input(
         }
     }
 
-    // Movement is blocked under panels and modals.
+    // Movimento bloqueado sob painéis e modais. Bits de `Game::input_mask`:
+    // 1 = cima (norte), 2 = baixo (sul), 4 = esquerda (oeste), 8 = direita (leste).
     let mut mask = 0u8;
     if ui.panel.is_none() && !game.modal_open() {
         if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
@@ -414,13 +585,25 @@ pub fn gameplay_input(
     }
 }
 
-/// Mirrors `click_world`'s character priority so clicks on nearby NPCs/animals still work when
-/// their tile is just outside tool reach. Uses the simulation's own hit-tests, so the two
-/// frontends cannot disagree about what is under the cursor.
+/// Espelha a prioridade de personagens de `Game::click_world`: cliques em moradores ou animais
+/// próximos funcionam mesmo quando o tile deles está um pouco fora do alcance da ferramenta.
+///
+/// Usa os próprios testes de acerto da simulação (`npc_at_click`, `animal_at_click`), então os
+/// dois frontends não podem discordar sobre o que está sob o cursor. `wx`, `wy` em pixels da
+/// simulação.
 fn character_under(game: &Game, wx: f32, wy: f32) -> bool {
     game.npc_at_click(wx, wy).is_some() || game.animal_at_click(wx, wy).is_some()
 }
 
+/// Atalhos de desenvolvedor (só com `--dev`/`?dev=1`), chamados no fim de `gameplay_input`.
+///
+/// * `F5`–`F8`: põem o relógio em 06:15, 12:30, 17:45 e 21:00 (minutos de jogo 375, 750, 1065 e
+///   1260), para conferir a iluminação;
+/// * `P`: congela/descongela o relógio (`SimResource::clock_frozen`);
+/// * `N`: dorme na hora (`Game::sleep_now`, avança o dia);
+/// * `F9`/`F10`: próxima estação/próximo clima (`from_u8` dá a volta: `& 3` e `% 3`).
+///
+/// Cada atalho mostra um aviso (*toast*) no jogo.
 fn dev_shortcuts(keys: &ButtonInput<KeyCode>, sim: &mut SimResource) {
     let presets = [(KeyCode::F5, 375.0, "Amanhecer (06:15)"), (KeyCode::F6, 750.0, "Meio-dia (12:30)"), (KeyCode::F7, 1065.0, "Entardecer (17:45)"), (KeyCode::F8, 1260.0, "Noite (21:00)")];
     for (k, minutes, label) in presets {
@@ -446,8 +629,24 @@ fn dev_shortcuts(keys: &ButtonInput<KeyCode>, sim: &mut SimResource) {
     }
 }
 
-/// Advances the simulation while playing. Menus and the pause screen freeze it; modals are left
-/// to the simulation (it freezes its own clock while they are open).
+/// Avança a simulação enquanto se joga. Menus e a pausa a congelam; os modais ficam a cargo da
+/// própria simulação (ela congela o relógio enquanto eles estão abertos).
+///
+/// Sistema de `Update`, depois de `gameplay_input` (então o `input_mask` deste quadro já está
+/// valendo) e antes do autosave e da sincronização dos atores.
+///
+/// **Passo de tempo variável.** Chama `Game::tick(dt)` uma vez por quadro renderizado, com
+/// `dt` = duração do quadro anterior em segundos reais, limitada a 0,1 s aqui (e a 0,05 s
+/// dentro de `Game::tick`). O núcleo multiplica velocidades por `dt` (o relógio anda 7 minutos
+/// de jogo por segundo real), então o jogo anda na mesma velocidade a 30 ou 144 quadros por
+/// segundo. Com o limite, num engasgo longo a simulação anda mais devagar que o tempo real em
+/// vez de dar um passo grande de uma vez.
+/// Não há passo fixo com acumulador (o `FixedUpdate` do Bevy não é usado); nas gravações de
+/// vídeo o tempo do Bevy é que avança exatamente 1/30 s por quadro (`recorder::time_step`).
+///
+/// **Relógio congelado.** Com `clock_frozen`, os minutos voltam ao valor de antes do `tick`,
+/// a não ser que o dia ou a estação tenham mudado no meio (por exemplo, ao dormir); o resto da
+/// simulação (movimento, animais) continua andando.
 pub fn step_simulation(time: Res<Time>, ui: Res<UiState>, mut sim: ResMut<SimResource>) {
     if ui.screen != Screen::Playing {
         return;

@@ -1,64 +1,121 @@
-//! Real save slots for the HD-2D app.
+//! Espaços de save de verdade do app HD-2D.
 //!
-//! * Three slots, each holding one `FAZ1` save produced by `Game::export_save` on the very `Game`
-//!   instance Bevy is running (never a global or a copy).
-//! * Desktop: plain files in the user's data directory (`%APPDATA%\FazendinhaValeVerde\hd2d` on
-//!   Windows), written through a temporary file and an atomic rename, with the previous version
-//!   kept as `.bak` and used automatically when the current file is unreadable.
-//! * Browser: `localStorage` under its own `fazendinha_hd2d_v1:` namespace, so the 2D game's
-//!   saves are never touched. 2D saves are only copied in when the player asks for it.
-//! * Tests and automation use [`SaveStore::memory`] or `--save-dir` (never the player's saves).
+//! * Três espaços (*slots*), cada um com um save `FAZ1` produzido por `Game::export_save` na
+//!   própria instância de `Game` que o Bevy está rodando (nunca uma global nem uma cópia).
+//! * Desktop: arquivos de texto na pasta de dados do usuário
+//!   (`%APPDATA%\FazendinhaValeVerde\hd2d` no Windows), gravados num arquivo temporário e depois
+//!   renomeados por cima do definitivo, com a versão anterior guardada como `.bak` e usada
+//!   automaticamente quando o arquivo atual está ilegível.
+//! * Navegador: `localStorage` no espaço de nomes próprio `fazendinha_hd2d_v1:`, então os saves
+//!   do jogo 2D nunca são tocados. Saves do 2D só são copiados para cá quando o jogador pede.
+//! * Testes e automação usam `SaveStore::memory` ou `--save-dir` (nunca os saves do jogador).
+//!
+//! **Organização.** Abaixo de tudo há um armazenamento chave/valor de texto (`Backend`: memória,
+//! arquivos ou `localStorage`). Sobre ele, `SaveStore` mantém um **índice** (chave `index`) com
+//! os perfis (id, nome, espaço, data do último save) e o perfil ativo, e um save por perfil
+//! (chave `save_<id>`). Toda gravação com cópia de segurança gera também `<chave>.bak`.
+//!
+//! ```text
+//! chave           desktop (pasta de saves)     navegador (localStorage)
+//! index           index.txt   (+ index.bak)    fazendinha_hd2d_v1:index      (+ .bak)
+//! save_<id>       save_<id>.txt (+ .bak)        fazendinha_hd2d_v1:save_<id>  (+ .bak)
+//! ```
+//!
+//! Formato do índice (texto, uma linha por perfil):
+//!
+//! ```text
+//! HD2D-SLOTS 1
+//! active <id do perfil ativo, ou ->
+//! <espaço>|<id>|<updated_at em ms>|<nome>
+//! ```
+//!
+//! Onde fica na arquitetura: apresentação/plataforma. O formato `FAZ1` em si é do núcleo
+//! (`src/save.rs`); este módulo só decide onde e como guardar o texto. Quem chama: as telas de
+//! título e pausa e o autosave (`ui/screens.rs`), `main.rs` e a jornada. Ordem de leitura
+//! sugerida: `Backend` → `Index` → `SaveStore` (`open`, `create`, `save`, `load`, `remove`) →
+//! importação/exportação → gravação de saída do navegador (`stage_exit_save`).
 
 use bevy::prelude::*;
 use fazendinha_wasm::{save::validate_save, world::Game};
 
+/// Número de espaços de save (0, 1 e 2).
 pub const SLOT_LIMIT: usize = 3;
+/// Tamanho máximo do nome de uma fazenda, em caracteres (`char`s), depois da limpeza.
 pub const NAME_MAX: usize = 24;
+/// Chave do índice de perfis no `Backend`.
 const INDEX_KEY: &str = "index";
+/// Primeira linha obrigatória do índice: identifica o formato e a versão (1).
 const INDEX_HEADER: &str = "HD2D-SLOTS 1";
 
+/// Um perfil (uma fazenda) ocupando um espaço de save.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
+    /// Identificador estável (`s<ms em hexadecimal>_<contador>`, só ASCII alfanumérico e `_`),
+    /// usado nas chaves de armazenamento.
     pub id: String,
+    /// Nome escolhido pelo jogador, já limpo por `clean_name`; único sem diferenciar
+    /// maiúsculas.
     pub name: String,
-    /// Milliseconds since the Unix epoch of the last successful save (0 = never saved).
+    /// Milissegundos desde a época Unix do último save bem-sucedido (0 = nunca salvo).
     pub updated_at: u64,
+    /// Espaço ocupado, `0..SLOT_LIMIT`.
     pub slot: usize,
 }
 
-/// What the slot list shows about a save without loading it into the running game.
+/// O que a lista de espaços mostra de um save sem carregá-lo no jogo em andamento.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveSummary {
+    /// Dia do calendário do jogo (`Game::day`).
     pub day: u32,
+    /// Nome da estação ("Primavera", "Verão"...).
     pub season: &'static str,
+    /// Ano.
     pub year: u32,
+    /// Ouro do jogador.
     pub gold: u32,
+    /// Nome do mapa em que o jogador estava.
     pub map: &'static str,
 }
 
+/// Tudo o que a tela de espaços precisa saber de um espaço ocupado.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotInfo {
+    /// O perfil do espaço.
     pub profile: Profile,
+    /// Existe um save gravado (um perfil recém-criado ainda não tem).
     pub has_save: bool,
+    /// Resumo do save, se ele existe e pôde ser lido.
     pub summary: Option<SaveSummary>,
-    /// The save exists but cannot be read (shown so the player can delete it).
+    /// O save existe mas não pode ser lido (mostrado para o jogador poder apagá-lo).
     pub corrupt: bool,
 }
 
+/// O índice de perfis em memória (ver o formato no topo do módulo).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Index {
+    /// Id do perfil ativo (o que o autosave grava), se houver.
     active: Option<String>,
+    /// Perfis, no máximo um por espaço e um por id.
     profiles: Vec<Profile>,
 }
 
 impl Index {
+    /// Versão de teste de `parse_checked`: texto inválido vira um índice vazio.
     #[cfg(test)]
     fn parse(text: &str) -> Self {
         Self::parse_checked(text).unwrap_or_default()
     }
 
-    /// `None` when the text is not an index at all (corrupt or foreign); a valid index with no
-    /// farms is `Some` with no profiles — after the last farm is deleted, that is the truth.
+    /// Lê o índice; `None` quando o texto nem é um índice (corrompido ou de outro formato).
+    ///
+    /// Um índice válido sem fazendas é `Some` sem perfis: depois que a última fazenda é
+    /// apagada, essa é a verdade (e não um motivo para recorrer ao `.bak`).
+    ///
+    /// Algoritmo: confere o cabeçalho; para cada linha seguinte, `active <id>` define o perfil
+    /// ativo (`-` ou vazio = nenhum); as demais são `espaço|id|updated_at|nome` (`splitn(4)`:
+    /// o nome é tudo depois do terceiro `|`). Linhas malformadas, espaço fora da faixa, id
+    /// inválido ou repetido, ou espaço já ocupado são ignoradas (a primeira ocorrência vence).
+    /// No fim, um ativo que não corresponde a nenhum perfil é descartado.
     fn parse_checked(text: &str) -> Option<Self> {
         let mut index = Index::default();
         let mut lines = text.lines();
@@ -90,6 +147,7 @@ impl Index {
         Some(index)
     }
 
+    /// Escreve o índice no formato de texto, com os perfis em ordem de espaço.
     fn serialize(&self) -> String {
         let mut s = format!("{INDEX_HEADER}\nactive {}\n", self.active.as_deref().unwrap_or("-"));
         let mut profiles = self.profiles.clone();
@@ -101,17 +159,28 @@ impl Index {
     }
 }
 
+/// Um id é válido se não for vazio, tiver até 40 bytes e só usar ASCII alfanumérico ou `_`.
+///
+/// Garante que o id pode virar nome de arquivo e chave de `localStorage` sem escape.
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Trims, removes characters the index format reserves and limits the name to 24 characters.
+/// Apara espaços, remove os caracteres que o formato do índice reserva e limita o nome a
+/// `NAME_MAX` (24) caracteres.
+///
+/// Remove `|` (separador de campos) e caracteres de controle (como a quebra de linha, que
+/// partiria a linha do índice). Apara antes e depois de cortar, para o corte não deixar um
+/// espaço sobrando no fim.
 pub fn clean_name(name: &str) -> String {
     let filtered: String = name.chars().filter(|c| *c != '|' && !c.is_control()).collect();
     filtered.trim().chars().take(NAME_MAX).collect::<String>().trim().to_string()
 }
 
-/// Milliseconds since the Unix epoch (wall clock).
+/// Milissegundos desde a época Unix (relógio de parede).
+///
+/// No navegador vem de `Date.now()` do JavaScript; no desktop, de `SystemTime`. Devolve 0 se o
+/// relógio do sistema estiver antes de 1970.
 pub fn now_ms() -> u64 {
     #[cfg(target_arch = "wasm32")]
     {
@@ -123,7 +192,12 @@ pub fn now_ms() -> u64 {
     }
 }
 
-/// "agora há pouco", "há 5 min", "há 3 h", "há 2 dias".
+/// Texto relativo para "quando foi o último save", em português.
+///
+/// `then_ms` e `now` em milissegundos desde a época Unix. Resultados: "ainda não salvo"
+/// (`then_ms == 0`), "salvo agora há pouco" (< 1 min), "salvo há 5 min", "salvo há 3 h",
+/// "salvo há 1 dia", "salvo há 2 dias". Arredonda para baixo; um relógio que voltou no tempo
+/// conta como "agora há pouco" (`saturating_sub`).
 pub fn relative_time(then_ms: u64, now: u64) -> String {
     if then_ms == 0 {
         return "ainda não salvo".into();
@@ -140,37 +214,53 @@ pub fn relative_time(then_ms: u64, now: u64) -> String {
     }
 }
 
+/// Resumo de um `Game` para a lista de espaços (dia, estação, ano, ouro, mapa).
 pub fn summarize(game: &Game) -> SaveSummary {
     SaveSummary { day: game.day, season: game.season.name(), year: game.year, gold: game.gold, map: game.map.name() }
 }
 
 thread_local! {
-    /// Browser: the writes that would save the farm being played right now. The page writes them
-    /// synchronously when the tab is hidden or closed (`hd2d_flush_exit_save`), because the Bevy
-    /// loop does not run in a hidden tab. Every change to the slots discards them first, so a
-    /// stale copy can never bring back a deleted farm or overwrite a newer save.
+    /// Navegador: as gravações que salvariam a fazenda em jogo agora, como pares
+    /// `(chave, valor)`. A página as grava de forma síncrona quando a aba é ocultada ou fechada
+    /// (`hd2d_flush_exit_save`), porque o loop do Bevy não roda numa aba oculta. Qualquer
+    /// mudança nos espaços as descarta antes, então uma cópia velha nunca ressuscita uma fazenda
+    /// apagada nem sobrescreve um save mais novo. `thread_local` basta: no navegador tudo roda
+    /// numa única thread, e no desktop só os testes preparam algo (na própria thread do teste).
     static STAGED_EXIT_SAVE: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// A picked save file: `(file name, text)`, or why it could not be read.
+/// Um arquivo de save escolhido: `(nome do arquivo, texto)`, ou o motivo de não ter sido lido.
 type PickedSave = Result<(String, String), String>;
 
-/// Browser: `.faz` files the player picked, read outside the game loop and waiting for it.
+/// Navegador: arquivos `.faz` que o jogador escolheu, lidos fora do loop do jogo e esperando
+/// por ele.
+///
+/// Um `Mutex` global (e não um recurso) porque a leitura termina num callback do JavaScript,
+/// fora de qualquer sistema do Bevy; no desktop e nos testes o Bevy roda sistemas em várias
+/// threads, por isso não serve `thread_local`. `import_picked_saves` (UI) consome a fila.
 static PICKED_SAVES: std::sync::Mutex<Vec<PickedSave>> = std::sync::Mutex::new(Vec::new());
 
-/// Hands a picked save file to the game loop (see [`take_picked_saves`]).
+/// Entrega um arquivo de save escolhido ao loop do jogo (ver `take_picked_saves`).
+///
+/// `unwrap_or_else(|e| e.into_inner())` recupera o conteúdo mesmo se o `Mutex` estiver
+/// "envenenado" (uma thread entrou em pânico segurando a trava): perder a fila seria pior.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub fn queue_picked_save(file: PickedSave) {
     PICKED_SAVES.lock().unwrap_or_else(|e| e.into_inner()).push(file);
 }
 
-/// Save files picked since the last call (always empty on desktop, which imports a folder).
+/// Arquivos de save escolhidos desde a última chamada (sempre vazio no desktop, que importa
+/// de uma pasta). Esvazia a fila (`std::mem::take` troca o vetor por um vazio).
 pub fn take_picked_saves() -> Vec<PickedSave> {
     std::mem::take(&mut *PICKED_SAVES.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// Farm name for an imported file: the file name without its extension, `_`/`-` as spaces and
-/// without the time stamp an export adds (`minha-fazenda-1733312345.faz` → `minha fazenda`).
+/// Nome de fazenda para um arquivo importado.
+///
+/// O nome do arquivo sem a pasta e sem a extensão (de até 4 caracteres), com `_` e `-` virando
+/// espaços e sem o carimbo de tempo que a exportação acrescenta (`minha-fazenda-1733312345.faz`
+/// → `minha fazenda`). O carimbo é reconhecido como a última palavra, se houver mais de uma e
+/// ela tiver 9 ou mais dígitos.
 pub fn import_name_from_file(file: &str) -> String {
     let file = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let stem = match file.rsplit_once('.') {
@@ -184,41 +274,56 @@ pub fn import_name_from_file(file: &str) -> String {
     words.join(" ")
 }
 
+/// Descarta a gravação de saída preparada (chamada a cada mudança nos espaços e quando o jogador
+/// sai da fazenda).
 pub fn discard_staged_exit_save() {
     STAGED_EXIT_SAVE.with(|s| s.borrow_mut().clear());
 }
 
-/// Writes the staged exit save once. Returns whether a save was written.
+/// Grava a gravação de saída preparada, uma única vez (ela é retirada da fila).
+///
+/// Devolve se algo foi gravado: falso se não havia nada preparado ou se alguma escrita falhou.
+/// Cada escrita guarda a versão anterior em `.bak`.
 #[cfg(any(test, target_arch = "wasm32"))]
 fn write_staged(backend: &mut Backend) -> bool {
     let writes = STAGED_EXIT_SAVE.with(|s| std::mem::take(&mut *s.borrow_mut()));
     !writes.is_empty() && writes.iter().all(|(key, value)| backend.set(key, value, true).is_ok())
 }
 
-/// Browser: called by the page on `pagehide` and when the tab is hidden.
+/// Navegador: chamada pela página em `pagehide` e quando a aba é ocultada (via
+/// `hd2d_flush_exit_save`). Grava direto no `localStorage`.
 #[cfg(target_arch = "wasm32")]
 pub fn flush_staged_exit_save() -> bool {
     write_staged(&mut Backend::Browser)
 }
 
-/// Key/value storage behind the slots.
+/// Armazenamento chave/valor de texto por trás dos espaços.
+///
+/// Um `enum` com uma variante por plataforma; `#[cfg]` remove as variantes que não existem no
+/// alvo atual (o desktop não tem `Browser`, a web não tem `Files`).
 enum Backend {
-    /// In-memory store for tests and automated runs.
+    /// Armazenamento em memória para testes e execuções automatizadas (some ao fechar).
     Memory(std::collections::HashMap<String, String>),
+    /// Desktop: um arquivo `<chave>.txt` por chave nesta pasta.
     #[cfg(not(target_arch = "wasm32"))]
     Files(std::path::PathBuf),
+    /// Navegador: `localStorage`, com as chaves prefixadas por `WEB_PREFIX`.
     #[cfg(target_arch = "wasm32")]
     Browser,
 }
 
+/// Prefixo das chaves do HD-2D no `localStorage` (separa dos saves do jogo 2D).
 #[cfg(target_arch = "wasm32")]
 const WEB_PREFIX: &str = "fazendinha_hd2d_v1:";
+/// O `localStorage` da janela, ou `None` se o navegador o bloquear (modo privado, política).
 #[cfg(target_arch = "wasm32")]
 fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
 
 impl Backend {
+    /// Lê o valor de `key`: `Ok(None)` se não existe, `Err` (mensagem para o jogador) se
+    /// existe mas não pôde ser lido.
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         match self {
             Backend::Memory(m) => Ok(m.get(key).cloned()),
@@ -239,7 +344,7 @@ impl Backend {
         }
     }
 
-    /// The previous version of `key`, when the backend keeps one.
+    /// A versão anterior de `key` (`<key>.bak`), quando o backend guarda uma.
     fn get_backup(&self, key: &str) -> Option<String> {
         match self {
             Backend::Memory(m) => m.get(&format!("{key}.bak")).cloned(),
@@ -250,6 +355,21 @@ impl Backend {
         }
     }
 
+    /// Grava `value` em `key`; com `keep_backup`, a versão anterior (se houver) vai para
+    /// `<key>.bak` antes.
+    ///
+    /// Desktop, passo a passo:
+    ///
+    /// ```text
+    /// 1. cria a pasta, se faltar
+    /// 2. grava o texto inteiro em <key>.tmp
+    /// 3. se keep_backup e <key>.txt existe: copia <key>.txt para <key>.bak
+    /// 4. renomeia <key>.tmp por cima de <key>.txt
+    /// ```
+    ///
+    /// Assim uma queda no meio da gravação deixa no máximo um `.tmp` incompleto: o `.txt` só é
+    /// trocado depois que o texto novo está inteiro no disco (o código não força `fsync`). No
+    /// navegador, uma cota cheia vira um erro legível.
     fn set(&mut self, key: &str, value: &str, keep_backup: bool) -> Result<(), String> {
         match self {
             Backend::Memory(m) => {
@@ -286,6 +406,7 @@ impl Backend {
         }
     }
 
+    /// Apaga `key` e a sua cópia `.bak` (erros são ignorados: apagar o que não existe é ok).
     fn remove(&mut self, key: &str) {
         match self {
             Backend::Memory(m) => {
@@ -308,24 +429,36 @@ impl Backend {
     }
 }
 
+/// Os espaços de save do jogador: índice em memória mais o armazenamento por trás.
+///
+/// Recurso do Bevy (`Resource`), inserido em `main.rs`. As telas o leem com `Res<SaveStore>` e o
+/// alteram com `ResMut<SaveStore>`. Todos os métodos que mudam os espaços regravam o índice
+/// (`persist_index`) e descartam a gravação de saída preparada no navegador.
 #[derive(Resource)]
 pub struct SaveStore {
+    /// Onde os dados ficam (memória, arquivos ou `localStorage`).
     backend: Backend,
+    /// Cópia em memória do índice gravado.
     index: Index,
-    /// Where saves live, shown in the menus.
+    /// Onde os saves ficam, em texto para os menus (pasta, "este navegador"...).
     pub location: String,
-    /// Bumped on every change so menus know to redraw.
+    /// Incrementado a cada mudança, para as telas saberem que precisam se redesenhar.
     pub revision: u32,
+    /// Contador para gerar ids únicos dentro da sessão (`make_id`).
     next_id: u32,
 }
 
 impl SaveStore {
-    /// In-memory slots (tests, captures, benchmarks).
+    /// Espaços em memória (testes, capturas, benchmarks): nada sobrevive ao fechar o app.
     pub fn memory() -> Self {
         Self { backend: Backend::Memory(Default::default()), index: Index::default(), location: "memória (sessão de teste)".into(), revision: 0, next_id: 0 }
     }
 
-    /// The player's real save location for this platform. `dir` overrides it on desktop.
+    /// Abre o local de saves real do jogador nesta plataforma e carrega o índice.
+    ///
+    /// No desktop, `dir` substitui a pasta padrão (`default_save_dir`); no navegador ele é
+    /// ignorado e o `localStorage` é usado. Os `#[cfg]` escolhem um dos dois blocos na
+    /// compilação; os dois definem a mesma variável `store`.
     pub fn open(dir: Option<std::path::PathBuf>) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         let mut store = {
@@ -342,9 +475,12 @@ impl SaveStore {
         store
     }
 
+    /// Recarrega o índice do armazenamento.
+    ///
+    /// O `.bak` só é usado quando o índice principal falta, não pode ser lido ou não é um
+    /// índice. Um índice válido e vazio nunca é "consertado" a partir do `.bak`: isso traria
+    /// fazendas apagadas de volta. Sem índice nenhum, começa vazio.
     fn reload_index(&mut self) {
-        // The backup is only used when the index itself is missing or unreadable. A valid empty
-        // index is never "repaired" from the backup: that would bring deleted farms back.
         let backup = |b: &Backend| b.get_backup(INDEX_KEY).and_then(|t| Index::parse_checked(&t)).unwrap_or_default();
         self.index = match self.backend.get(INDEX_KEY) {
             Ok(Some(text)) => Index::parse_checked(&text).unwrap_or_else(|| backup(&self.backend)),
@@ -353,6 +489,10 @@ impl SaveStore {
         self.revision += 1;
     }
 
+    /// Grava o índice em memória no armazenamento (com `.bak`).
+    ///
+    /// Antes descarta a gravação de saída preparada: depois de qualquer mudança nos espaços, a
+    /// cópia preparada pode estar desatualizada.
     fn persist_index(&mut self) -> Result<(), String> {
         discard_staged_exit_save();
         self.revision += 1;
@@ -360,10 +500,13 @@ impl SaveStore {
         self.backend.set(INDEX_KEY, &text, true)
     }
 
+    /// Chave do save de um perfil: `save_<id>`.
     fn save_key(id: &str) -> String {
         format!("save_{id}")
     }
 
+    /// Gera um id novo e único: `s<agora em ms, hexadecimal>_<contador>`, repetindo com o
+    /// contador seguinte até não colidir com nenhum perfil existente.
     fn make_id(&mut self) -> String {
         self.next_id += 1;
         let mut id = format!("s{:x}_{}", now_ms(), self.next_id);
@@ -374,15 +517,22 @@ impl SaveStore {
         id
     }
 
+    /// O perfil ativo (o que o autosave grava), se houver.
     pub fn active(&self) -> Option<&Profile> {
         self.index.active.as_ref().and_then(|a| self.index.profiles.iter().find(|p| &p.id == a))
     }
 
+    /// O perfil com este id, se existir.
     pub fn profile(&self, id: &str) -> Option<&Profile> {
         self.index.profiles.iter().find(|p| p.id == id)
     }
 
-    /// Slots 0..3 in order; `None` for an empty slot.
+    /// Os espaços 0..3 em ordem; `None` para um espaço vazio.
+    ///
+    /// Para cada perfil, lê o save e faz o parse completo com `Game::from_save` (para o resumo
+    /// e para detectar saves corrompidos). É trabalho de leitura e parse por chamada; as telas
+    /// só chamam ao se redesenhar. `std::array::from_fn` monta o array chamando a closure com
+    /// cada índice.
     pub fn slots(&self) -> [Option<SlotInfo>; SLOT_LIMIT] {
         std::array::from_fn(|slot| {
             let p = self.index.profiles.iter().find(|p| p.slot == slot)?;
@@ -397,7 +547,7 @@ impl SaveStore {
         })
     }
 
-    /// The most recently saved profile that has a save (for "Continuar").
+    /// O perfil salvo mais recentemente que tem um save gravado (para o botão "Continuar").
     pub fn latest(&self) -> Option<Profile> {
         self.index
             .profiles
@@ -407,11 +557,16 @@ impl SaveStore {
             .cloned()
     }
 
+    /// O primeiro espaço livre, se houver.
     pub fn free_slot(&self) -> Option<usize> {
         (0..SLOT_LIMIT).find(|s| !self.index.profiles.iter().any(|p| p.slot == *s))
     }
 
-    /// Creates a profile in `slot` and makes it active. Nothing is written for the game yet.
+    /// Cria um perfil no espaço `slot` e o torna ativo. Nada do jogo é gravado ainda.
+    ///
+    /// Erros (mensagens para o jogador): nome vazio depois da limpeza, espaço inválido ou
+    /// ocupado, nome já usado (sem diferenciar maiúsculas). Se gravar o índice falhar, desfaz
+    /// a criação em memória.
     pub fn create(&mut self, name: &str, slot: usize) -> Result<Profile, String> {
         let name = clean_name(name);
         if name.is_empty() {
@@ -434,6 +589,7 @@ impl SaveStore {
         Ok(profile)
     }
 
+    /// Torna ativo o perfil `id` e grava o índice.
     pub fn select(&mut self, id: &str) -> Result<(), String> {
         if self.profile(id).is_none() {
             return Err("Fazenda não encontrada.".into());
@@ -442,12 +598,17 @@ impl SaveStore {
         self.persist_index()
     }
 
-    /// Writes `game` to the active slot.
+    /// Grava `game` no espaço ativo (erro se nenhum estiver ativo). Usado pelo autosave.
     pub fn save_active(&mut self, game: &Game) -> Result<(), String> {
         let id = self.index.active.clone().ok_or("Escolha um espaço de save antes de jogar.")?;
         self.save(&id, game)
     }
 
+    /// Grava `game` no perfil `id`.
+    ///
+    /// Passos: exporta o texto `FAZ1`, confere-o com `validate_save` (um save que não passaria
+    /// na validação nunca é gravado), grava com `.bak`, atualiza `updated_at` (`max(1)` garante
+    /// que nunca fique 0, que significa "nunca salvo") e regrava o índice.
     pub fn save(&mut self, id: &str, game: &Game) -> Result<(), String> {
         if self.profile(id).is_none() {
             return Err("Fazenda não encontrada.".into());
@@ -461,13 +622,19 @@ impl SaveStore {
         self.persist_index()
     }
 
-    /// Whether saves outlive the session (false for the in-memory store of automated runs).
+    /// Se os saves sobrevivem à sessão (falso para o armazenamento em memória das execuções
+    /// automatizadas).
     pub fn is_persistent(&self) -> bool {
         !matches!(self.backend, Backend::Memory(_))
     }
 
-    /// Stages what `save_active` would write for `game`, for the page to write when the tab
-    /// is hidden or closed. Nothing is written now.
+    /// Prepara o que `save_active` gravaria para `game`, para a página gravar quando a aba for
+    /// ocultada ou fechada. Nada é gravado agora.
+    ///
+    /// Chamada pelo autosave no navegador a cada segundo de jogo. Prepara dois pares
+    /// `(chave, valor)`: o save e o índice com `updated_at` novo. Se não houver perfil ativo ou
+    /// o save não passar na validação, a preparação fica vazia. A closure chamada na hora
+    /// (`(|| { ... })()`) permite usar `?` com `Option` no meio da função.
     pub fn stage_exit_save(&self, game: &Game) {
         let writes = (|| {
             let id = self.index.active.as_ref()?;
@@ -483,8 +650,11 @@ impl SaveStore {
         STAGED_EXIT_SAVE.with(|s| *s.borrow_mut() = writes.unwrap_or_default());
     }
 
-    /// Restores the save of `id`, falling back to its backup when the current copy is damaged.
-    /// `Ok(None)` means the profile exists but was never saved (start a new game in it).
+    /// Restaura o save de `id`, recorrendo ao `.bak` quando a cópia atual está danificada.
+    ///
+    /// `Ok(None)` significa que o perfil existe mas nunca foi salvo (começa um jogo novo nele).
+    /// `Err` traz uma mensagem para o jogador quando nem a cópia atual nem o `.bak` podem ser
+    /// lidos.
     pub fn load(&self, id: &str) -> Result<Option<Game>, String> {
         if self.profile(id).is_none() {
             return Err("Fazenda não encontrada.".into());
@@ -502,6 +672,10 @@ impl SaveStore {
         }
     }
 
+    /// Apaga o perfil `id` e o seu save (com o `.bak`); se era o ativo, fica sem ativo.
+    ///
+    /// Descarta a gravação de saída preparada antes de apagar, para que ocultar a aba não traga
+    /// a fazenda de volta.
     pub fn remove(&mut self, id: &str) -> Result<(), String> {
         if self.profile(id).is_none() {
             return Err("Fazenda não encontrada.".into());
@@ -515,7 +689,12 @@ impl SaveStore {
         self.persist_index()
     }
 
-    /// Imports a `FAZ1` text into a free slot under `name`.
+    /// Importa um texto `FAZ1` para um espaço livre com o nome `name`.
+    ///
+    /// Valida o texto lendo-o com `Game::from_save`; se o nome já existir, tenta "nome 2",
+    /// "nome 3"... (cortando a base em `NAME_MAX - 3` caracteres para caber o sufixo). Usa
+    /// `create` + `save` e depois devolve o perfil ativo ao que era antes: importar não troca a
+    /// fazenda em jogo. Se o save falhar, apaga o perfil recém-criado.
     pub fn import_text(&mut self, name: &str, text: &str) -> Result<Profile, String> {
         let game = Game::from_save(text).map_err(|e| e.message().to_string())?;
         let slot = self.free_slot().ok_or("Os três espaços de save estão ocupados. Apague um antes de importar.")?;
@@ -532,6 +711,8 @@ impl SaveStore {
         let previous_active = self.index.active.clone();
         let profile = self.create(&candidate, slot)?;
         if let Err(e) = self.save(&profile.id, &game) {
+            // `remove` já regravou o índice (sem ativo, se o ativo era o novo perfil); o ativo
+            // anterior é restaurado só em memória.
             let _ = self.remove(&profile.id);
             self.index.active = previous_active;
             return Err(e);
@@ -541,12 +722,13 @@ impl SaveStore {
         Ok(profile)
     }
 
-    /// The `FAZ1` text of a slot (for exporting).
+    /// O texto `FAZ1` de um espaço (para exportar), ou um erro se ele ainda não tem save.
     pub fn export_text(&self, id: &str) -> Result<String, String> {
         self.backend.get(&Self::save_key(id))?.ok_or_else(|| "Este espaço ainda não tem progresso salvo.".to_string())
     }
 
-    /// Names of 2D-game saves found in this browser that can be imported.
+    /// Saves do jogo 2D encontrados neste navegador que podem ser importados, como pares
+    /// `(nome, texto)`. Sempre vazio no desktop.
     pub fn legacy_saves(&self) -> Vec<(String, String)> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -558,7 +740,9 @@ impl SaveStore {
         }
     }
 
-    /// Copies the 2D game's saves into free slots. The 2D saves are left untouched.
+    /// Copia os saves do jogo 2D para os espaços livres. Os saves 2D ficam intactos.
+    ///
+    /// Para quando os espaços acabam. Devolve quantos foram importados, ou erro se nenhum foi.
     pub fn import_legacy(&mut self) -> Result<usize, String> {
         let saves = self.legacy_saves();
         if saves.is_empty() {
@@ -580,7 +764,8 @@ impl SaveStore {
         }
     }
 
-    /// Desktop: folder scanned by "Importar save".
+    /// Desktop: a pasta `importar/` (dentro da pasta de saves) que "Importar save" examina;
+    /// `None` com o armazenamento em memória.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn import_dir(&self) -> Option<std::path::PathBuf> {
         match &self.backend {
@@ -589,7 +774,11 @@ impl SaveStore {
         }
     }
 
-    /// Desktop: imports every `.faz`/`.txt` file in the import folder (moved to `importados/`).
+    /// Desktop: importa todo arquivo `.faz`/`.txt` da pasta de importação, em ordem alfabética,
+    /// movendo cada um importado para `importar/importados/`.
+    ///
+    /// Cria a pasta `importar/` se ela faltar. Devolve quantos foram importados; se nenhum, o
+    /// último erro encontrado.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn import_from_dir(&mut self) -> Result<usize, String> {
         let dir = self.import_dir().ok_or("Importação indisponível nesta sessão.")?;
@@ -624,7 +813,11 @@ impl SaveStore {
         }
     }
 
-    /// Writes a copy of the slot's save for the player to keep. Returns where it went.
+    /// Grava uma cópia do save do espaço para o jogador guardar. Devolve onde ela foi parar.
+    ///
+    /// Nome do arquivo: `<nome com não alfanuméricos trocados por _>-<segundos Unix>.faz`.
+    /// Desktop: em `exportados/` dentro da pasta de saves (com o armazenamento em memória, nada
+    /// é gravado). Navegador: dispara um download.
     pub fn export(&self, id: &str) -> Result<String, String> {
         let text = self.export_text(id)?;
         let name = self.profile(id).map(|p| p.name.clone()).unwrap_or_default();
@@ -649,6 +842,10 @@ impl SaveStore {
     }
 }
 
+/// Pasta de saves padrão no desktop: `<base>/FazendinhaValeVerde/hd2d`.
+///
+/// `<base>` vem da primeira variável de ambiente definida entre `APPDATA` (Windows),
+/// `XDG_DATA_HOME` e `HOME` (usando `$HOME/.local/share`); sem nenhuma, a pasta atual.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn default_save_dir() -> std::path::PathBuf {
     let base = std::env::var_os("APPDATA")
@@ -659,6 +856,12 @@ pub fn default_save_dir() -> std::path::PathBuf {
     base.join("FazendinhaValeVerde").join("hd2d")
 }
 
+/// Navegador: oferece `text` para download com o nome `file`.
+///
+/// Técnica padrão da web: cria um `Blob` com o texto, gera uma URL temporária para ele
+/// (`URL.createObjectURL`), cria um `<a download>` apontando para ela, simula o clique e revoga
+/// a URL logo em seguida. `dyn_into` converte o `Element` genérico no tipo concreto
+/// `HtmlAnchorElement` (falha se o elemento for de outro tipo).
 #[cfg(target_arch = "wasm32")]
 fn browser_download(file: &str, text: &str) -> Result<(), String> {
     use wasm_bindgen::JsCast;
@@ -678,8 +881,22 @@ fn browser_download(file: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Browser: opens the system file picker for a `.faz` save. The file is read in the background
-/// and reaches the game loop through [`take_picked_saves`] (the import happens there).
+/// Navegador: abre o seletor de arquivos do sistema para um save `.faz`.
+///
+/// O arquivo é lido em segundo plano e chega ao loop do jogo por `take_picked_saves` (a
+/// importação acontece lá, em `import_picked_saves`). Fluxo com callbacks do JavaScript:
+///
+/// ```text
+/// <input type=file hidden> → click()            abre o seletor
+///   onchange → FileReader.read_as_text(arquivo)
+///     onload  → queue_picked_save(Ok((nome, texto)))
+///     onerror → queue_picked_save(Err(...))
+///   oncancel → queue_picked_save(Err("Nenhum arquivo escolhido."))
+/// ```
+///
+/// `Closure::once_into_js` transforma uma closure Rust numa função JavaScript que pode ser
+/// chamada uma vez; a memória dela é liberada depois da chamada. Devolve `Ok` assim que o
+/// seletor é aberto, não quando o arquivo chega.
 #[cfg(target_arch = "wasm32")]
 pub fn browser_pick_save_file() -> Result<(), String> {
     use wasm_bindgen::{closure::Closure, JsCast};
@@ -693,7 +910,8 @@ pub fn browser_pick_save_file() -> Result<(), String> {
     input.set_type("file");
     input.set_accept(".faz,.txt,text/plain");
     input.set_hidden(true);
-    // Kept in the page while the picker is open (some browsers need that), removed after.
+    // Fica na página enquanto o seletor está aberto (alguns navegadores exigem isso) e é
+    // removido depois.
     if let Some(body) = document.body() {
         let _ = body.append_child(&input);
     }
@@ -729,7 +947,12 @@ pub fn browser_pick_save_file() -> Result<(), String> {
     Ok(())
 }
 
-/// Reads the 2D game's profiles (`fazendinha_profiles_v2`) and legacy single save.
+/// Lê os perfis do jogo 2D (`fazendinha_profiles_v2`) e o save único antigo.
+///
+/// Para cada perfil do índice JSON do 2D, lê `fazendinha_profile_save_v2_<id>` e o aceita se
+/// passar em `validate_save`. Só se nenhum perfil der certo, tenta o formato mais antigo, de um
+/// save só (`fazendinha_vale_verde_save_v1`), com o nome "Minha Fazenda". Só lê: nada do 2D é
+/// alterado.
 #[cfg(target_arch = "wasm32")]
 fn legacy_browser_saves() -> Vec<(String, String)> {
     let Some(storage) = local_storage() else { return Vec::new() };
@@ -753,9 +976,26 @@ fn legacy_browser_saves() -> Vec<(String, String)> {
     out
 }
 
-/// Extracts `(id, name)` pairs from the 2D profile index JSON without a JSON dependency.
+/// Extrai pares `(id, nome)` do JSON de índice de perfis do 2D sem depender de uma biblioteca
+/// de JSON.
+///
+/// Não é um parser JSON completo; é um leitor sob medida para o formato conhecido:
+///
+/// ```text
+/// 1. pula até a chave "profiles"
+/// 2. repete: acha o próximo "{" e o "}" seguinte → um objeto de perfil
+///      dentro dele, para "id" e "name": acha a chave, pula até a próxima aspa e lê a string
+///      (read_string trata \n, \t, \uXXXX e escapes simples como \" e \\)
+/// 3. aceita o par se o id só tiver ASCII alfanumérico, "_" ou "-"
+/// ```
+///
+/// Limitações aceitas: supõe objetos de perfil sem objetos aninhados e sem `}` dentro de
+/// strings; cada metade de um par substituto `\u` (emoji) vira `?`. Custo O(tamanho do texto).
 #[cfg(any(target_arch = "wasm32", test))]
 pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
+    // Lê uma string JSON a partir do caractere logo depois da aspa de abertura. Devolve o texto
+    // já sem escapes e quantos bytes foram consumidos (incluindo a aspa de fechamento), ou
+    // `None` se a string não fechar.
     fn read_string(s: &str) -> Option<(String, usize)> {
         let mut out = String::new();
         let mut chars = s.char_indices();
@@ -781,7 +1021,10 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
     let mut rest = &json[start..];
     while let Some(obj_start) = rest.find('{') {
         let Some(obj_end) = rest[obj_start..].find('}') else { break };
+        // O texto de um objeto de perfil, de "{" até antes de "}".
         let obj = &rest[obj_start..obj_start + obj_end];
+        // Valor string do campo `name` dentro de `obj`: pula `"name"` (nome + 2 aspas) e o que
+        // vier até a aspa de abertura do valor.
         let field = |name: &str| -> Option<String> {
             let at = obj.find(&format!("\"{name}\""))?;
             let after = &obj[at + name.len() + 2..];
@@ -798,11 +1041,14 @@ pub fn parse_legacy_profiles(json: &str) -> Vec<(String, String)> {
     result
 }
 
+/// Testes dos espaços de save, do índice, da importação/exportação e da gravação de saída.
 #[cfg(test)]
 mod tests {
     use super::*;
     use fazendinha_wasm::types::{MapId, TILE};
 
+    /// Fixa o ciclo completo criar → salvar → carregar → apagar, a limpeza do nome, a unicidade
+    /// de nomes sem diferenciar maiúsculas e a recusa de um espaço ocupado.
     #[test]
     fn create_save_load_delete_round_trip() {
         let mut store = SaveStore::memory();
@@ -831,6 +1077,7 @@ mod tests {
         assert!(store.slots().iter().all(Option::is_none));
     }
 
+    /// Fixa que os três espaços guardam saves independentes e que não há quarto espaço.
     #[test]
     fn three_slots_are_independent() {
         let mut store = SaveStore::memory();
@@ -849,6 +1096,8 @@ mod tests {
         }
     }
 
+    /// Fixa que um save corrompido é recuperado do `.bak` e que, com os dois corrompidos, o
+    /// carregamento dá erro legível e o espaço aparece como corrompido.
     #[test]
     fn corrupt_save_falls_back_to_backup_and_reports_errors() {
         let mut store = SaveStore::memory();
@@ -858,15 +1107,17 @@ mod tests {
         store.save(&p.id, &g).unwrap();
         g.gold = 888;
         store.save(&p.id, &g).unwrap();
-        // Damage the current copy: the previous save is used.
+        // Estraga a cópia atual: o save anterior (no `.bak`) é usado.
         store.backend.set(&SaveStore::save_key(&p.id), "lixo", false).unwrap();
         assert_eq!(store.load(&p.id).unwrap().unwrap().gold, 777);
-        // Damage both: a readable error, and the slot is still listed as corrupt.
+        // Estraga as duas: erro legível, e o espaço continua listado como corrompido.
         store.backend.set(&format!("save_{}.bak", p.id), "lixo", false).unwrap();
         assert!(store.load(&p.id).is_err());
         assert!(store.slots()[0].as_ref().unwrap().corrupt);
     }
 
+    /// Fixa que o índice sobrevive a serializar e ler de volta, que lixo vira índice vazio e
+    /// que espaços repetidos/fora da faixa e ativos inexistentes são descartados.
     #[test]
     fn index_survives_round_trip_and_rejects_garbage() {
         let mut store = SaveStore::memory();
@@ -882,6 +1133,8 @@ mod tests {
         assert!(parsed.active.is_none());
     }
 
+    /// Fixa que importar e exportar preserva o progresso em vários mapas (inclusive o andar da
+    /// mina), que o texto exportado é idêntico ao importado e que não se importa sem espaço livre.
     #[test]
     fn import_and_export_keep_progress_in_every_map() {
         let mut store = SaveStore::memory();
@@ -913,13 +1166,15 @@ mod tests {
         assert!(store.import_text("x", "não é save").is_err());
     }
 
+    /// Fixa que a gravação de saída guarda o estado mais recente uma única vez, que um save
+    /// real posterior a descarta e que apagar a fazenda impede que ela volte.
     #[test]
     fn staged_exit_save_keeps_the_latest_state_and_never_revives_a_deleted_farm() {
         let mut store = SaveStore::memory();
         let p = store.create("Aba Fechada", 0).unwrap();
         let mut game = Game::new();
         store.save_active(&game).unwrap();
-        // Played on after the last autosave, then the tab is hidden.
+        // Jogou mais depois do último autosave; então a aba é ocultada.
         game.gold = 4321;
         game.day = 9;
         store.stage_exit_save(&game);
@@ -929,14 +1184,14 @@ mod tests {
         assert_eq!((restored.gold, restored.day), (4321, 9));
         assert!(!write_staged(&mut store.backend), "a staged save is written once");
 
-        // A real save after staging wins: the staged copy is dropped.
+        // Um save de verdade depois da preparação vence: a cópia preparada é descartada.
         store.stage_exit_save(&game);
         game.gold = 5000;
         store.save_active(&game).unwrap();
         assert!(!write_staged(&mut store.backend));
         assert_eq!(store.load(&p.id).unwrap().unwrap().gold, 5000);
 
-        // Deleting the farm drops the staged copy, so hiding the tab cannot bring it back.
+        // Apagar a fazenda descarta a cópia preparada, então ocultar a aba não a traz de volta.
         store.stage_exit_save(&game);
         store.remove(&p.id).unwrap();
         assert!(!write_staged(&mut store.backend));
@@ -945,6 +1200,7 @@ mod tests {
         assert!(store.load(&p.id).is_err());
     }
 
+    /// Fixa a leitura do índice JSON do jogo 2D, inclusive aspas escapadas no nome.
     #[test]
     fn legacy_profile_index_is_parsed() {
         let json = r#"{"active":"abc_1","profiles":[{"id":"abc_1","name":"Sítio \"Sol\"","updatedAt":5,"slot":0},{"id":"k9_x","name":"Vale","updatedAt":0,"slot":1}]}"#;
@@ -952,6 +1208,7 @@ mod tests {
         assert_eq!(parsed, vec![("abc_1".to_string(), "Sítio \"Sol\"".to_string()), ("k9_x".to_string(), "Vale".to_string())]);
     }
 
+    /// Fixa os textos de "quando foi salvo" (nunca, agora, minutos, singular de dia).
     #[test]
     fn relative_times_read_naturally() {
         assert_eq!(relative_time(0, 10), "ainda não salvo");
@@ -960,6 +1217,9 @@ mod tests {
         assert_eq!(relative_time(1, 1 + 86_400_000), "salvo há 1 dia");
     }
 
+    /// Fixa, com arquivos de verdade numa pasta temporária: gravação atômica (sem `.tmp`
+    /// sobrando) com `.bak`, exportação, apagar a última fazenda sobrevivendo a reabrir, e
+    /// recuperação de um índice corrompido pelo `.bak`.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn file_backend_writes_atomically_with_backup() {
@@ -978,14 +1238,15 @@ mod tests {
         let exported = reopened.export(&p.id).unwrap();
         assert!(std::path::Path::new(&exported).exists());
 
-        // Deleting the last farm must survive a restart (the index backup must not revive it).
+        // Apagar a última fazenda precisa sobreviver a reabrir (o `.bak` do índice não pode
+        // ressuscitá-la).
         let mut store = SaveStore::open(Some(dir.clone()));
         store.remove(&p.id).unwrap();
         let reopened = SaveStore::open(Some(dir.clone()));
         assert!(reopened.slots().iter().all(|s| s.is_none()), "deleted farm came back after reopening");
         assert!(!matches!(reopened.load(&p.id), Ok(Some(_))));
 
-        // A corrupt index still falls back to the backup copy.
+        // Um índice corrompido ainda recorre à cópia de segurança.
         let mut store = SaveStore::open(Some(dir.clone()));
         let q = store.create("Recuperável", 1).unwrap();
         store.save(&q.id, &g).unwrap();
